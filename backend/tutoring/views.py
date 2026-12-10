@@ -10,6 +10,7 @@ from accounts.models import Account
 from accounts.services import get_tutor
 from config.cache import cached_public_list
 from config.search import match_words
+from payments.guard import payment_pending_ids
 from reviews.models import Review
 from reviews.stats import rating_annotations
 
@@ -194,7 +195,9 @@ class MySessions(APIView):
               .prefetch_related('participants__account__tutor_profile', pending, mine).distinct())
         posts = posts_by_id(s.post_id for s in qs)
         sessions = sorted(qs, key=lambda s: posts[s.post_id].starts_at)
-        return Response(SessionViewSerializer(sessions, many=True, context={'request': request, 'posts': posts}).data)
+        pending = payment_pending_ids([s.pk for s in sessions], request.user)  # sin pago, sin calendario ni chat
+        context = {'request': request, 'posts': posts, 'payment_pending': pending}
+        return Response(SessionViewSerializer(sessions, many=True, context=context).data)
 
 
 class SessionCancel(APIView):

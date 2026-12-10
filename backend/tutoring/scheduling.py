@@ -11,6 +11,7 @@ from accounts.models import Account
 from config.cache import invalidates_public
 from config.errors import DomainError
 from payments import wompi
+from payments.guard import payment_pending
 
 from . import lifecycle, services, signals
 from .models import (Post, PostResponse, RescheduleProposal, SessionParticipant, TutoringSession,
@@ -26,6 +27,8 @@ def _reschedulable_session(session_id: int, actor: Account) -> TutoringSession:
         raise DomainError('FORBIDDEN', 'No participas en esta tutoría.', status.HTTP_403_FORBIDDEN)
     if session.status != TutoringSession.Status.SCHEDULED or session.post.starts_at <= timezone.now():
         raise DomainError('STATE', 'Solo puedes cambiar el horario de una tutoría programada que aún no empieza.')
+    if payment_pending(session, actor):
+        raise DomainError('PAYMENT_REQUIRED', 'Paga la tutoría antes de cambiar su horario.', status.HTTP_409_CONFLICT)
     if len(participants) != 2 or session.post.capacity != 1:
         raise DomainError('GROUP_SESSION',
                           'En una clase con varias personas no se cambia el horario: cancela y publica la nueva.')

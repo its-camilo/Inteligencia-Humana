@@ -104,7 +104,7 @@ class PaymentBase(APITestCase):
         self.addCleanup(mock.patch.stopall)
         self.tutor = testing.tutor('tutor@unal.edu.co', name='Tutora Uno')
         self.learner = testing.account('aprendiz@unal.edu.co', 'Aprendiz Uno')
-        self.session = testing.scheduled_session(self.tutor, self.learner, price=25000)
+        self.session = testing.scheduled_session(self.tutor, self.learner, price=25000, paid=False)
 
     def checkout(self, user=None, session=None):
         self.client.force_authenticate(user or self.learner)
@@ -449,7 +449,7 @@ class RefundTests(PaymentBase):
         self.assertEqual(post.call_count, 1)
 
     def test_unpaid_and_pending_payments_are_not_refunded(self):
-        other = testing.scheduled_session(self.tutor, testing.account('b@unal.edu.co'), days=8)
+        other = testing.scheduled_session(self.tutor, testing.account('b@unal.edu.co'), days=8, paid=False)
         self.checkout(other.participants.get(role='LEARNER').account, other)
         with mock.patch('payments.wompi.requests.post') as post, self.captureOnCommitCallbacks(execute=True):
             tutoring_services.cancel_session(self.tutor, other.pk)
@@ -463,7 +463,7 @@ class RefundTests(PaymentBase):
         self.assertEqual(self.payment.refund_status, 'REFUNDED')
 
     def test_completed_sessions_are_not_refunded(self):
-        other = testing.scheduled_session(self.tutor, testing.account('b@unal.edu.co'), days=8)
+        other = testing.scheduled_session(self.tutor, testing.account('b@unal.edu.co'), days=8, paid=False)
         learner = other.participants.get(role='LEARNER').account
         self.checkout(learner, other)
         paid = Payment.objects.get(session=other)
@@ -735,7 +735,7 @@ class ConfirmReturnTests(PaymentBase):
 
     def test_a_transaction_of_someone_elses_payment_is_ignored(self):
         other = testing.account('otro@unal.edu.co')
-        other_session = testing.scheduled_session(self.tutor, other, days=8, price=5000)
+        other_session = testing.scheduled_session(self.tutor, other, days=8, price=5000, paid=False)
         self.client.force_authenticate(other)
         self.client.post('/api/payments/checkout/', {'session_id': other_session.pk}, format='json')
         theirs = Payment.objects.get(payer=other)

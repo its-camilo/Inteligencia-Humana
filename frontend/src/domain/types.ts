@@ -194,6 +194,11 @@ export interface SessionView extends TutoringSession {
   post: PostView;
   counterparts: SessionCounterpart[];
   myRole: ParticipantRole;
+  /**
+   * Aprendiz real con una tutoría de precio aún sin pagar: no hay calendario, chat ni reprogramación.
+   * Lo calcula el backend (payments/guard.py). Sin la marca se trata como abierta.
+   */
+  paymentRequired?: boolean;
   /** Propuesta de nuevo horario que espera respuesta (solo tutorías de dos personas). */
   pendingReschedule?: Reschedule | null;
   /** Mi reseña de esta tutoría, si ya la escribí. */
