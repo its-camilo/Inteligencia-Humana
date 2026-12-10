@@ -322,6 +322,25 @@ export interface PaymentRecord {
   paidAt?: ISODateTime | null;
 }
 
+/** Pago que hay que devolver (cancelación, entrega de cupo, cobro duplicado o tardío). Lo ve el administrador. */
+export interface AdminRefund {
+  id: ID;
+  sessionId: ID | null;
+  payerId: ID;
+  payerName: string;
+  reference: string;
+  amount: COP;
+  currency: string;
+  /** Estado de Wompi del cobro: APPROVED para los que llegan a este panel. */
+  status: string;
+  /** PENDING: esperando revisión del administrador. PROCESSING: Wompi lo está devolviendo. */
+  refundStatus: 'PENDING' | 'PROCESSING' | string;
+  /** Motivo del último intento fallido con Wompi, si lo hubo. */
+  refundError: string;
+  createdAt: ISODateTime;
+  paidAt?: ISODateTime | null;
+}
+
 export interface SessionPayments {
   sessionId: ID;
   price: COP;

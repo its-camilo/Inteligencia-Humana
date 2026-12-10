@@ -97,29 +97,57 @@ def withdraw_reschedule(actor: Account, proposal_id: int) -> RescheduleProposal:
 
 # ---------- Entregar un cupo y lista de espera ----------
 
+# Estados de postulación que todavía ocupan un cupo de una oferta: confirmado o apartado mientras paga.
+SEAT_STATUSES = [PostResponse.Status.ACCEPTED, PostResponse.Status.AWAITING_PAYMENT]
+
+
+def _scheduled_learner_session(post: Post, actor: Account) -> TutoringSession | None:
+    return post.sessions.filter(status=TutoringSession.Status.SCHEDULED, participants__account=actor,
+                                participants__role=SessionParticipant.Role.LEARNER).first()
+
+
 @invalidates_public
 @transaction.atomic
 def leave_offer(actor: Account, post_id: int) -> None:
-    """Un aprendiz entrega su cupo de una oferta. El cupo pasa al primero de la lista de espera."""
+    """Entrego mi cupo de una oferta, o libero mi reserva si aún no he pagado.
+
+    La postulación (ACCEPTED o AWAITING_PAYMENT) y la tutoría programada con su participante se revisan
+    por separado. Los datos viejos pueden tener una sin la otra: tutoría cancelada, participante borrado o
+    tutoría que nunca se creó. Eso no impide entregar el cupo: la postulación se cierra igual, y el primero
+    de la lista de espera pasa a tener el cupo. Solo es NOT_ENROLLED si no hay ni postulación ni tutoría.
+    No hay devolución automática: los pagos quedan por reembolsar para que el administrador los revise.
+    """
     post = Post.objects.select_for_update().get(pk=post_id)
-    response = post.responses.filter(responder=actor, status=PostResponse.Status.ACCEPTED).first()
-    session = post.sessions.filter(status=TutoringSession.Status.SCHEDULED,
-                                   participants__account=actor).first() if post.type == Post.Type.OFFER else None
-    if response is None or session is None:
+    responses = list(post.responses.select_for_update().filter(responder=actor, status__in=SEAT_STATUSES))
+    session = _scheduled_learner_session(post, actor) if post.type == Post.Type.OFFER else None
+    if post.type != Post.Type.OFFER or (not responses and session is None):
         raise DomainError('NOT_ENROLLED', 'No tienes un cupo en esta clase.')
     if post.starts_at <= timezone.now():
         raise DomainError('STATE', 'La clase ya empezó. Si no puedes asistir, cancela la tutoría.')
-    response.status = PostResponse.Status.WITHDRAWN
-    response.responded_at = timezone.now()
-    response.save(update_fields=['status', 'responded_at'])
-    session.participants.filter(account=actor).delete()
-    if not session.participants.filter(role=SessionParticipant.Role.LEARNER).exists():
-        session.status = TutoringSession.Status.CANCELLED  # sin aprendices no queda tutoría que agendar
-        session.save(update_fields=['status'])
-        signals.sessions_cancelled.send(sender=TutoringSession, session_ids=[session.pk], actor_id=actor.pk)
-    else:
-        signals.learner_left.send(sender=TutoringSession, session_id=session.pk, account_id=actor.pk)
-    if post.status == Post.Status.FULL:
+
+    now = timezone.now()
+    for response in responses:
+        # Retirada (no RELEASED): así un pago que llegue después no vuelve a confirmar el cupo que se entregó.
+        response.status = PostResponse.Status.WITHDRAWN
+        response.payment_due_at = None
+        response.responded_at = now
+        response.save(update_fields=['status', 'payment_due_at', 'responded_at'])
+    post.waitlist.filter(account=actor, status=WaitlistEntry.Status.PROMOTED).update(
+        status=WaitlistEntry.Status.LEFT, resolved_at=now)
+
+    if session is not None:
+        session.participants.filter(account=actor).delete()
+        if session.participants.filter(role=SessionParticipant.Role.LEARNER).exists():
+            signals.learner_left.send(sender=TutoringSession, session_id=session.pk, account_id=actor.pk)
+        else:
+            session.status = TutoringSession.Status.CANCELLED  # sin aprendices no queda tutoría que agendar
+            session.save(update_fields=['status'])
+            signals.sessions_cancelled.send(sender=TutoringSession, session_ids=[session.pk], actor_id=actor.pk)
+    signals.seat_given_up.send(sender=PostResponse, account_id=actor.pk,
+                               response_ids=[r.pk for r in responses],
+                               session_id=session.pk if session is not None else None)
+
+    if post.status == Post.Status.FULL and services.seats_taken(post) < post.capacity:
         post.status = Post.Status.OPEN
         post.save(update_fields=['status'])
     promote_waitlist(post)

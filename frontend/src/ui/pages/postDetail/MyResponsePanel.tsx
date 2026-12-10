@@ -4,6 +4,7 @@ import { useRepositories } from '@/application/RepositoriesContext';
 import { useSession } from '@/application/SessionContext';
 import { useAction } from '@/application/useAsync';
 import type { PostResponseView, PostView } from '@/domain/types';
+import { canGiveUpSeat, giveUpSeatCopy } from '@/domain/seats';
 import { Button, Notice } from '@/ui/components/controls';
 import { useReservationCheckout } from '@/ui/hooks/useReservationCheckout';
 import { firstName, formatCOP, formatTime } from '@/ui/lib/format';
@@ -17,7 +18,8 @@ export function MyResponsePanel({ post, response, onChange }: { post: PostView; 
   const giveUp = useAction(waitlist.giveUpSeat);
   const payment = useReservationCheckout();
   const [asking, setAsking] = useState(false);
-  const canGiveUp = post.type === 'OFFER' && response.status === 'ACCEPTED' && new Date(post.startsAt) > new Date();
+  const canGiveUp = canGiveUpSeat(post, response.status, new Date());
+  const giveUpCopy = giveUpSeatCopy(response.status);
   const label = {
     PENDING: 'Postulación enviada',
     AWAITING_PAYMENT: post.type === 'OFFER' ? 'Cupo apartado: falta el pago' : 'Te eligieron: falta el pago',
@@ -62,15 +64,15 @@ export function MyResponsePanel({ post, response, onChange }: { post: PostView; 
       {canGiveUp ? (
         asking ? (
           <div className={s.muted}>
-            <p>Tu cupo pasa a la siguiente persona de la fila. Si ya pagaste, te devolvemos el dinero completo.</p>
+            <p>{giveUpCopy.explain}</p>
             <Button tone="danger" disabled={giveUp.pending}
               onClick={async () => { if ((await giveUp.run(post.id)).ok) onChange(); }}>
-              Sí, entregar mi cupo
+              {giveUp.pending ? 'Entregando…' : giveUpCopy.confirm}
             </Button>{' '}
             <Button tone="ghost" onClick={() => setAsking(false)}>Mantenerlo</Button>
           </div>
         ) : (
-          <Button tone="ghost" onClick={() => setAsking(true)}>No puedo ir: entregar mi cupo</Button>
+          <Button tone="ghost" onClick={() => setAsking(true)}>{giveUpCopy.action}</Button>
         )
       ) : null}
       {response.status === 'PENDING' && account ? (

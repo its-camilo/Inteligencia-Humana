@@ -1,7 +1,9 @@
 """Reglas de pago de una tutoría: quién paga, cuánto, qué dice Wompi y cuándo se reembolsa.
 
 El aprendiz paga el precio publicado (`Post.price`, en pesos). Si la tutoría se cancela o el aprendiz
-entrega su cupo, el pago aprobado se reembolsa completo. Wompi es quien confirma cada pago (webhook).
+entrega su cupo, el pago aprobado queda "por reembolsar". La devolución la decide y la ejecuta el
+administrador desde el panel de reembolsos: el sistema nunca llama a Wompi para devolver dinero por su cuenta.
+Wompi es quien confirma cada pago (webhook).
 """
 import logging
 import uuid
@@ -172,7 +174,8 @@ def apply_transaction_event(transaction_data: dict) -> Payment | None:
     """Aplica el estado que Wompi reporta. Ignora lo que no reconoce o no cuadra (monto, moneda).
 
     Un pago aprobado de una reserva confirma el cupo (ver tutoring). Si el cupo ya no se puede confirmar,
-    el pago se reembolsa completo. Un pago rechazado o con error libera la reserva si no hay otro intento.
+    el pago queda "por reembolsar" para que lo revise el administrador. Un pago rechazado o con error
+    libera la reserva si no hay otro intento.
     """
     reference = transaction_data.get('reference', '')
     # Orden de bloqueo: primero la publicación (como en tutoring) y después el pago.
@@ -210,7 +213,7 @@ def apply_transaction_event(transaction_data: dict) -> Payment | None:
             duplicate = any(o.pk != payment.pk and o.status == P.APPROVED and o.refund_status == R.NONE for o in siblings)
             refund_now = duplicate or payment.session.status == TutoringSession.Status.CANCELLED
         if refund_now:
-            # Segundo cobro, cupo perdido o pagó mientras cancelaban: queda aprobado pero ya "por reembolsar".
+            # Segundo cobro, cupo perdido o pagó mientras cancelaban: queda aprobado y pendiente de revisión.
             payment.refund_status = R.PENDING
     if new == P.VOIDED and payment.refund_status != R.REFUNDED:
         payment.refund_status, payment.refunded_at = R.REFUNDED, timezone.now()  # Wompi anuló el cobro
@@ -219,8 +222,6 @@ def apply_transaction_event(transaction_data: dict) -> Payment | None:
         others_pending = Payment.objects.filter(response_id=payment.response_id, status=P.PENDING).exclude(pk=payment.pk)
         if not others_pending.exists():
             tutoring_services.release_if_unpaid(payment.response_id)
-    if refund_now:
-        transaction.on_commit(lambda pk=payment.pk: attempt_refund(pk))
     return payment
 
 
@@ -308,14 +309,15 @@ def confirm_reservation_return(payer: Account, response_id: int, transaction_id:
 
 
 # ---------- Reembolsos ----------
+# Ningún evento del sistema llama a Wompi para devolver dinero. Cancelar, entregar un cupo, un pago duplicado
+# o uno tardío solo dejan el pago como "por reembolsar". El administrador decide cuándo devolver:
+# `attempt_refund` (botón "ejecutar con Wompi") o `mark_refunded_manually` (ya se devolvió por fuera).
 
 def mark_for_refund(payments) -> list[int]:
-    """Deja en "por reembolsar" los pagos aprobados que aún no se devuelven y agenda el intento con Wompi."""
+    """Deja en "por reembolsar" los pagos aprobados que aún no se devuelven. No llama a Wompi."""
     ids = list(payments.filter(status=P.APPROVED, refund_status=R.NONE).values_list('pk', flat=True))
     if ids:
         Payment.objects.filter(pk__in=ids).update(refund_status=R.PENDING)
-        for pk in ids:
-            transaction.on_commit(lambda pk=pk: attempt_refund(pk))
     return ids
 
 
@@ -323,12 +325,19 @@ def refund_for_sessions(session_ids: list[int]) -> list[int]:
     return mark_for_refund(Payment.objects.filter(session_id__in=session_ids))
 
 
-def refund_for_learner(session_id: int, account_id: int) -> list[int]:
-    return mark_for_refund(Payment.objects.filter(session_id=session_id, payer_id=account_id))
+def refund_for_seat(account_id: int, response_ids: list[int], session_id: int | None) -> list[int]:
+    """Pagos de una persona que entregó su cupo: los de sus reservas y los de la tutoría. Solo los suyos."""
+    scope = Q(response_id__in=response_ids)
+    if session_id is not None:
+        scope |= Q(session_id=session_id)
+    return mark_for_refund(Payment.objects.filter(payer_id=account_id).filter(scope))
 
 
 def attempt_refund(payment_id: int) -> Payment:
-    """Pide el reembolso a Wompi. Si no se puede, queda "por reembolsar" con el motivo para reintentar o hacerlo a mano."""
+    """Pide el reembolso a Wompi. Solo lo llama el administrador desde el panel (no hay llamadas automáticas).
+
+    Si Wompi no responde o rechaza, el pago queda "por reembolsar" con el motivo, para reintentar o marcarlo a mano.
+    """
     with transaction.atomic():
         payment = Payment.objects.select_for_update().get(pk=payment_id)
         if payment.refund_status != R.PENDING:
