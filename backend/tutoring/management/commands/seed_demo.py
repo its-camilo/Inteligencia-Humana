@@ -3,8 +3,11 @@
 Personas ficticias. Correos con el prefijo "demo." para no confundirlos con reales.
 Se puede correr varias veces: borra y vuelve a crear lo que creó.
 
-Hay 12 cuentas demo de 6 facultades, con tutores de materias académicas, artísticas y deportivas,
-y 19 publicaciones (14 abiertas a futuro, con postulaciones pendientes y cupos parciales).
+Hay 40 cuentas demo de 6 facultades, con tutores de materias académicas, artísticas y deportivas.
+Hay 80 publicaciones de cuentas demo (sin contar las de Camilo): abiertas a futuro con postulaciones
+pendientes y cupos parciales, tutorías realizadas con sus reseñas, pagos aprobados, pendientes y
+rechazados, y algunas solicitudes directas aceptadas, rechazadas o pendientes. Una tutoría retirada
+muestra un pago devuelto.
 
 Valeria Rojas Peña (demo.vrojas) es el perfil de referencia: cuatro tutorías realizadas como tutora,
 una como aprendiza, dos programadas como tutora y dos como aprendiza, además de solicitudes
@@ -26,7 +29,7 @@ from accounts.models import Account, AvailabilitySlot, TutorProfile
 from catalog.models import Category, Subject
 from tutoring import services, synthetic
 from tutoring.demo_data import PEOPLE, at
-from tutoring.management.commands import _demo_scenarios
+from tutoring.management.commands import _demo_bulk, _demo_scenarios
 from tutoring.models import Post, PostResponse, SessionParticipant, TutoringSession
 
 
@@ -63,6 +66,7 @@ class Command(BaseCommand):
         _demo_scenarios.seed_community(self)
         _demo_scenarios.seed_valeria(self)
         _demo_scenarios.seed_camilo(self)
+        _demo_bulk.seed_bulk(self)
 
         self.stdout.write(self.style.SUCCESS(
             f'Listo: {len(self.people)} cuentas demo.*@unal.edu.co y '
@@ -95,18 +99,22 @@ class Command(BaseCommand):
 
     def create_people(self) -> None:
         for person in PEOPLE:
-            email = f"{person['user']}@unal.edu.co"
-            account = Account(username=email, email=email, full_name=person['name'],
-                              faculty=person['faculty'], program=person['program'],
-                              semester=person['semester'], data_consent_at=timezone.now())
-            account.set_unusable_password()
-            account.save()
-            self.people[person['user']] = account
-            account.interest_categories.set(Category.objects.filter(name__in=person['interests']))
-            if person.get('bio'):
-                profile = TutorProfile.objects.create(account=account, bio=person['bio'], active=True,
-                                                    approval_status=TutorProfile.Approval.APPROVED)
-                profile.subjects.set([self.subject[name] for name in person['subjects']])
-                AvailabilitySlot.objects.bulk_create(
-                    AvailabilitySlot(tutor_profile=profile, starts_at=at(d, h1), ends_at=at(d, h2))
-                    for d, h1, h2 in person['availability'])
+            self.create_person(person)
+
+    def create_person(self, person: dict) -> Account:
+        email = f"{person['user']}@unal.edu.co"
+        account = Account(username=email, email=email, full_name=person['name'],
+                          faculty=person['faculty'], program=person['program'],
+                          semester=person['semester'], data_consent_at=timezone.now())
+        account.set_unusable_password()
+        account.save()
+        self.people[person['user']] = account
+        account.interest_categories.set(Category.objects.filter(name__in=person['interests']))
+        if person.get('bio'):
+            profile = TutorProfile.objects.create(account=account, bio=person['bio'], active=True,
+                                                approval_status=TutorProfile.Approval.APPROVED)
+            profile.subjects.set([self.subject[name] for name in person['subjects']])
+            AvailabilitySlot.objects.bulk_create(
+                AvailabilitySlot(tutor_profile=profile, starts_at=at(d, h1), ends_at=at(d, h2))
+                for d, h1, h2 in person['availability'])
+        return account

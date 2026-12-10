@@ -11,6 +11,8 @@ from django.conf import settings
 from django.contrib.auth import authenticate
 from django.core.cache import cache
 from django.core import signing
+from django.core.exceptions import ValidationError
+from django.core.validators import validate_email
 from django.db import transaction
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
@@ -100,6 +102,7 @@ def verify_google_credential(credential: str) -> tuple[str, str]:
 
 
 LOCAL_ADMIN_EMAIL_DOMAIN = 'admin.local'
+LOCAL_ADMIN_USERNAME_MAX = 150  # largo máximo del campo `username` de Account
 LOCAL_ADMIN_MIN_PASSWORD = 12
 # Tope de fallos por usuario, sin importar la IP: el límite por IP de la vista se puede esquivar
 # cambiando encabezados, y aquí hay una sola cuenta que proteger.
@@ -131,20 +134,40 @@ def local_admin_sign_in(username: str, password: str) -> dict:
     return tokens_for(account)
 
 
+def _local_admin_identity(username: str) -> tuple[str, str]:
+    """Devuelve (usuario, correo) para un administrador local.
+
+    El usuario puede ser un nombre simple (queda con correo interno `<usuario>@admin.local`)
+    o un correo (p. ej. admin@inteligenciahumana.co), que sirve también como correo de la cuenta.
+    """
+    username = username.strip().lower()
+    if '@' in username:
+        try:
+            validate_email(username)
+        except ValidationError:
+            raise DomainError('INVALID', 'El correo del administrador no es válido.')
+        if len(username) > LOCAL_ADMIN_USERNAME_MAX:
+            raise DomainError('INVALID', f'El correo no puede tener más de {LOCAL_ADMIN_USERNAME_MAX} caracteres.')
+        return username, username
+    if not username or not username.replace('_', '').replace('-', '').replace('.', '').isalnum():
+        raise DomainError('INVALID', 'El usuario solo puede tener letras, números, punto, guion y guion bajo, '
+                                     'o ser un correo válido.')
+    return username, f'{username}@{LOCAL_ADMIN_EMAIL_DOMAIN}'
+
+
 @transaction.atomic
 def create_local_admin(username: str, password: str) -> tuple[Account, bool]:
     """Crea (o actualiza la contraseña de) un administrador local. Devuelve (cuenta, creada)."""
-    username = username.strip().lower()
-    if not username or not username.replace('_', '').replace('-', '').replace('.', '').isalnum():
-        raise DomainError('INVALID', 'El usuario solo puede tener letras, números, punto, guion y guion bajo.')
+    username, email = _local_admin_identity(username)
     if len(password) < LOCAL_ADMIN_MIN_PASSWORD:
         raise DomainError('WEAK_PASSWORD', f'La contraseña debe tener al menos {LOCAL_ADMIN_MIN_PASSWORD} caracteres.')
     existing = Account.objects.filter(username=username).first()
     if existing is not None and not existing.is_local_admin:
         raise DomainError('USERNAME_TAKEN', f'El usuario {username} ya pertenece a una cuenta que no es de administración.',
                           status.HTTP_409_CONFLICT)
-    account = existing or Account(username=username, email=f'{username}@{LOCAL_ADMIN_EMAIL_DOMAIN}',
-                                  full_name='Administración')
+    if existing is None and Account.objects.filter(email=email).exists():
+        raise DomainError('EMAIL_TAKEN', f'El correo {email} ya pertenece a otra cuenta.', status.HTTP_409_CONFLICT)
+    account = existing or Account(username=username, email=email, full_name='Administración')
     account.is_local_admin = account.is_admin = account.is_staff = account.is_superuser = True
     account.is_active = True
     account.set_password(password)

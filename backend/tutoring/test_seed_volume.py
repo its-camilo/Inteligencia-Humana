@@ -9,6 +9,8 @@ from django.test import TestCase
 from django.utils import timezone
 
 from accounts.models import Account
+from payments.models import Payment
+from reviews.models import Review
 from tutoring import synthetic
 from tutoring.models import Post, PostResponse, SessionParticipant, TutoringSession
 
@@ -38,9 +40,8 @@ class SeedVolumeTests(TestCase):
     def learners_of(self, post):
         return SessionParticipant.objects.filter(session__post=post, role=SessionParticipant.Role.LEARNER).count()
 
-    def test_twelve_demo_accounts(self):
-        self.assertTrue(10 <= self.demo_accounts().count() <= 12)
-        self.assertEqual(self.demo_accounts().count(), 12)
+    def test_forty_demo_accounts(self):
+        self.assertEqual(self.demo_accounts().count(), 40)
 
     def test_accounts_have_varied_faculties_programs_and_valid_semesters(self):
         accounts = self.demo_accounts()
@@ -57,8 +58,27 @@ class SeedVolumeTests(TestCase):
         self.assertTrue(AREAS <= areas)
         self.assertGreaterEqual(Account.objects.filter(email__startswith='demo.', tutor_profile__active=True).count(), 8)
 
-    def test_demo_post_count_is_between_18_and_22(self):
-        self.assertTrue(18 <= self.demo_posts().count() <= 22)
+    def test_eighty_demo_posts(self):
+        self.assertEqual(self.demo_posts().count(), 80)
+
+    def test_generated_sessions_have_reviews_and_payments(self):
+        completed = TutoringSession.objects.filter(status=TutoringSession.Status.COMPLETED,
+                                                   post__author__email__startswith='demo.')
+        self.assertGreaterEqual(completed.count(), 15)
+        self.assertTrue(Review.objects.filter(session__in=completed).exists())
+        self.assertTrue(Review.objects.filter(status=Review.Status.HIDDEN).exists())
+        self.assertFalse(Review.objects.exclude(session__status=TutoringSession.Status.COMPLETED).exists())
+        for review in Review.objects.all():
+            self.assertTrue(SessionParticipant.objects.filter(
+                session=review.session, account=review.reviewer, role=SessionParticipant.Role.LEARNER).exists())
+            self.assertTrue(SessionParticipant.objects.filter(
+                session=review.session, account=review.tutor, role=SessionParticipant.Role.TUTOR).exists())
+        for status in (Payment.Status.APPROVED, Payment.Status.PENDING, Payment.Status.DECLINED):
+            self.assertTrue(Payment.objects.filter(status=status).exists(), status)
+        self.assertTrue(Payment.objects.filter(refund_status=Payment.Refund.REFUNDED).exists())
+        self.assertFalse(Payment.objects.filter(payer__email__startswith='demo.', amount_in_cents__lte=0).exists())
+        for payment in Payment.objects.filter(status=Payment.Status.APPROVED):
+            self.assertTrue(TutoringSession.objects.filter(pk=payment.session_id, participants__account=payment.payer).exists())
 
     def test_open_future_posts_cover_three_areas_and_both_types(self):
         open_future = self.demo_posts().filter(status=Post.Status.OPEN, starts_at__gt=timezone.now())
@@ -151,8 +171,8 @@ class SeedVolumeTests(TestCase):
         first = snapshot()
         synthetic.enable()
         self.assertEqual(snapshot(), first)
-        self.assertEqual(first['accounts'], 12)
-        self.assertEqual(first['posts'], 21)
+        self.assertEqual(first['accounts'], 40)
+        self.assertEqual(first['posts'], 80)
 
     def test_disabling_keeps_camilo_account_admin_and_profile_but_removes_his_artifacts(self):
         synthetic.disable()

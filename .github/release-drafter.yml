@@ -1,0 +1,10 @@
+name-template: 'v$NEXT_PATCH_VERSION'
+tag-template: 'v$NEXT_PATCH_VERSION'
+categories:
+  - {title: 'Novedades', labels: ['enhancement']}
+  - {title: 'Correcciones', labels: ['bug']}
+  - {title: 'Mantenimiento', labels: ['dependencies', 'ci']}
+change-template: '- $TITLE (#$NUMBER) @$AUTHOR'
+template: |
+  ## Cambios
+  $CHANGES
