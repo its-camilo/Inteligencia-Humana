@@ -2,12 +2,14 @@
 
 Crean los datos por los mismos servicios que usa la API, así las pruebas no se saltan reglas.
 """
+import uuid
 from datetime import timedelta
 
 from django.utils import timezone
 
 from accounts.models import Account, AvailabilitySlot, TutorProfile
 from catalog.models import Category, Subject
+from payments.models import Payment
 from tutoring import services
 from tutoring.models import Post, TutoringSession
 
@@ -49,15 +51,22 @@ def offer(author: Account, subj=None, days=3, hour=10, hours=1, capacity=1, pric
     return services.create_post(author, data)
 
 
-def scheduled_session(tutor_acc: Account, learner: Account, days=3, hour=10, price=10000) -> TutoringSession:
-    """Oferta de un cupo tomada por el aprendiz: queda una tutoría programada (sin cobro, sin pago registrado).
+def scheduled_session(tutor_acc: Account, learner: Account, days=3, hour=10, price=10000, paid=True) -> TutoringSession:
+    """Oferta de un cupo tomada por el aprendiz: queda una tutoría programada.
 
-    Con precio, `respond` solo apartaría el cupo; aquí se agenda directo (`charge=False`) para las pruebas
-    que no son del pago. El flujo con cobro está en tutoring/test_reservations.py.
+    Con precio, `paid=True` (lo normal tras el cobro) registra el pago aprobado del aprendiz; así la tutoría
+    ya da chat, calendario y reprogramación. `paid=False` deja la tutoría sin pago, como la que quedó de antes
+    de que el pago fuera obligatorio: esas no dan acceso a nada de eso (ver payments/guard.py).
+    El flujo de cobro completo está en tutoring/test_reservations.py.
     """
     post = offer(tutor_acc, days=days, hour=hour, price=price)
     services.respond(learner, post.pk, '', charge=False)
-    return post.sessions.get()
+    session = post.sessions.get()
+    if paid and price > 0:
+        Payment.objects.create(session=session, payer=learner, reference=f'TEST-{uuid.uuid4().hex[:12]}',
+                               amount_in_cents=price * 100, status=Payment.Status.APPROVED,
+                               refund_status=Payment.Refund.NONE, paid_at=timezone.now())
+    return session
 
 
 def move_to_past(session: TutoringSession, hours_ago_end: float = 1, duration_hours: float = 1) -> None:

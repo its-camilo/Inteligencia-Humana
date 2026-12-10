@@ -5,6 +5,7 @@ import { useSession } from '@/application/SessionContext';
 import { useAction, useAsync } from '@/application/useAsync';
 import type { PostStatus, ResponseStatus, SessionView } from '@/domain/types';
 import { isDemoAccount, sessionToEvent } from '@/domain/calendar';
+import { calendarSyncable, sessionAccess } from '@/domain/sessionAccess';
 import { useCalendarAutoSync } from '@/application/useCalendarAutoSync';
 import { CalendarActions, appUrl } from '@/ui/components/CalendarActions';
 import { CalendarAutoSync } from '@/ui/components/CalendarAutoSync';
@@ -37,7 +38,7 @@ export function MySessionsPage() {
   const gotSeat = unseenPromotions(turns.data ?? []).filter((e) => !dismissed.includes(e.id));
   const dismissSeat = (entryId: string) => { markPromotionSeen(entryId); setDismissed((d) => [...d, entryId]); };
   const agenda = useAsync(() => sessions.mine(id), [sessions, id]);
-  const autoSync = useCalendarAutoSync(account!, agenda.data, appUrl());
+  const autoSync = useCalendarAutoSync(account!, agenda.data && calendarSyncable(agenda.data), appUrl());
   const autoPendingIds = new Set(autoSync.plan.create.map((x) => x.id));
   const myPosts = useAsync(() => posts.list({ authorId: id }), [posts, id]);
   const myResponses = useAsync(() => posts.myResponses(id), [posts, id]);
@@ -215,6 +216,7 @@ function AgendaItem({ session, onChange, autoPending }: { session: SessionView; 
   const d = new Date(p.startsAt);
   const teaching = session.myRole === 'TUTOR';
   const others = session.counterparts.map((c) => firstName(c.fullName));
+  const access = sessionAccess(session);
 
   return (
     <li className={s.slot}>
@@ -237,13 +239,18 @@ function AgendaItem({ session, onChange, autoPending }: { session: SessionView; 
         {session.counterparts.filter((c) => c.phone).map((c) => (
           <p key={c.id} className={s.meta}>Teléfono de {firstName(c.fullName)}: <a href={`tel:${c.phone}`}>{c.phone}</a></p>
         ))}
-        <CalendarActions session={session} autoPending={autoPending} />
+        {access.calendar ? <CalendarActions session={session} autoPending={autoPending} /> : null}
         {p.price > 0 ? <PaymentBox session={session} /> : null}
-        {canReschedule(session) ? <ReschedulePanel session={session} onChange={onChange} /> : null}
-        <button type="button" className={s.linkButton} aria-expanded={chatOpen} onClick={() => setChatOpen((o) => !o)}>
-          {chatOpen ? 'Cerrar el chat' : 'Abrir el chat'}
-        </button>
-        {chatOpen ? <SessionChat sessionId={session.id} canWrite={session.status === 'SCHEDULED'} /> : null}
+        {!access.calendar ? (
+          <Notice>Pendiente de pago. El calendario, el chat y el cambio de horario se abren cuando el pago se apruebe.</Notice>
+        ) : null}
+        {access.reschedule && canReschedule(session) ? <ReschedulePanel session={session} onChange={onChange} /> : null}
+        {access.chat ? (
+          <button type="button" className={s.linkButton} aria-expanded={chatOpen} onClick={() => setChatOpen((o) => !o)}>
+            {chatOpen ? 'Cerrar el chat' : 'Abrir el chat'}
+          </button>
+        ) : null}
+        {chatOpen && access.chat ? <SessionChat sessionId={session.id} canWrite={session.status === 'SCHEDULED'} /> : null}
         {cancel.error ? <Notice tone="error">{cancel.error}</Notice> : null}
         {asking ? (
           <div className={s.confirm}>

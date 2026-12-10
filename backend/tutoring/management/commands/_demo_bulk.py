@@ -310,7 +310,7 @@ class _Bulk:
         if not (self.is_free(tutor, post.starts_at, post.ends_at)
                 and self.is_free(learner, post.starts_at, post.ends_at)):
             return
-        services.answer_direct_request(tutor, post.pk, True)
+        services.answer_direct_request(tutor, post.pk, True, charge=False)  # datos de ejemplo: sin cobro
         self.pay(post.sessions.get(), learner, Payment.Status.APPROVED)
 
     def direct_declined(self) -> None:

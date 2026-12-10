@@ -3,6 +3,7 @@ from rest_framework import serializers
 from accounts.serializers import PublicAccountSerializer, TutorReputationSerializer
 from catalog.models import Subject
 from catalog.serializers import CategorySerializer, SubjectSerializer
+from payments.guard import payment_pending_ids
 from reviews.serializers import MyReviewSerializer
 
 from .models import (Post, PostResponse, RescheduleProposal, SessionMessage, SessionParticipant,
@@ -97,12 +98,23 @@ class SessionViewSerializer(serializers.ModelSerializer):
     i_confirmed = serializers.SerializerMethodField()
     pending_reschedule = serializers.SerializerMethodField()
     my_review = serializers.SerializerMethodField()
+    payment_required = serializers.SerializerMethodField()
 
     class Meta:
         model = TutoringSession
         fields = ['id', 'post_id', 'participants', 'place_or_link', 'status', 'created_at',
                   'completed_at', 'completion', 'post', 'counterparts', 'my_role', 'i_confirmed',
-                  'pending_reschedule', 'my_review']
+                  'pending_reschedule', 'my_review', 'payment_required']
+
+    def get_payment_required(self, obj) -> bool:
+        """Para el aprendiz real que aún no pagó: no hay calendario, chat ni reprogramación (ver payments/guard.py).
+
+        Con `payment_pending` en el contexto (lo llena la vista, en una consulta) no hay consultas extra.
+        """
+        pending = self.context.get('payment_pending')
+        if pending is None:
+            pending = payment_pending_ids([obj.pk], self.context['request'].user)
+        return obj.pk in pending
 
     def get_my_review(self, obj):
         """Mi reseña de esta tutoría, si ya la escribí (se precarga en la vista, sin consulta extra)."""
