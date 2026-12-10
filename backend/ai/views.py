@@ -6,6 +6,7 @@ from rest_framework.views import APIView
 
 from config.errors import DomainError
 
+from .assistant import service as assistant_service
 from . import services
 
 
@@ -43,3 +44,49 @@ class NaturalSearch(APIView):
     def post(self, request):
         query = request.data.get('query', '')
         return Response(services.search_natural_language(request.user, query if isinstance(query, str) else ''))
+
+
+class AssistantMessage(APIView):
+    """POST /assistant/message/ {text, draft_token?, pick?} — una frase o la elección de una opción.
+
+    Responde con `type`: message, search, clarify (falta un dato), options (elige una opción) o proposal
+    (tarjeta para confirmar). Nunca ejecuta una acción que cambie datos.
+    """
+    permission_classes = [permissions.IsAuthenticated]
+
+    def post(self, request):
+        text = request.data.get('text', '')
+        draft_token = request.data.get('draft_token') or None
+        pick = request.data.get('pick')
+        if not isinstance(text, str) or (draft_token is not None and not isinstance(draft_token, str)):
+            raise DomainError('INVALID', 'El mensaje no es válido.')
+        if pick is not None:
+            if not isinstance(pick, str) or len(pick) > 60:
+                raise DomainError('INVALID', 'Opción no válida.')
+            pick = pick or None
+        return Response(assistant_service.handle(request.user, text, draft_token, pick))
+
+
+class AssistantProposalConfirm(APIView):
+    """POST /assistant/proposals/<id>/confirm/ — ejecuta la acción de la tarjeta (una sola vez)."""
+    permission_classes = [permissions.IsAuthenticated]
+
+    def post(self, request, pk):
+        return Response(assistant_service.confirm(request.user, pk))
+
+
+class AssistantProposalCancel(APIView):
+    """POST /assistant/proposals/<id>/cancel/ — descarta la tarjeta sin cambiar nada."""
+    permission_classes = [permissions.IsAuthenticated]
+
+    def post(self, request, pk):
+        return Response(assistant_service.cancel(request.user, pk))
+
+
+class AssistantHistory(APIView):
+    """DELETE /assistant/history/ — borra las propuestas guardadas de la persona."""
+    permission_classes = [permissions.IsAuthenticated]
+
+    def delete(self, request):
+        assistant_service.clear_history(request.user)
+        return Response(status=204)
