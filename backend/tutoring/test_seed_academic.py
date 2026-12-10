@@ -13,7 +13,7 @@ class SeedAcademicFieldsTests(TestCase):
     def setUp(self):
         cache.clear()
         self.camilo = Account.objects.create(username=synthetic.CAMILO_EMAIL, email=synthetic.CAMILO_EMAIL,
-                                             full_name='Camilo', is_admin=True)
+                                             full_name='Camilo', is_admin=True, is_local_admin=True)
         synthetic.enable()
 
     def test_camilo_has_program_and_semester_8(self):

@@ -67,7 +67,7 @@ class PayoutBase(APITestCase):
         self.l1 = testing.account('aprendiz1@unal.edu.co', 'Laura Gómez')
         self.l2 = testing.account('aprendiz2@unal.edu.co', 'Carlos Ruiz')
         self.free_rider = testing.account('colado@unal.edu.co', 'Sin Pagar')
-        self.admin = testing.account('admin@unal.edu.co', 'Admin Plataforma', is_admin=True)
+        self.admin = testing.account('admin@unal.edu.co', 'Admin Plataforma', is_admin=True, is_local_admin=True)
         post = testing.offer(self.tutor, days=3, hour=10, capacity=2, price=25000)
         tutoring_services.respond(self.l1, post.pk, '')
         tutoring_services.respond(self.l2, post.pk, '')

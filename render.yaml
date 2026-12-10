@@ -18,9 +18,6 @@ services:
         value: "false"
       - key: ALLOW_EMAIL_LOGIN
         value: "false"
-      # Correos con permisos de administración, separados por coma.
-      - key: ADMIN_EMAILS
-        value: clagosm@unal.edu.co
       - key: PYTHON_VERSION
         value: 3.12.7
       - key: ALLOWED_HOSTS

@@ -148,8 +148,6 @@ CORS_ALLOWED_ORIGINS = [o for o in os.getenv('CORS_ALLOWED_ORIGINS', 'http://loc
 ALLOW_EMAIL_LOGIN = env_bool('ALLOW_EMAIL_LOGIN', DEBUG)
 GOOGLE_CLIENT_IDS = [c.strip() for c in os.getenv('GOOGLE_CLIENT_ID', '').split(',') if c.strip()]
 INSTITUTIONAL_DOMAIN = 'unal.edu.co'
-# Correos con permisos de administración (se marcan is_admin al ingresar). Separados por comas.
-ADMIN_EMAILS = [e.strip().lower() for e in os.getenv('ADMIN_EMAILS', 'clagosm@unal.edu.co').split(',') if e.strip()]
 
 if not DEBUG:
     # Render termina TLS en su proxy y reenvía el esquema original en este header.
