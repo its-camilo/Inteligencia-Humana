@@ -1,0 +1,30 @@
+# Expo y Metro
+node_modules/
+.expo/
+dist/
+web-build/
+expo-env.d.ts
+
+# Variables locales (la URL de producción y el client ID van en .env.example)
+.env
+.env*.local
+
+# Nativo: se generan con `npx expo prebuild`, no se versionan
+/ios
+/android
+
+# Firmas y llaves
+*.jks
+*.keystore
+*.p8
+*.p12
+*.key
+*.mobileprovision
+*.orig.*
+
+# Sistema
+.DS_Store
+npm-debug.*
+yarn-debug.*
+yarn-error.*
+*.tsbuildinfo
