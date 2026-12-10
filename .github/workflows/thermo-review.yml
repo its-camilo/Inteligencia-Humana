@@ -12,3 +12,4 @@ jobs:
           echo "Etiquetas: $labels"
           echo "$labels" | grep -q 'thermo-review-ok' || { echo 'Falta correr thermo-nuclear-code-quality-review y agregar la etiqueta thermo-review-ok'; exit 1; }
           echo "$labels" | grep -q 'frontend-ui-review-ok' || { echo 'Falta correr frontend-ui-engineering y agregar la etiqueta frontend-ui-review-ok'; exit 1; }
+          echo "$labels" | grep -q 'performance-review-ok' || { echo 'Falta correr performance-optimization y agregar la etiqueta performance-review-ok'; exit 1; }
