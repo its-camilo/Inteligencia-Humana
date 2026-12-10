@@ -17,14 +17,17 @@ import { createAdminMock } from './admin';
 import { createPayoutsMock } from './payouts';
 import { createNotificationsMock, createReviewsMock } from './reviews';
 import {
-  createAssistantMock, createChatMock, createFavoritesMock, createPaymentsMock, createReschedulesMock, createWaitlistMock,
+  createChatMock, createFavoritesMock, createPaymentsMock, createReschedulesMock, createWaitlistMock,
 } from './extras';
+import { createAssistantMock } from './assistant';
 
 export function createMockRepositories(): DataRepositories {
   const ctx = createMockContext();
   // El pago manual vive en payouts.ts: sus operaciones de administración se suman al panel de admin.
   const { tutorView, request, learnerView, ...payoutAdmin } = createPayoutsMock(ctx);
-  return {
+  // El asistente necesita el resto de repositorios para ejecutar sus acciones. Se resuelve al usarlo, no al crear.
+  let repos: DataRepositories | undefined;
+  repos = {
     admin: { ...createAdminMock(ctx), ...payoutAdmin },
     payouts: { tutorView, request, learnerView },
     auth: createAuthMock(ctx),
@@ -40,8 +43,9 @@ export function createMockRepositories(): DataRepositories {
     waitlist: createWaitlistMock(ctx),
     reschedules: createReschedulesMock(),
     payments: createPaymentsMock(ctx),
-    assistant: createAssistantMock(ctx),
+    assistant: createAssistantMock(ctx, () => repos!),
     reviews: createReviewsMock(ctx),
     notifications: createNotificationsMock(ctx),
   };
+  return repos;
 }

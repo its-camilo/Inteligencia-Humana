@@ -4,12 +4,10 @@
  * avisa con claridad que no está disponible en vez de simular un resultado.
  */
 import type {
-  AssistantRepository, ChatRepository, FavoritesRepository, PaymentsRepository, ReschedulesRepository,
-  WaitlistRepository,
+  ChatRepository, FavoritesRepository, PaymentsRepository, ReschedulesRepository, WaitlistRepository,
 } from '@/domain/ports';
 import type { ChatMessage, ID, PostResponse, TutorCard, WaitlistEntry } from '@/domain/types';
 import { DomainError } from '@/domain/rules';
-import { normalizeForSearch } from '@/domain/search';
 import { activateReservation, expireReservations, findResponse, learnerOf } from './reservations';
 import type { MockContext } from './mockContext';
 
@@ -174,33 +172,5 @@ export function createPaymentsMock(ctx: MockContext): PaymentsRepository {
     checkoutReservation,
     confirmReservation,
     myReservations,
-  };
-}
-
-export function createAssistantMock(ctx: MockContext): AssistantRepository {
-  const { db, delay } = ctx;
-  return {
-    async search(query) {
-      const text = query.trim();
-      if (text.length < 3) throw new DomainError('INVALID', 'Cuéntanos qué necesitas, por ejemplo "tutor de cálculo mañana en la tarde".');
-      const said = normalizeForSearch(text);
-      const subject = db.subjects.find((x) => normalizeForSearch(x.name).split(' ').some((w) => w.length >= 5 && said.includes(w)));
-      if (!subject) {
-        return delay({ understood: [], relaxed: [], tutors: [], offers: [],
-          message: 'No entendimos la materia. Prueba con algo como "tutor de cálculo mañana en la tarde".' });
-      }
-      const tutors = db.accounts
-        .filter((a) => a.id !== db.currentAccountId && a.tutorProfile?.active && a.tutorProfile.subjectIds.includes(subject.id))
-        .map((a) => ({
-          ...ctx.toReputed(a), program: a.program, semester: a.semester ?? null, tutorProfile: a.tutorProfile!,
-          reasons: [`Enseña ${subject.name}`],
-        }));
-      const offers = db.posts.filter((p) => p.type === 'OFFER' && p.status === 'OPEN' && p.subjectId === subject.id
-        && new Date(p.startsAt) > new Date()).map(ctx.viewPost);
-      return delay({
-        understood: [`Materia: ${subject.name}`], relaxed: [], tutors, offers,
-        message: tutors.length || offers.length ? '' : 'Todavía no hay tutores ni clases para eso. Prueba con otra materia o publica tu solicitud.',
-      });
-    },
   };
 }

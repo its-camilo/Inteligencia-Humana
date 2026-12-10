@@ -7,6 +7,7 @@ import type {
   TutorCard, TutorReview, PublicAccountDetail, WaitlistEntry, AdminPayout, LearnerPayoutView, TutorPayoutView,
   PaidReservation, ReservationPayment, ReservationResult, AdminRefund,
 } from '@/domain/types';
+import type { AssistantReply, ConfirmOutcome } from '@/domain/assistant';
 import type { DataRepositories, PayoutRequestInput, SignInResult } from '@/domain/ports';
 import { toDate, type AccountDetailsDraft, type DirectRequestDraft } from '@/domain/rules';
 import { createHttpClient, snake, tokens } from './httpClient';
@@ -191,6 +192,14 @@ export function createHttpRepositories(baseUrl: string, options: { emailLogin?: 
     },
     assistant: {
       search: (query) => http.post<AssistantResult>('/ai/search/', { query }),
+      message: (input) => http.post<AssistantReply>('/assistant/message/', {
+        text: input.text,
+        draftToken: input.draftToken ?? null,
+        pick: input.pick ?? null,
+      }),
+      confirm: (proposalId) => http.post<ConfirmOutcome>(`/assistant/proposals/${proposalId}/confirm/`),
+      cancel: async (proposalId) => { await http.post(`/assistant/proposals/${proposalId}/cancel/`); },
+      clearHistory: async () => { await http.delete<void>('/assistant/history/'); },
     },
     reviews: {
       forTutor: (tutorId) => http.get<TutorReviews>(`/tutors/${tutorId}/reviews/`),
