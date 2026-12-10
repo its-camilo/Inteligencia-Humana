@@ -1,0 +1,26 @@
+name: Wiki sync
+on:
+  pull_request:
+    branches: [develop]
+    types: [closed]
+  workflow_dispatch:
+permissions: {contents: write}
+jobs:
+  sync:
+    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.merged == true
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: {ref: develop}
+      - name: Publicar docs/wiki en la wiki
+        env: {GH_TOKEN: '${{ secrets.GITHUB_TOKEN }}'}
+        run: |
+          if [ ! -d docs/wiki ]; then echo "Sin docs/wiki, nada que sincronizar"; exit 0; fi
+          git clone "https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository }}.wiki.git" wiki
+          cp -r docs/wiki/. wiki/
+          cd wiki
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git diff --cached --quiet || git commit -m "Wiki: sincronizar desde develop"
+          git push
