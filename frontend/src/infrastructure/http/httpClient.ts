@@ -91,5 +91,3 @@ export function createHttpClient(baseUrl: string) {
     blob,
   };
 }
-
-export type HttpClient = ReturnType<typeof createHttpClient>;

@@ -117,7 +117,9 @@ class WompiWebhook(APIView):
             log.warning('Wompi: evento con firma inválida')
             return Response({'code': 'BAD_SIGNATURE', 'detail': 'Firma inválida.'}, status=status.HTTP_403_FORBIDDEN)
         if event.get('event') == 'transaction.updated':
-            services.apply_transaction_event(event.get('data', {}).get('transaction', {}))
+            data = event.get('data') if isinstance(event.get('data'), dict) else {}
+            transaction_data = data.get('transaction') if isinstance(data.get('transaction'), dict) else {}
+            services.apply_transaction_event(transaction_data)
         return Response({'ok': True})
 
 

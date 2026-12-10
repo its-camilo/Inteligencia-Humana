@@ -3,6 +3,7 @@ from pathlib import Path
 import os
 
 from dotenv import load_dotenv
+from django.core.exceptions import ImproperlyConfigured
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 load_dotenv(BASE_DIR / '.env')
@@ -13,7 +14,11 @@ def env_bool(name: str, default: bool = False) -> bool:
 
 
 DEBUG = env_bool('DEBUG', True)
-SECRET_KEY = os.getenv('SECRET_KEY', 'solo-para-desarrollo-local-no-usar-en-produccion')
+# Sin SECRET_KEY en producción se detiene el arranque. El valor de desarrollo es público (está en el repo),
+# y con él cualquiera firma tokens JWT válidos.
+SECRET_KEY = os.getenv('SECRET_KEY', '') or ('solo-para-desarrollo-local-no-usar-en-produccion' if DEBUG else '')
+if not SECRET_KEY:
+    raise ImproperlyConfigured('Define SECRET_KEY en el entorno cuando DEBUG está desactivado.')
 ALLOWED_HOSTS = os.getenv('ALLOWED_HOSTS', 'localhost,127.0.0.1').split(',')
 CSRF_TRUSTED_ORIGINS = [o.strip() for o in os.getenv('CSRF_TRUSTED_ORIGINS', '').split(',') if o.strip()]
 
