@@ -23,14 +23,18 @@ def completed_tutorings_of(account: Account) -> int:
 
 
 class SlotSerializer(serializers.ModelSerializer):
+    """Franja semanal: `weekday` 0 (lunes) a 6 (domingo), o null para todos los días."""
     id = serializers.CharField(read_only=True)
+    weekday = serializers.ChoiceField(choices=AvailabilitySlot.Weekday.choices, allow_null=True, required=False)
+    start_time = serializers.TimeField(format='%H:%M')
+    end_time = serializers.TimeField(format='%H:%M')
 
     class Meta:
         model = AvailabilitySlot
-        fields = ['id', 'starts_at', 'ends_at']
+        fields = ['id', 'weekday', 'start_time', 'end_time']
 
     def validate(self, data):
-        if data['ends_at'] <= data['starts_at']:
+        if data['end_time'] <= data['start_time']:
             raise serializers.ValidationError('La franja debe terminar después de empezar.')
         return data
 
@@ -50,6 +54,8 @@ class TutorProfileSerializer(serializers.ModelSerializer):
     def to_representation(self, instance):
         data = super().to_representation(instance)
         data['subject_ids'] = [str(x) for x in data['subject_ids']]
+        # Igual en cualquier motor de BD: todos los días primero, luego lunes a domingo, por hora.
+        data['availability'].sort(key=lambda x: (-1 if x['weekday'] is None else x['weekday'], x['start_time']))
         return data
 
     def validate(self, data):

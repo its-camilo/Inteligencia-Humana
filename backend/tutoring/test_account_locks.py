@@ -15,7 +15,8 @@ from django.test import TestCase
 from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 
-from accounts.models import Account, AvailabilitySlot, TutorProfile
+from accounts.availability import slot_for
+from accounts.models import Account, TutorProfile
 from catalog.models import Category, Subject
 from tutoring import services
 from tutoring.models import Post, PostResponse
@@ -66,9 +67,7 @@ class LockUsageOrderTests(TestCase):
         self.tutor = make_account('beto', tutor_of=[self.subject])
         self.start = (timezone.now() + timedelta(days=2)).replace(microsecond=0)
         self.end = self.start + timedelta(hours=2)
-        AvailabilitySlot.objects.create(tutor_profile=self.tutor.tutor_profile,
-                                        starts_at=self.start - timedelta(hours=1),
-                                        ends_at=self.end + timedelta(hours=1))
+        slot_for(self.tutor.tutor_profile, self.start - timedelta(hours=1), self.end + timedelta(hours=1)).save()
 
     def recorder(self):
         """Envuelve lock_accounts y assert_free para registrar el orden de llamadas."""

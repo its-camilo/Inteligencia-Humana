@@ -8,6 +8,7 @@ from django.core.cache import cache
 from django.utils import timezone
 from rest_framework.test import APITestCase
 
+from accounts.availability import covers_any
 from accounts.models import Account
 from tutoring import synthetic
 from tutoring.models import Post, PostResponse, SessionParticipant, TutoringSession
@@ -41,7 +42,7 @@ class ValeriaDemoProfileTests(APITestCase):
         self.assertEqual(subjects, {'Programación', 'Álgebra lineal', 'Cálculo diferencial'})
         self.assertEqual(set(self.valeria.interest_categories.values_list('name', flat=True)),
                          {'Académico', 'Deportivo'})
-        days = {s['starts_at'][:10] for s in profile['availability']}
+        days = {s['weekday'] for s in profile['availability']}
         self.assertGreaterEqual(len(days), 3)
 
     def test_four_completed_sessions_as_tutor_with_demo_learners(self):
@@ -98,7 +99,7 @@ class ValeriaDemoProfileTests(APITestCase):
         self.assertEqual(pending.count(), 1)
         post = pending.get()
         self.assertTrue(profile.subjects.filter(pk=post.subject_id).exists())
-        self.assertTrue(profile.availability.filter(starts_at__lte=post.starts_at, ends_at__gte=post.ends_at).exists())
+        self.assertTrue(covers_any(profile.availability.all(), post.starts_at, post.ends_at))
 
     def test_open_future_offer_is_on_the_board_with_a_partial_seat_taken(self):
         offers = self.client.get('/api/posts/', {'type': 'OFFER'}).data

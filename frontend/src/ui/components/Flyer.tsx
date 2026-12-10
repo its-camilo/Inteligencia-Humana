@@ -36,7 +36,7 @@ export function Flyer({ post, variant = 'board', tearing = null, tilt = true, cl
         <span>{post.targetTutorId ? 'Solicitud directa' : postTypeLabel[post.type]}</span>
         <span className={styles.subject}>{post.subject.name}</span>
       </p>
-      <h3 id={titleId} className={styles.title}>{post.title || 'Título de tu publicación'}</h3>
+      <h2 id={titleId} className={styles.title}>{post.title || 'Título de tu publicación'}</h2>
       <dl className={styles.facts}>
         <div>
           <dt>Cuándo</dt>
@@ -64,8 +64,10 @@ export function Flyer({ post, variant = 'board', tearing = null, tilt = true, cl
     .filter(Boolean).join(' ');
 
   if (variant === 'board') {
+    // Sin aria-labelledby: el nombre del enlace es todo lo visible (tipo, materia, cuándo, precio),
+    // no solo el título. Así se cumple WCAG 2.5.3 (el nombre contiene el texto visible).
     return (
-      <Link to={`/publicaciones/${post.id}`} className={cls} style={style} aria-labelledby={titleId}>
+      <Link to={`/publicaciones/${post.id}`} className={cls} style={style}>
         {body}
       </Link>
     );

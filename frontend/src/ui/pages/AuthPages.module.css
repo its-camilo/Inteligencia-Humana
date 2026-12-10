@@ -1,4 +1,4 @@
-.page { padding-top: var(--s-8); display: grid; justify-items: center; }
+.page { padding-top: var(--s-8); display: grid; grid-template-columns: minmax(0, 1fr); justify-items: center; }
 
 .card {
   width: 100%;

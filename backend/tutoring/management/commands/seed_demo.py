@@ -25,6 +25,7 @@ from django.core.management.base import BaseCommand
 from django.db import transaction
 from django.utils import timezone
 
+from accounts.availability import slot_for
 from accounts.models import Account, AvailabilitySlot, TutorProfile
 from catalog.models import Category, Subject
 from tutoring import services, synthetic
@@ -116,6 +117,6 @@ class Command(BaseCommand):
                                                 approval_status=TutorProfile.Approval.APPROVED)
             profile.subjects.set([self.subject[name] for name in person['subjects']])
             AvailabilitySlot.objects.bulk_create(
-                AvailabilitySlot(tutor_profile=profile, starts_at=at(d, h1), ends_at=at(d, h2))
+                slot_for(profile, at(d, h1), at(d, h2))
                 for d, h1, h2 in person['availability'])
         return account

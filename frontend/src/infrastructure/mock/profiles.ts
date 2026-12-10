@@ -23,12 +23,11 @@ export function createProfilesMock(ctx: MockContext): ProfileRepository {
       });
     },
     async searchTutors(filters = {}) {
-      const day = filters.date;
+      const day = filters.weekday;
       const tutors = db.accounts
         .filter((a) => a.tutorProfile?.active)
         .filter((a) => !filters.subjectId || a.tutorProfile!.subjectIds.includes(filters.subjectId))
-        .filter((a) => !day || a.tutorProfile!.availability.some((s) =>
-          new Date(s.startsAt).toLocaleDateString('en-CA') <= day && day <= new Date(s.endsAt).toLocaleDateString('en-CA')))
+        .filter((a) => !day || a.tutorProfile!.availability.some((s) => s.weekday === null || String(s.weekday) === day))
         .filter((a) => matchesSearch(filters.text, a.fullName, a.tutorProfile!.bio,
           ...a.tutorProfile!.subjectIds.map((id) => db.subjects.find((x) => x.id === id)?.name)))
         .sort((a, b) => a.fullName.localeCompare(b.fullName))

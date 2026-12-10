@@ -7,8 +7,11 @@ import type { Account, AvailabilitySlot, ISODateTime, Post, PostType, Modality, 
 export const INSTITUTIONAL_DOMAIN = '@unal.edu.co';
 
 export class DomainError extends Error {
-  constructor(public readonly code: string, message: string) {
+  readonly code: string;
+
+  constructor(code: string, message: string) {
     super(message);
+    this.code = code;
     this.name = 'DomainError';
   }
 }
@@ -90,9 +93,23 @@ export function validatePostDraft(d: PostDraft, now: Date = new Date()): DraftEr
 /** Solicitud directa: siempre es para una persona y no lleva tipo. */
 export type DirectRequestDraft = Omit<PostDraft, 'type' | 'capacity'>;
 
-/** HU-08: la sesión pedida debe caber completa en una franja del tutor. */
+/** "14:00" → minutos desde la medianoche. */
+const minutesOf = (hhmm: string) => {
+  const [h = 0, m = 0] = hhmm.split(':').map(Number);
+  return h * 60 + m;
+};
+
+/**
+ * HU-08: la sesión pedida debe caber completa en una franja semanal del tutor.
+ * Debe empezar y terminar el mismo día, en el día de la semana de la franja (o cualquiera si es de todos los días).
+ */
 export function fitsAvailability(slots: AvailabilitySlot[], startsAt: Date, endsAt: Date): boolean {
-  return slots.some((s) => new Date(s.startsAt) <= startsAt && endsAt <= new Date(s.endsAt));
+  if (startsAt.toDateString() !== endsAt.toDateString()) return false;
+  const weekday = (startsAt.getDay() + 6) % 7; // JS: domingo = 0; aquí lunes = 0
+  const from = startsAt.getHours() * 60 + startsAt.getMinutes();
+  const to = endsAt.getHours() * 60 + endsAt.getMinutes();
+  return slots.some((s) => (s.weekday === null || s.weekday === weekday)
+    && minutesOf(s.startTime) <= from && to <= minutesOf(s.endTime));
 }
 
 export function validateDirectRequest(

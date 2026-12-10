@@ -10,7 +10,8 @@ from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 from rest_framework.test import APITestCase
 
-from accounts.models import Account, AvailabilitySlot, TutorProfile
+from accounts.availability import slot_for
+from accounts.models import Account, TutorProfile
 from catalog.models import Category, Subject
 from tutoring.models import Post, PostResponse, SessionParticipant, TutoringSession
 
@@ -25,7 +26,7 @@ def tutor_account(user, subject):
     profile = TutorProfile.objects.create(approval_status='APPROVED', account=a, bio='Tutor de prueba con bio suficiente.', active=True)
     profile.subjects.set([subject])
     start = timezone.now() + timedelta(days=5)
-    AvailabilitySlot.objects.create(tutor_profile=profile, starts_at=start, ends_at=start + timedelta(hours=3))
+    slot_for(profile, start, start + timedelta(hours=3)).save()
     return a
 
 

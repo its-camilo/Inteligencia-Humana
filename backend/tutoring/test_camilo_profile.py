@@ -52,7 +52,7 @@ class CamiloProfileTests(APITestCase):
         self.assertGreater(len(profile.bio), 200)
         self.assertIn('Programación', set(profile.subjects.values_list('name', flat=True)))
         self.assertGreaterEqual(profile.subjects.count(), 3)
-        days = {s.starts_at.date() for s in AvailabilitySlot.objects.filter(tutor_profile=profile)}
+        days = {s.weekday for s in AvailabilitySlot.objects.filter(tutor_profile=profile)}
         self.assertGreaterEqual(len(days), 3)
 
     def test_open_future_offer_of_his_own(self):
