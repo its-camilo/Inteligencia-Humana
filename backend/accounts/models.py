@@ -79,18 +79,40 @@ class TutorProfile(models.Model):
 
 
 class AvailabilitySlot(models.Model):
-    """Franja en la que el tutor puede dar tutorías (HU-05)."""
+    """Franja recurrente en la que el tutor da tutorías (HU-05).
+
+    Se repite cada semana: un día de la semana (lunes a domingo) o todos los días (`weekday` vacío),
+    entre una hora de inicio y una de fin en hora de Bogotá. Las tutorías concretas siguen siendo
+    publicaciones con fecha; la franja solo dice cuándo se puede pedir una.
+    """
+
+    class Weekday(models.IntegerChoices):
+        MONDAY = 0, 'Lunes'
+        TUESDAY = 1, 'Martes'
+        WEDNESDAY = 2, 'Miércoles'
+        THURSDAY = 3, 'Jueves'
+        FRIDAY = 4, 'Viernes'
+        SATURDAY = 5, 'Sábado'
+        SUNDAY = 6, 'Domingo'
+
     tutor_profile = models.ForeignKey(TutorProfile, on_delete=models.CASCADE, related_name='availability')
-    starts_at = models.DateTimeField()
-    ends_at = models.DateTimeField()
+    weekday = models.PositiveSmallIntegerField(
+        null=True, blank=True, choices=Weekday.choices,
+        help_text='0 = lunes ... 6 = domingo. Vacío = todos los días.')
+    start_time = models.TimeField()
+    end_time = models.TimeField()
 
     class Meta:
         verbose_name = 'franja de disponibilidad'
         verbose_name_plural = 'franjas de disponibilidad'
-        ordering = ['starts_at']
+        ordering = ['weekday', 'start_time']
         constraints = [
-            models.CheckConstraint(condition=models.Q(ends_at__gt=models.F('starts_at')), name='slot_end_after_start'),
+            models.CheckConstraint(condition=models.Q(end_time__gt=models.F('start_time')), name='slot_end_after_start'),
         ]
+
+    def __str__(self):
+        day = self.get_weekday_display() if self.weekday is not None else 'Todos los días'
+        return f'{day}, {self.start_time:%H:%M}-{self.end_time:%H:%M}'
 
 
 class AdminAuditLog(models.Model):

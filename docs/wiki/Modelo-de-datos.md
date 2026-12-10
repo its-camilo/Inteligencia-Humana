@@ -16,7 +16,7 @@ Modelo de datos de Inteligencia Humana en **PostgreSQL**, gestionado por los mod
 
 ### `tutoring`
 
-- **Disponibilidad:** franjas en las que un tutor ofrece sesiones (calendario de Tutorías).
+- **Disponibilidad:** franjas semanales (día de la semana de lunes a domingo, o todos los días; hora de inicio y de fin en hora de Bogotá). Se repiten cada semana. Una solicitud directa cabe en una franja solo si empieza y termina el mismo día dentro de sus horas.
 - **Sesión/reserva:** estudiante, tutor, materia, fecha/hora y estado (reservada, pagada, cancelada, realizada). Una sesión solo pasa a pagada cuando `payments` confirma el pago.
 
 ### `payments`

@@ -7,6 +7,7 @@ from datetime import timedelta
 
 from django.utils import timezone
 
+from accounts.availability import slot_for
 from accounts.models import Account, AvailabilitySlot, TutorProfile
 from catalog.models import Category, Subject
 from payments.models import Payment
@@ -27,13 +28,13 @@ def account(email: str, name: str | None = None, **extra) -> Account:
 
 
 def tutor(email: str, subjects=None, approved=True, slots=(), name=None, bio='Explico con ejercicios cortos.') -> Account:
-    """Tutor con perfil activo. `slots` son pares (inicio, fin)."""
+    """Tutor con perfil activo. `slots` son pares (inicio, fin) con fecha; se guardan como franja semanal."""
     acc = account(email, name)
     profile = TutorProfile.objects.create(
         account=acc, bio=bio, active=True,
         approval_status=TutorProfile.Approval.APPROVED if approved else TutorProfile.Approval.PENDING)
     profile.subjects.set(subjects or [subject()])
-    AvailabilitySlot.objects.bulk_create(AvailabilitySlot(tutor_profile=profile, starts_at=a, ends_at=b) for a, b in slots)
+    AvailabilitySlot.objects.bulk_create(slot_for(profile, a, b) for a, b in slots)
     return Account.objects.get(pk=acc.pk)  # relee con el perfil
 
 

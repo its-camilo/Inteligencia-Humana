@@ -10,6 +10,7 @@ from tutoring.demo_data import (
     CAMILO_AVAILABILITY,
 )
 from tutoring import synthetic
+from accounts.availability import slot_for
 from accounts.models import Account, AvailabilitySlot, TutorProfile
 from catalog.models import Category
 
@@ -187,7 +188,7 @@ def seed_camilo(seed) -> None:
     profile.subjects.set([seed.subject[name] for name in CAMILO_SUBJECTS])
     profile.availability.all().delete()
     AvailabilitySlot.objects.bulk_create(
-        AvailabilitySlot(tutor_profile=profile, starts_at=at(d, h1), ends_at=at(d, h2))
+        slot_for(profile, at(d, h1), at(d, h2))
         for d, h1, h2 in CAMILO_AVAILABILITY)
     camilo = Account.objects.get(pk=camilo.pk)  # relee el perfil de tutor ya guardado
 

@@ -10,7 +10,8 @@ from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 from rest_framework.test import APITestCase
 
-from accounts.models import Account, AvailabilitySlot, TutorProfile
+from accounts.availability import slot_for
+from accounts.models import Account, TutorProfile
 from catalog.models import Subject
 from tutoring import services, synthetic
 from tutoring.models import Post
@@ -39,8 +40,7 @@ class QueryBudgetTests(APITestCase):
                                                   active=True)
             profile.subjects.set(subjects)
             start = timezone.now() + timedelta(days=2 + i)
-            AvailabilitySlot.objects.create(tutor_profile=profile, starts_at=start,
-                                            ends_at=start + timedelta(hours=2))
+            slot_for(profile, start, start + timedelta(hours=2)).save()
             learner = Account.objects.create(username=f'learner{i}@unal.edu.co',
                                              email=f'learner{i}@unal.edu.co', full_name=f'Aprendiz {i}')
             services.create_post(learner, {
@@ -62,8 +62,7 @@ class QueryBudgetTests(APITestCase):
         profile = tutor.tutor_profile
         start = timezone.now() + timedelta(days=30)
         for i in range(5):
-            AvailabilitySlot.objects.create(tutor_profile=profile, starts_at=start + timedelta(days=i),
-                                            ends_at=start + timedelta(days=i, hours=1))
+            slot_for(profile, start + timedelta(days=i), start + timedelta(days=i, hours=1)).save()
         profile.subjects.add(*Subject.objects.all()[:5])
         after = self.queries(f'/api/accounts/{tutor.pk}/')
         self.assertEqual(before, after)

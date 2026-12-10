@@ -1,8 +1,6 @@
-from datetime import datetime, time
-
 from django.conf import settings
 from django.db import transaction
-from django.utils import timezone
+from django.db.models import Q
 from rest_framework import generics, permissions, status
 from rest_framework.response import Response
 from rest_framework.throttling import ScopedRateThrottle
@@ -122,11 +120,22 @@ class PublicAccount(generics.RetrieveAPIView):
                 .annotate(completed_tutorings=completed_as_tutor(), **rating_annotations()))
 
 
+def weekday_param(raw: str) -> int:
+    """Día de la semana del filtro: 0 (lunes) a 6 (domingo)."""
+    try:
+        value = int(raw)
+    except (TypeError, ValueError):
+        value = -1
+    if not 0 <= value <= 6:
+        raise DomainError('WEEKDAY', 'El día debe ser de 0 (lunes) a 6 (domingo).', 400)
+    return value
+
+
 TUTOR_SEARCH_FIELDS = ('full_name', 'tutor_profile__bio', 'tutor_profile__subjects__name')
 
 
 class TutorSearch(generics.ListAPIView):
-    """GET /tutors/?subject_id=&text=&date=yyyy-mm-dd (HU-06)."""
+    """GET /tutors/?subject_id=&text=&weekday=0-6 (HU-06)."""
     serializer_class = TutorCardSerializer
     permission_classes = [permissions.AllowAny]
     pagination_class = None
@@ -147,13 +156,10 @@ class TutorSearch(generics.ListAPIView):
         if p.get('subject_id'):
             qs = qs.filter(tutor_profile__subjects__id=p['subject_id'])
         qs = match_words(qs, p.get('text'), *TUTOR_SEARCH_FIELDS)
-        if p.get('date'):
-            day = datetime.strptime(p['date'], '%Y-%m-%d').date()
-            tz = timezone.get_current_timezone()
-            start = datetime.combine(day, time.min, tz)
-            end = datetime.combine(day, time.max, tz)
-            qs = qs.filter(tutor_profile__availability__starts_at__lte=end,
-                           tutor_profile__availability__ends_at__gte=start)
+        if p.get('weekday') not in (None, ''):
+            # Tutores con una franja ese día de la semana o con franja de todos los días.
+            qs = qs.filter(Q(tutor_profile__availability__weekday=weekday_param(p['weekday']))
+                           | Q(tutor_profile__availability__weekday__isnull=True))
         return qs.distinct().order_by('full_name')
 
 

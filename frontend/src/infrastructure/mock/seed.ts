@@ -95,8 +95,8 @@ export function buildSeed(): MockDb {
   const tutor = (id: string, bio: string, subjectIds: string[]) => ({
     id: `tp-${id}`, accountId: id, bio, active: true, subjectIds,
     availability: [
-      { id: `av-${id}-1`, startsAt: at(1, 14), endsAt: at(1, 18) },
-      { id: `av-${id}-2`, startsAt: at(3, 8), endsAt: at(3, 12) },
+      { id: `av-${id}-1`, weekday: 0, startTime: '14:00', endTime: '18:00' },
+      { id: `av-${id}-2`, weekday: 2, startTime: '08:00', endTime: '12:00' },
     ],
   });
 

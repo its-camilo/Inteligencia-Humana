@@ -12,6 +12,7 @@ from django.db.models import Q
 from django.utils import timezone
 from rest_framework import status
 
+from accounts.availability import covers_any
 from accounts.models import Account
 from config.cache import invalidate_public, invalidates_public
 from config.errors import DomainError
@@ -76,7 +77,7 @@ def create_direct_request(author: Account, tutor: Account, data: dict) -> Post:
     profile = tutor.tutor_profile
     if not profile.subjects.filter(pk=data['subject'].pk).exists():
         raise DomainError('SUBJECT', f'{tutor.full_name} no enseña esa materia.')
-    fits = profile.availability.filter(starts_at__lte=data['starts_at'], ends_at__gte=data['ends_at']).exists()
+    fits = covers_any(profile.availability.all(), data['starts_at'], data['ends_at'])
     if not fits:
         raise DomainError('OUT_OF_AVAILABILITY', 'El horario debe estar dentro de una franja disponible del tutor.')
     lock_accounts(author)

@@ -22,10 +22,12 @@ export interface Subject {
   name: string;
 }
 
+/** Franja que se repite cada semana. `weekday`: 0 lunes ... 6 domingo, o null para todos los días. Horas "HH:MM" (hora de Bogotá). */
 export interface AvailabilitySlot {
   id: ID;
-  startsAt: ISODateTime;
-  endsAt: ISODateTime;
+  weekday: number | null;
+  startTime: string;
+  endTime: string;
 }
 
 /** Revisión de la administración. Los perfiles de ejemplo (sin el campo) cuentan como aprobados. */
@@ -453,8 +455,8 @@ export interface TutorCard extends PublicAccountDetail {
 export interface TutorFilters {
   subjectId?: ID;
   text?: string;
-  /** yyyy-mm-dd: tutores con alguna franja disponible ese día. */
-  date?: string;
+  /** "0" (lunes) a "6" (domingo): tutores con una franja ese día o con franja de todos los días. */
+  weekday?: string;
 }
 
 export interface PostFilters {
