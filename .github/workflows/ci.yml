@@ -1,0 +1,70 @@
+# Integración continua: tests y migraciones del backend, build del frontend.
+# Los nombres de los jobs ("Backend (Django)" y "Frontend (React)") son los que se marcan
+# como checks obligatorios en la protección de ramas.
+name: CI
+
+on:
+  push:
+    branches: [main, develop, production, 'feature/**']
+  pull_request:
+    branches: [main, develop, production, 'feature/**']
+  # Permite que el workflow de despliegue (cd.yml) reutilice estos jobs antes de desplegar.
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    name: Backend (Django)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      # Los tests usan SQLite para no necesitar MySQL ni PostgreSQL en el runner.
+      DB_ENGINE: sqlite
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configurar Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+
+      - name: Instalar dependencias
+        run: pip install -r backend/requirements.txt
+
+      - name: Ejecutar tests
+        working-directory: backend
+        run: python manage.py test
+
+      - name: Verificar que no faltan migraciones
+        working-directory: backend
+        run: python manage.py makemigrations --check --dry-run
+
+  frontend:
+    name: Frontend (React)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configurar Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Instalar dependencias
+        working-directory: frontend
+        run: npm ci
+
+      - name: Compilar (chequeo de tipos y build de Vite)
+        working-directory: frontend
+        run: npm run build

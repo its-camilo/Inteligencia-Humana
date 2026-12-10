@@ -1,0 +1,54 @@
+# Despliegue del backend en Render mediante deploy hook.
+# Se dispara con push a `production` o manualmente (workflow_dispatch) desde la rama production.
+# Solo despliega si CI pasa y si el secret RENDER_DEPLOY_HOOK_URL existe. Sin el secret, el
+# workflow termina en verde y omite el deploy.
+name: CD
+
+on:
+  push:
+    branches: [production]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Un solo despliegue a la vez. No se cancela uno en curso: cancelarlo podría dejar Render a medias.
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+jobs:
+  ci:
+    uses: ./.github/workflows/ci.yml
+
+  # Los secrets no se pueden usar en `jobs.<id>.if`, así que se comprueba en un job previo
+  # y se pasa el resultado como output.
+  prepare:
+    name: Comprobar secret de Render
+    runs-on: ubuntu-latest
+    outputs:
+      enabled: ${{ steps.check.outputs.enabled }}
+    steps:
+      - id: check
+        env:
+          HOOK_URL: ${{ secrets.RENDER_DEPLOY_HOOK_URL }}
+        run: |
+          if [ -n "$HOOK_URL" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::RENDER_DEPLOY_HOOK_URL no está configurado. Se omite el deploy."
+          fi
+
+  deploy:
+    name: Desplegar en Render
+    needs: [ci, prepare]
+    # `success()` es necesario porque un `if` propio reemplaza la comprobación implícita.
+    if: ${{ success() && needs.prepare.outputs.enabled == 'true' && github.ref == 'refs/heads/production' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Llamar al deploy hook
+        env:
+          HOOK_URL: ${{ secrets.RENDER_DEPLOY_HOOK_URL }}
+        run: curl --fail --silent --show-error -X POST "$HOOK_URL" -o /dev/null
