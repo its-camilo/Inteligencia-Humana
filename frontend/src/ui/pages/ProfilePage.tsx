@@ -4,7 +4,7 @@ import { useRepositories } from '@/application/RepositoriesContext';
 import { useSession } from '@/application/SessionContext';
 import { useAction } from '@/application/useAsync';
 import { useCatalog } from '@/application/useCatalog';
-import { toDate, validateAccountDetails } from '@/domain/rules';
+import { approvalOf, toDate, validateAccountDetails } from '@/domain/rules';
 import type { AvailabilitySlot } from '@/domain/types';
 import { Avatar, Button, Notice, TextArea, TextField } from '@/ui/components/controls';
 import { formatDay, formatRange, tutoringsDone } from '@/ui/lib/format';
@@ -98,6 +98,8 @@ export function ProfilePage() {
         </Button>
       </form>
 
+      <TutorStatus />
+
       <form id="tutor" className={s.form} onSubmit={submit}>
         <div className={s.switchRow}>
           <div>
@@ -162,4 +164,30 @@ export function ProfilePage() {
       </form>
     </div>
   );
+}
+
+/** Estado de la revisión del perfil de tutor, en palabras simples y con el siguiente paso. */
+function TutorStatus() {
+  const { account } = useSession();
+  const status = approvalOf(account!);
+  if (!status) return null;
+  const note = account!.tutorProfile?.reviewNote;
+  if (status === 'PENDING') {
+    return (
+      <Notice>
+        <strong>Tu perfil de tutor está en revisión.</strong> Una persona de la administración lo está mirando.
+        Mientras tanto puedes pedir tutorías. Podrás enseñar apenas lo aprueben.
+      </Notice>
+    );
+  }
+  if (status === 'REJECTED') {
+    return (
+      <Notice tone="error">
+        <strong>Tu perfil de tutor no fue aprobado.</strong>{' '}
+        {note ? <>Motivo: {note}. </> : null}
+        Corrige tu perfil abajo y guárdalo: volverá a revisión.
+      </Notice>
+    );
+  }
+  return <Notice tone="success"><strong>Tu perfil de tutor está aprobado.</strong> Ya puedes publicar clases y postularte a solicitudes.</Notice>;
 }

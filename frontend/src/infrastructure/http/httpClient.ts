@@ -66,6 +66,7 @@ export function createHttpClient(baseUrl: string) {
     post: <T,>(p: string, b?: unknown) => request<T>('POST', p, b),
     patch: <T,>(p: string, b?: unknown) => request<T>('PATCH', p, b),
     put: <T,>(p: string, b?: unknown) => request<T>('PUT', p, b),
+    delete: <T,>(p: string) => request<T>('DELETE', p),
   };
 }
 

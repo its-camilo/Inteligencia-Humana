@@ -4,8 +4,10 @@
  * contenedor (infrastructure/container.ts) elige uno.
  */
 import type {
-  Account, Category, ID, PostFilters, PostResponseView, PostView,
-  SessionView, Subject, SyntheticDataStatus, TutorCard, TutorFilters, TutorProfile, PublicAccountDetail,
+  Account, AdminMetrics, AssistantResult, AuditPage, Category, ChatMessage, CheckoutLink, ID, PostFilters,
+  PostResponseView, PostView, Reschedule, SessionPayments, SessionView, Subject, SyntheticDataStatus,
+  TutorApproval, TutorCard, TutorFilters, TutorProfile, TutorReview, PublicAccountDetail, WaitlistEntry,
+  ISODateTime,
 } from './types';
 import type { AccountDetailsDraft, DirectRequestDraft, PostDraft } from './rules';
 import type { CalendarEvent } from './calendar';
@@ -115,6 +117,54 @@ export interface AdminRepository {
   syntheticData(): Promise<SyntheticDataStatus>;
   /** Activa (carga datos demo) o desactiva (borra las cuentas demo.*). Idempotente. */
   setSyntheticDataEnabled(enabled: boolean): Promise<SyntheticDataStatus>;
+  /** Perfiles de tutor activados, por estado de revisión. */
+  tutors(status: TutorApproval): Promise<TutorReview[]>;
+  /** Aprueba o rechaza. Rechazar exige un motivo de al menos 5 caracteres, que verá el tutor. */
+  reviewTutor(accountId: ID, decision: { approve: boolean; reason: string }): Promise<TutorReview>;
+  audit(filters?: { action?: string; page?: number }): Promise<AuditPage>;
+  metrics(filters?: { from?: string; to?: string; includeDemo?: boolean }): Promise<AdminMetrics>;
+}
+
+export interface ChatRepository {
+  /** Los últimos mensajes, o solo los posteriores a `afterId`. */
+  list(sessionId: ID, afterId?: ID): Promise<ChatMessage[]>;
+  send(sessionId: ID, body: string): Promise<ChatMessage>;
+}
+
+export interface FavoritesRepository {
+  /** Tutores que sigo (solo aprobados). */
+  list(): Promise<TutorCard[]>;
+  /** Clases abiertas de esos tutores. */
+  offers(): Promise<PostView[]>;
+  follow(tutorId: ID): Promise<void>;
+  unfollow(tutorId: ID): Promise<void>;
+}
+
+export interface WaitlistRepository {
+  /** Mis esperas. Las que ya me dieron cupo vienen como PROMOTED. */
+  mine(): Promise<WaitlistEntry[]>;
+  join(postId: ID): Promise<void>;
+  leave(postId: ID): Promise<void>;
+  /** Entrego mi cupo en una clase que no ha empezado; pasa al primero de la fila. */
+  giveUpSeat(postId: ID): Promise<void>;
+}
+
+export interface ReschedulesRepository {
+  propose(sessionId: ID, startsAt: ISODateTime, endsAt: ISODateTime): Promise<Reschedule>;
+  accept(id: ID): Promise<void>;
+  reject(id: ID): Promise<void>;
+  withdraw(id: ID): Promise<void>;
+}
+
+export interface PaymentsRepository {
+  /** Prepara el pago. Falla con PAYMENTS_DISABLED si el comercio no configuró Wompi. */
+  checkout(sessionId: ID): Promise<CheckoutLink>;
+  forSession(sessionId: ID): Promise<SessionPayments>;
+}
+
+export interface AssistantRepository {
+  /** Búsqueda en lenguaje natural sobre tutores y clases reales. */
+  search(query: string): Promise<AssistantResult>;
 }
 
 export interface Repositories {
@@ -124,6 +174,12 @@ export interface Repositories {
   sessions: SessionRepository;
   profiles: ProfileRepository;
   admin: AdminRepository;
+  chat: ChatRepository;
+  favorites: FavoritesRepository;
+  waitlist: WaitlistRepository;
+  reschedules: ReschedulesRepository;
+  payments: PaymentsRepository;
+  assistant: AssistantRepository;
   /** Servicios externos: viven aquí para inyectarlos igual que los repositorios. */
   identity: IdentityProvider;
   calendar: CalendarPort;

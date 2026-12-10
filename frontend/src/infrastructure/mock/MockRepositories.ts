@@ -14,6 +14,9 @@ import { createPostsMock } from './posts';
 import { createSessionsMock } from './sessions';
 import { createProfilesMock } from './profiles';
 import { createAdminMock } from './admin';
+import {
+  createAssistantMock, createChatMock, createFavoritesMock, createPaymentsMock, createReschedulesMock, createWaitlistMock,
+} from './extras';
 
 export function createMockRepositories(): DataRepositories {
   const ctx = createMockContext();
@@ -27,5 +30,11 @@ export function createMockRepositories(): DataRepositories {
     posts: createPostsMock(ctx),
     sessions: createSessionsMock(ctx),
     profiles: createProfilesMock(ctx),
+    chat: createChatMock(ctx),
+    favorites: createFavoritesMock(ctx),
+    waitlist: createWaitlistMock(ctx),
+    reschedules: createReschedulesMock(),
+    payments: createPaymentsMock(ctx),
+    assistant: createAssistantMock(ctx),
   };
 }

@@ -2,8 +2,6 @@
 
 Respuestas cortas a lo que más se pregunta en Inteligencia Humana.
 
-> Borrador. El chat, los favoritos, la lista de espera, el cambio de horario y los pagos ya funcionan en el servidor; sus pantallas se agregan en el front. Ajustar este texto a lo que muestre cada pantalla cuando estén.
-
 ## Primeros pasos
 
 **¿Cómo entro?** Con tu cuenta @unal.edu.co, usando el botón "Continuar con Google". No creas otra contraseña. La primera vez te pedimos autorizar el tratamiento de tus datos y qué te interesa aprender.
@@ -20,7 +18,7 @@ Respuestas cortas a lo que más se pregunta en Inteligencia Humana.
 
 **La clase está llena.** Entra a la lista de espera. Si alguien entrega su cupo, pasa el primero de la fila, siempre que no tenga otra tutoría a esa hora.
 
-**¿Puedo seguir a un tutor?** Sí, con la estrella de su perfil. Verás sus clases nuevas en tus favoritos.
+**¿Puedo seguir a un tutor?** Sí, con el botón ☆ Seguir de su perfil. Verás sus clases abiertas en Favoritos.
 
 ## Antes y durante la tutoría
 
@@ -38,7 +36,7 @@ Respuestas cortas a lo que más se pregunta en Inteligencia Humana.
 
 ## Tus datos
 
-**¿Quién ve mi correo y mi teléfono?** Solo la persona con quien tienes una tutoría programada. Nadie más. Mira la [política de privacidad](legal/politica-de-privacidad.md).
+**¿Quién ve mi correo y mi teléfono?** Solo la persona con quien tienes una tutoría programada. Nadie más. Mira la [política de privacidad](legal/politica-de-privacidad.md) y los [términos y condiciones](legal/terminos-y-condiciones.md).
 
 **Quiero corregir o borrar mis datos.** Escribe al contacto de la política de privacidad. Respondemos dentro de los plazos de la ley.
 

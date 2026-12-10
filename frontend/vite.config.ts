@@ -8,5 +8,6 @@ export default defineConfig({
   base: process.env.VITE_BASE ?? '/',
   plugins: [react()],
   resolve: { alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) } },
-  server: { port: 5173 },
+  // Los textos de ayuda y legales viven en ../docs y se importan tal cual.
+  server: { port: 5173, fs: { allow: ['..'] } },
 });

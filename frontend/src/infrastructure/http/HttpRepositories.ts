@@ -2,8 +2,9 @@
  * Adaptador HTTP de los puertos contra la API de Django (rutas en backend/accounts, catalog y tutoring: urls.py).
  */
 import type {
-  Account, Category, PostFilters, PostResponseView, PostView, SessionView, Subject, SyntheticDataStatus,
-  TutorCard, PublicAccountDetail,
+  Account, AdminMetrics, AssistantResult, AuditPage, Category, ChatMessage, CheckoutLink, PostFilters,
+  PostResponseView, PostView, Reschedule, SessionPayments, SessionView, Subject, SyntheticDataStatus,
+  TutorCard, TutorReview, PublicAccountDetail, WaitlistEntry,
 } from '@/domain/types';
 import type { DataRepositories, SignInResult } from '@/domain/ports';
 import { toDate, type AccountDetailsDraft, type DirectRequestDraft } from '@/domain/rules';
@@ -129,6 +130,40 @@ export function createHttpRepositories(baseUrl: string, options: { emailLogin?: 
     admin: {
       syntheticData: () => http.get<SyntheticDataStatus>('/admin/synthetic-data/'),
       setSyntheticDataEnabled: (enabled) => http.patch<SyntheticDataStatus>('/admin/synthetic-data/', { enabled }),
+      tutors: (status) => http.get<TutorReview[]>(`/admin/tutors/${qs({ status })}`),
+      reviewTutor: (id, d) => changes(http.post<TutorReview>(
+        `/admin/tutors/${id}/${d.approve ? 'approve' : 'reject'}/`, { reason: d.reason.trim() })),
+      audit: (f = {}) => http.get<AuditPage>(`/admin/audit/${qs(f)}`),
+      metrics: (f = {}) => http.get<AdminMetrics>(`/admin/metrics/${qs(f)}`),
+    },
+    chat: {
+      list: (sessionId, afterId) => http.get<ChatMessage[]>(`/sessions/${sessionId}/messages/${qs({ after: afterId })}`),
+      send: (sessionId, body) => http.post<ChatMessage>(`/sessions/${sessionId}/messages/`, { body }),
+    },
+    favorites: {
+      list: () => http.get<TutorCard[]>('/favorites/'),
+      offers: () => http.get<PostView[]>('/favorites/offers/'),
+      follow: (id) => http.put<void>(`/tutors/${id}/favorite/`),
+      unfollow: (id) => http.delete<void>(`/tutors/${id}/favorite/`),
+    },
+    waitlist: {
+      mine: () => http.get<WaitlistEntry[]>('/waitlist/mine/'),
+      join: (postId) => changes(http.post<void>(`/posts/${postId}/waitlist/`)),
+      leave: (postId) => changes(http.delete<void>(`/posts/${postId}/waitlist/`)),
+      giveUpSeat: (postId) => changes(http.post<void>(`/posts/${postId}/leave/`)),
+    },
+    reschedules: {
+      propose: (sessionId, startsAt, endsAt) => http.post<Reschedule>(`/sessions/${sessionId}/reschedule/`, { startsAt, endsAt }),
+      accept: (id) => http.post<void>(`/reschedules/${id}/accept/`),
+      reject: (id) => http.post<void>(`/reschedules/${id}/reject/`),
+      withdraw: (id) => http.post<void>(`/reschedules/${id}/withdraw/`),
+    },
+    payments: {
+      checkout: (sessionId) => http.post<CheckoutLink>('/payments/checkout/', { sessionId }),
+      forSession: (sessionId) => http.get<SessionPayments>(`/payments/sessions/${sessionId}/`),
+    },
+    assistant: {
+      search: (query) => http.post<AssistantResult>('/ai/search/', { query }),
     },
   };
 }

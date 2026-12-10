@@ -1,6 +1,6 @@
 /** Interruptor de datos de ejemplo (solo administradores) en el adaptador en memoria. */
 import type { AdminRepository } from '@/domain/ports';
-import type { SyntheticDataStatus } from '@/domain/types';
+import type { AdminMetrics, SubjectMetric, SyntheticDataStatus, TutorReview } from '@/domain/types';
 import { DomainError } from '@/domain/rules';
 import type { MockContext } from './mockContext';
 
@@ -20,7 +20,68 @@ export function createAdminMock(ctx: MockContext): AdminRepository {
     if (!me?.isAdmin) throw new DomainError('FORBIDDEN', 'Solo administradores pueden cambiar los datos de prueba.');
   };
 
+  const review = (id: string): TutorReview => {
+    const a = ctx.stored(id);
+    const tp = a.tutorProfile!;
+    return {
+      id: a.id, fullName: a.fullName, institutionalEmail: a.institutionalEmail, faculty: a.faculty, program: a.program,
+      bio: tp.bio, subjects: tp.subjectIds.map((sid) => db.subjects.find((x) => x.id === sid)?.name ?? sid),
+      approvalStatus: tp.approvalStatus ?? 'APPROVED', reviewNote: tp.reviewNote ?? '', reviewedAt: null, reviewedBy: null,
+    };
+  };
+  const active = () => db.accounts.filter((a) => a.tutorProfile?.active);
+
   return {
+    async tutors(status) {
+      assertAdmin();
+      return delay(active().filter((a) => (a.tutorProfile!.approvalStatus ?? 'APPROVED') === status).map((a) => review(a.id)));
+    },
+    async reviewTutor(id, { approve, reason }) {
+      assertAdmin();
+      const text = reason.trim();
+      if (!approve && text.length < 5) {
+        throw new DomainError('REASON_REQUIRED', 'Escribe el motivo del rechazo (mínimo 5 caracteres). El tutor lo verá.');
+      }
+      const tp = ctx.stored(id).tutorProfile!;
+      tp.approvalStatus = approve ? 'APPROVED' : 'REJECTED';
+      tp.reviewNote = text;
+      ctx.save();
+      return delay(review(id));
+    },
+    async audit() {
+      assertAdmin();
+      return delay({ count: 0, page: 1, pageSize: 50, results: [] });
+    },
+    async metrics() {
+      assertAdmin();
+      const tps = active().map((a) => a.tutorProfile!.approvalStatus ?? 'APPROVED');
+      const count = (s: string) => db.sessions.filter((x) => x.status === s).length;
+      const bySubject: SubjectMetric[] = db.subjects.map((sub) => {
+        const rows = db.sessions.filter((x) => ctx.getPost(x.postId).subjectId === sub.id);
+        const cancelled = rows.filter((x) => x.status === 'CANCELLED').length;
+        return {
+          subjectId: sub.id, subject: sub.name, category: db.categories.find((c) => c.id === sub.categoryId)?.name ?? '',
+          total: rows.length, completed: rows.filter((x) => x.status === 'COMPLETED').length, cancelled,
+          cancellationRate: rows.length ? cancelled / rows.length : 0,
+        };
+      }).filter((x) => x.total > 0).sort((a, b) => b.total - a.total);
+      const total = db.sessions.length;
+      const result: AdminMetrics = {
+        users: {
+          total: db.accounts.length, newInPeriod: null, tutorsApproved: tps.filter((x) => x === 'APPROVED').length,
+          tutorsPending: tps.filter((x) => x === 'PENDING').length, tutorsRejected: tps.filter((x) => x === 'REJECTED').length,
+        },
+        sessions: {
+          total, scheduled: count('SCHEDULED'), completed: count('COMPLETED'), cancelled: count('CANCELLED'),
+          cancellationRate: total ? count('CANCELLED') / total : 0, bySubject,
+        },
+        cancellations: {
+          sessionsCancelled: count('CANCELLED'), rate: total ? count('CANCELLED') / total : 0,
+          postsWithdrawn: db.posts.filter((p) => p.status === 'CANCELLED').length, bySubject: bySubject.filter((x) => x.cancelled),
+        },
+      };
+      return delay(result);
+    },
     async syntheticData() {
       assertAdmin();
       return delay(syntheticStatus());

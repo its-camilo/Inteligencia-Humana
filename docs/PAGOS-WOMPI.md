@@ -15,7 +15,7 @@ Solo por variables de entorno (`backend/.env.example` las lista sin valores). Si
 | `WOMPI_PRIVATE_KEY` | Llave privada (`prv_test_…`). Solo se usa para reembolsos. |
 | `WOMPI_EVENTS_SECRET` | Secreto de eventos. Firma los webhooks. No es la llave privada. |
 | `WOMPI_INTEGRITY_SECRET` | Secreto de integridad. Firma el checkout. |
-| `WOMPI_REDIRECT_URL` | Página del front a la que vuelve la persona después de pagar. |
+| `WOMPI_REDIRECT_URL` | Página del front a la que vuelve la persona después de pagar: `https://<tu-sitio>/pago/resultado` (Wompi le agrega `?id=<transacción>`). Esa pantalla consulta el estado real al backend. |
 
 Las llaves y secretos salen del panel de Wompi (comercios.wompi.co → Desarrolladores). **Nunca** van en el repositorio.
 En el panel también hay que registrar la URL de eventos de cada ambiente: `https://<tu-api>/api/payments/wompi/webhook/`.
@@ -41,4 +41,4 @@ Si Wompi no responde o no lo acepta, el pago queda `PENDING` con el motivo y apa
 
 - La documentación de Wompi describe la API de reembolsos V2 en su sección de Sandbox. Antes de pasar a producción hay que confirmar con Wompi que está habilitada para el comercio.
 - Wompi imprime en su página de eventos un hash de ejemplo (`3476DDA5…`) que no corresponde a la cadena que muestra. Esta integración sigue el algoritmo descrito, y la prueba de `payments/tests.py` lo documenta.
-- No hay pantalla de pago en el front todavía: el backend entrega la URL del checkout.
+- El front no lleva ninguna llave de Wompi: usa la `checkout_url` que entrega el backend, ya firmada. Pasar de pruebas a producción es solo cambiar las variables del backend (`WOMPI_ENV=production` y las llaves reales del comercio).

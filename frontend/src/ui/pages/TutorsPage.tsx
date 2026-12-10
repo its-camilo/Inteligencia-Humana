@@ -4,6 +4,7 @@ import { useRepositories } from '@/application/RepositoriesContext';
 import { useAsync } from '@/application/useAsync';
 import { useCatalog } from '@/application/useCatalog';
 import type { TutorCard, TutorFilters } from '@/domain/types';
+import { AssistantBox } from '@/ui/components/AssistantBox';
 import { Avatar, Button, ButtonLink } from '@/ui/components/controls';
 import { academicLine, formatDayShort, formatRange, tutoringsDone } from '@/ui/lib/format';
 import s from './TutorsPage.module.css';
@@ -46,6 +47,8 @@ export function TutorsPage() {
           {loading && !data ? 'Buscando…' : `${data?.length ?? 0} ${data?.length === 1 ? 'tutor' : 'tutores'}`}
         </p>
       </header>
+
+      <AssistantBox />
 
       <div className={s.filters} role="search" aria-label="Buscar tutores">
         <label className={s.field}>

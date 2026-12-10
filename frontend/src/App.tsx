@@ -18,6 +18,11 @@ const AdminPage = lazy(() => import('@/ui/pages/AdminPage').then((m) => ({ defau
 const LoginPage = lazy(() => import('@/ui/pages/AuthPages').then((m) => ({ default: m.LoginPage })));
 const RegisterPage = lazy(() => import('@/ui/pages/AuthPages').then((m) => ({ default: m.RegisterPage })));
 const NotFoundPage = lazy(() => import('@/ui/pages/NotFoundPage').then((m) => ({ default: m.NotFoundPage })));
+const FavoritesPage = lazy(() => import('@/ui/pages/FavoritesPage').then((m) => ({ default: m.FavoritesPage })));
+const PaymentResultPage = lazy(() => import('@/ui/pages/PaymentResultPage').then((m) => ({ default: m.PaymentResultPage })));
+const HelpPage = lazy(() => import('@/ui/pages/LegalPages').then((m) => ({ default: m.HelpPage })));
+const PrivacyPage = lazy(() => import('@/ui/pages/LegalPages').then((m) => ({ default: m.PrivacyPage })));
+const TermsPage = lazy(() => import('@/ui/pages/LegalPages').then((m) => ({ default: m.TermsPage })));
 const TutorsPage = lazy(() => import('@/ui/pages/TutorsPage').then((m) => ({ default: m.TutorsPage })));
 const TutorProfilePage = lazy(() => import('@/ui/pages/TutorProfilePage').then((m) => ({ default: m.TutorProfilePage })));
 
@@ -32,6 +37,11 @@ const router = createBrowserRouter([
       { path: '/tutores/:id', element: <TutorProfilePage /> },
       { path: '/publicar', element: <RequireAuth><PublishPage /></RequireAuth> },
       { path: '/mis-tutorias', element: <RequireAuth><MySessionsPage /></RequireAuth> },
+      { path: '/favoritos', element: <RequireAuth><FavoritesPage /></RequireAuth> },
+      { path: '/pago/resultado', element: <RequireAuth><PaymentResultPage /></RequireAuth> },
+      { path: '/ayuda', element: <HelpPage /> },
+      { path: '/privacidad', element: <PrivacyPage /> },
+      { path: '/terminos', element: <TermsPage /> },
       { path: '/perfil', element: <RequireAuth><ProfilePage /></RequireAuth> },
       { path: '/admin', element: <RequireAuth><AdminPage /></RequireAuth> },
       { path: '/ingresar', element: <LoginPage /> },

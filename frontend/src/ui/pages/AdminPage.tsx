@@ -1,16 +1,32 @@
+import { useState } from 'react';
 import { useRepositories } from '@/application/RepositoriesContext';
 import { useSession } from '@/application/SessionContext';
 import { useAction, useAsync } from '@/application/useAsync';
-import { Notice } from '@/ui/components/controls';
+import { Notice, Segmented } from '@/ui/components/controls';
+import { AuditPanel } from '@/ui/admin/AuditPanel';
+import { MetricsPanel } from '@/ui/admin/MetricsPanel';
+import { TutorReviewPanel } from '@/ui/admin/TutorReviewPanel';
 import s from './AdminPage.module.css';
+
+type Section = 'tutors' | 'audit' | 'metrics' | 'demo';
 
 export function AdminPage() {
   const { account } = useSession();
+  const [section, setSection] = useState<Section>('tutors');
   return (
     <div className={`container ${s.page}`}>
       <h1 className={s.title}>Administración</h1>
       {account?.isAdmin ? (
-        <SyntheticDataCard />
+        <>
+          <Segmented<Section> label="Sección" value={section} onChange={setSection} options={[
+            { value: 'tutors', label: 'Tutores' }, { value: 'audit', label: 'Auditoría' },
+            { value: 'metrics', label: 'Métricas' }, { value: 'demo', label: 'Datos de prueba' },
+          ]} />
+          {section === 'tutors' ? <TutorReviewPanel /> : null}
+          {section === 'audit' ? <AuditPanel /> : null}
+          {section === 'metrics' ? <MetricsPanel /> : null}
+          {section === 'demo' ? <SyntheticDataCard /> : null}
+        </>
       ) : (
         <Notice tone="error">
           No tienes permiso para ver esta página. Solo las cuentas administradoras pueden entrar.

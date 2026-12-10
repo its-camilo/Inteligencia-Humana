@@ -90,3 +90,5 @@ a.item:hover .itemTitle { color: var(--pen); text-decoration: underline; }
   .cols { grid-template-columns: 1fr; gap: 0; }
   .slot { grid-template-columns: 64px 1fr; }
 }
+
+.item .linkButton { justify-self: start; }

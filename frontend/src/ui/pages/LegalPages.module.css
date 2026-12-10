@@ -1,0 +1,28 @@
+.doc {
+  max-width: 760px;
+  padding-block: var(--s-7);
+  display: grid;
+  gap: var(--s-3);
+  line-height: 1.6;
+}
+.doc h1 { font-size: clamp(var(--t-36), 6vw, var(--t-64)); font-weight: 900; font-stretch: 62%; line-height: 1.05; }
+.doc h2 {
+  font-size: var(--t-28);
+  margin-top: var(--s-5);
+  padding-bottom: var(--s-1);
+  border-bottom: 2px solid var(--ink);
+}
+.doc h3 { font-size: var(--t-19); margin-top: var(--s-3); }
+.doc ul { padding-left: var(--s-5); display: grid; gap: var(--s-1); }
+.doc blockquote {
+  margin: 0;
+  padding: var(--s-3) var(--s-4);
+  background: var(--accent-soft);
+  border-left: 4px solid var(--accent);
+  font-size: var(--t-14);
+}
+.doc :global(.table-scroll) { overflow-x: auto; }
+.doc table { border-collapse: collapse; width: 100%; font-size: var(--t-14); }
+.doc th, .doc td { text-align: left; vertical-align: top; padding: var(--s-2) var(--s-3); border-bottom: 1px solid var(--line); }
+.doc th { background: var(--wall); }
+.doc code { background: var(--wall); padding: 0 4px; }
