@@ -1,4 +1,4 @@
-.page { padding-top: var(--s-7); display: grid; gap: var(--s-5); max-width: 820px; }
+.page { padding-top: var(--s-7); display: grid; gap: var(--s-5); max-width: 1000px; }
 .title { font-size: clamp(var(--t-36), 5vw, var(--t-64)); font-weight: 900; }
 
 .card {

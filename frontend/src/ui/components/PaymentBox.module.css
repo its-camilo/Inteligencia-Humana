@@ -1,0 +1,7 @@
+.box { display: grid; gap: var(--s-2); padding: var(--s-3); background: var(--wall); font-size: var(--t-14); justify-items: start; }
+.box[data-state='PAID'] { border-left: 4px solid var(--ok); }
+.box[data-state='DECLINED'] { border-left: 4px solid var(--alert); }
+.status { font-size: var(--t-16); }
+.hint { color: var(--ink-soft); }
+.row { display: flex; flex-wrap: wrap; gap: var(--s-2); }
+.link { border: 0; background: none; padding: 0; color: var(--pen); text-decoration: underline; cursor: pointer; font: inherit; }

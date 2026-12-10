@@ -31,3 +31,6 @@ Orden de integración a `develop`: Oscar → Camilo → Brahian → Angel → Se
 - Frontend: `npm run build` sin errores antes de PR.
 - Commits directos solo en tu rama; a `develop`/`production` solo por PR.
 - No tocar migraciones ya aplicadas ni `.github/workflows` sin avisar a Camilo.
+
+## Thermo-nuclear code quality review (obligatoria)
+Antes de pasar código de `develop` a `production`, o de `develop` a `mobile/ios`/`mobile/android`, es obligatorio correr la skill thermo-nuclear-code-quality-review sobre el diff completo y corregir sus hallazgos de prioridad alta. Sin esa revisión registrada en el PR, el merge está prohibido. El workflow `.github/workflows/thermo-review.yml` bloquea el PR si falta la etiqueta `thermo-review-ok`.

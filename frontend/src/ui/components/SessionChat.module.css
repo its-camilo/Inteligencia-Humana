@@ -1,0 +1,15 @@
+.chat { display: grid; gap: var(--s-2); width: 100%; padding: var(--s-3); background: var(--wall); }
+.list {
+  list-style: none; margin: 0; padding: 0;
+  display: grid; gap: var(--s-2); align-content: start;
+  max-height: 280px; overflow-y: auto;
+}
+.empty { color: var(--ink-soft); font-size: var(--t-14); }
+.msg { display: grid; gap: 2px; max-width: 85%; padding: var(--s-2) var(--s-3); background: var(--paper); justify-self: start; }
+.msg[data-mine='true'] { justify-self: end; background: var(--accent-soft); }
+.who { font-size: var(--t-12); color: var(--ink-soft); }
+.body { overflow-wrap: anywhere; white-space: pre-wrap; }
+.filtered { font-size: var(--t-12); color: var(--ink-soft); font-style: italic; }
+.form { display: flex; gap: var(--s-2); }
+.input { flex: 1; min-width: 0; padding: var(--s-2) var(--s-3); border: 1.5px solid var(--ink); border-radius: var(--r-control); font: inherit; background: var(--paper); }
+.readonly { font-size: var(--t-14); color: var(--ink-soft); }

@@ -12,7 +12,7 @@ npm run build      # chequeo de tipos + build de producción
 ```
 
 Sin `VITE_API_URL` el front usa un **repositorio en memoria** con datos de ejemplo (persisten en
-`localStorage`). En la pantalla de ingreso hay un botón "Entrar como Valeria (demo)".
+`localStorage`). En la pantalla de ingreso escribe un correo `@unal.edu.co` (por ejemplo `vrojas@unal.edu.co`, la cuenta de ejemplo).
 Para reiniciar los datos: borra la clave `ih-mock-db-v1` del localStorage.
 
 Para el ingreso con Google y Google Calendar define también `VITE_GOOGLE_CLIENT_ID`
@@ -47,17 +47,25 @@ La Nacional usa Google Workspace, así que **no hay contraseñas propias**: se e
 oficial "Continuar con Google", limitado a cuentas `@unal.edu.co`. La primera vez se pide el
 consentimiento de la Ley 1581 y los intereses (`/registro`).
 
-En **Mis tutorías**, cada tutoría agendada tiene "Agregar a Google Calendar": crea el evento en el
-calendario de quien hace clic e **invita a los demás participantes** (al tutor o a los aprendices),
-así la tutoría aparece en el calendario de todos. Si es virtual, se crea con enlace de Meet.
-El id del evento se deriva de la tutoría, así que no se duplica si ambos lo agregan.
-Al cancelar la tutoría se borra el evento y Google avisa a los invitados.
+En **Mis tutorías**, cada tutoría agendada tiene "Agregar a Google Calendar": crea el evento en un
+calendario secundario llamado **Tutorias** de la cuenta de quien hace clic (tutor o estudiante) e
+**invita a los demás participantes**. Si es virtual, se crea con enlace de Meet. Recordatorios popup 24 h y 1 h antes.
+
+- El calendario se busca por nombre antes de crearlo y su id se guarda por cuenta en el navegador
+  (`ih-calendar-tutorias-v1`); si se pierde, se vuelve a encontrar por nombre. Solo se crea si no existe.
+- El id del evento se deriva de la tutoría, así que resincronizar lo actualiza en vez de duplicarlo.
+- Lo que la versión anterior dejó en el calendario principal se **mueve** a Tutorias la primera vez que se sincroniza.
+- Quien recibe una invitación de la otra persona conserva esa invitación en su calendario principal (Google la
+  pone ahí) y además recibe su copia en Tutorias, sin invitados nuevos, para no devolverle la invitación al organizador.
+- Al cancelar la tutoría se borra el evento de Tutorias y Google avisa a los invitados.
+- Lógica y pruebas: `src/infrastructure/google/tutoriasCalendar.ts` y `npm test`.
 
 ### Configurarlo (una vez, lo hace quien administre el proyecto en Google Cloud)
 
 1. En [console.cloud.google.com](https://console.cloud.google.com) crea un proyecto y habilita **Google Calendar API**.
 2. *Pantalla de consentimiento de OAuth*: tipo **Externo**, en modo *Prueba*, y agrega como usuarios de prueba
-   los correos del equipo. Permiso (scope): `.../auth/calendar.events`.
+   los correos del equipo. Permisos (scopes): `.../auth/calendar.events`, `.../auth/calendar.app.created`
+   (crear el calendario Tutorias) y `.../auth/calendar.calendarlist.readonly` (buscarlo por nombre).
 3. *Credenciales → Crear ID de cliente OAuth → Aplicación web*. Orígenes de JavaScript autorizados:
    `http://localhost:5173` y `https://camilog3.github.io`.
 4. Copia el ID de cliente (termina en `.apps.googleusercontent.com`; es público, no es un secreto):

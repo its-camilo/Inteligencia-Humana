@@ -5,7 +5,7 @@ import { DomainError } from '@/domain/rules';
 import type { MockContext } from './mockContext';
 
 export function createSessionsMock(ctx: MockContext): SessionRepository {
-  const { db, save, delay, account, toPublic, viewPost, getPost, seedAccountIds } = ctx;
+  const { db, save, delay, account, toPublic, viewPost, getPost, seedAccountIds, reviews } = ctx;
 
   return {
     async mine(accountId) {
@@ -23,7 +23,9 @@ export function createSessionsMock(ctx: MockContext): SessionRepository {
               const phone = s.status === 'SCHEDULED' ? { phone: a.phone ?? '' } : {};
               return { ...toPublic(a), institutionalEmail: seedAccountIds.has(a.id) ? '' : a.institutionalEmail, ...phone };
             });
-          return { ...s, post: viewPost(getPost(s.postId)), counterparts, myRole: me.role };
+          const mine = reviews().find((r) => r.sessionId === s.id && r.reviewerId === accountId);
+          const myReview = mine ? { id: mine.id, rating: mine.rating, comment: mine.comment, status: mine.status, createdAt: mine.createdAt } : null;
+          return { ...s, post: viewPost(getPost(s.postId)), counterparts, myRole: me.role, myReview };
         })
         .sort((a, b) => a.post.startsAt.localeCompare(b.post.startsAt));
       return delay(views);

@@ -1,0 +1,166 @@
+# Despliegue en un VPS (arm64)
+
+Backend Django + PostgreSQL + HTTPS automático con Docker Compose en un VPS arm64. El frontend va aparte, en Vercel.
+Render sigue funcionando como hasta ahora (`render.yaml`); esta guía es la alternativa con servidor propio.
+
+```
+internet ──443──> Caddy (HTTPS, subdominio de la API) ──> api (gunicorn) ──> db (PostgreSQL, sin puerto público)
+Vercel (frontend, vercel.json) ──────────── llama a https://api.tudominio.com/api
+```
+
+## Qué hay en el repositorio
+
+| Archivo | Para qué |
+|---|---|
+| `backend/Dockerfile` | Imagen arm64 del backend (Python 3.12, usuario sin privilegios). |
+| `backend/docker-compose.prod.yml` | `db` (Postgres 16), `api` y `caddy`. La base no publica puertos. |
+| `backend/deploy/Caddyfile` | HTTPS por subdominio. El dominio sale de `API_DOMAIN`. |
+| `backend/.env.prod.example` | Plantilla de variables. Se copia a `.env.prod` (ignorado por git). |
+| `backend/deploy/entrypoint.sh` | Al arrancar: `migrate`, `loaddata catalog`, `create_local_admin --from-env`. |
+| `backend/deploy/backup.sh` | Respaldo con `pg_dump` y rotación. |
+| `backend/deploy/monitor.sh` | Monitoreo básico. |
+| `backend/deploy/systemd/*.service`, `*.timer` | Timers de `send_due_notifications`, `send_payout_emails`, `sync_pending_payments`, `close_sessions`, respaldo y monitoreo. |
+| `frontend/vercel.json` | Reescritura SPA (las rutas de React Router no dan 404) y caché de `/assets/`. |
+
+No hay secretos en el repositorio: todo sale de `.env.prod`, que solo existe en el servidor.
+
+## 1. Antes de empezar
+
+- Un VPS arm64 con Ubuntu 22.04 o 24.04, con los puertos 80 y 443 abiertos (incluido UDP 443 para HTTP/3).
+- Docker con el plugin Compose: `curl -fsSL https://get.docker.com | sh`.
+- Un subdominio para la API (por ejemplo `api.tudominio.com`) con un registro DNS **A** (y **AAAA** si usas IPv6) hacia la IP del VPS.
+  Caddy no puede obtener el certificado si el DNS aún no apunta al servidor.
+
+## 2. Instalar
+
+```bash
+sudo useradd --system --create-home --shell /bin/bash --groups docker ih
+sudo mkdir -p /opt/inteligencia-humana /var/backups/inteligencia-humana
+sudo chown ih:ih /opt/inteligencia-humana /var/backups/inteligencia-humana
+sudo -iu ih git clone <URL-DEL-REPOSITORIO> /opt/inteligencia-humana
+cd /opt/inteligencia-humana/backend
+cp .env.prod.example .env.prod && chmod 600 .env.prod
+```
+
+Edita `.env.prod`. Lo mínimo para arrancar:
+
+| Variable | Valor |
+|---|---|
+| `API_DOMAIN` | `api.tudominio.com` |
+| `ACME_EMAIL` | tu correo (avisos de Let's Encrypt) |
+| `POSTGRES_PASSWORD` | una clave larga y propia |
+| `SECRET_KEY` | `python3 -c "import secrets; print(secrets.token_urlsafe(50))"` |
+| `CORS_ALLOWED_ORIGINS` | la URL del frontend en Vercel, sin barra final |
+| `GOOGLE_CLIENT_ID` | el ID de cliente OAuth de Google (el mismo del frontend) |
+| `LOCAL_ADMIN_PASSWORD` | contraseña del administrador local (12 o más caracteres) |
+
+Wompi, Gmail y la IA son opcionales: sin sus variables esas funciones quedan apagadas (ver `backend/.env.example`).
+
+Levanta todo:
+
+```bash
+docker compose -f docker-compose.prod.yml --env-file .env.prod up -d --build
+docker compose -f docker-compose.prod.yml --env-file .env.prod ps     # los tres servicios en "running"
+curl -i https://api.tudominio.com/api/categories/                      # 200
+```
+
+La primera vez, Caddy tarda unos segundos en emitir el certificado. Si falla, mira `docker compose ... logs caddy`
+(casi siempre es el DNS o un puerto cerrado).
+
+### Conexión a la base de datos (SSL)
+
+`DATABASE_URL` se arma sola en el compose y apunta al Postgres interno (`db`). Ese Postgres no habla SSL y la conexión no sale del host,
+así que el compose define `DATABASE_SSL_REQUIRE=false`. El backend exige SSL por defecto (Neon). Para usar un Postgres externo,
+define `DATABASE_URL` en `.env.prod`, quita `DATABASE_SSL_REQUIRE` del compose, o escribe `?sslmode=require` en la propia URL (lo que diga la URL manda).
+
+## 3. Frontend en Vercel
+
+1. Importa el repositorio en Vercel y elige `frontend` como *Root Directory*. `vercel.json` ya define el build y la reescritura SPA.
+2. Variables de entorno del proyecto: `VITE_API_URL=https://api.tudominio.com/api` y `VITE_GOOGLE_CLIENT_ID=<ID de cliente de Google>`.
+3. En Google Cloud, agrega la URL de Vercel a los orígenes autorizados del cliente OAuth.
+4. Pon esa misma URL en `CORS_ALLOWED_ORIGINS` (y `APP_URL`, para los enlaces de los correos) y reinicia la API:
+   `docker compose -f docker-compose.prod.yml --env-file .env.prod up -d`.
+
+Vite 8 necesita Node 20.19 o superior (o 22.12+). Vercel usa una versión compatible por defecto.
+
+## 4. Tareas programadas (systemd)
+
+Los timers ejecutan los comandos dentro del contenedor `api`:
+
+| Timer | Qué hace | Frecuencia |
+|---|---|---|
+| `ih-send-notifications` | `send_due_notifications`: correos por Gmail y recordatorios dentro de la app | cada 5 min |
+| `ih-send-payout-emails` | `send_payout_emails`: correos de pagos a tutores y pasa a revisión las solicitudes que ya tienen todas las opiniones | cada 5 min |
+| `ih-sync-payments` | `sync_pending_payments`: confirma con Wompi los pagos pendientes | cada 5 min |
+| `ih-close-sessions` | `close_sessions`: pasa a "realizada" las tutorías que terminaron | cada 15 min |
+| `ih-backup` | `deploy/backup.sh` | todos los días 03:30 |
+| `ih-monitor` | `deploy/monitor.sh` | cada 5 min |
+
+```bash
+sudo cp /opt/inteligencia-humana/backend/deploy/systemd/ih-*.service /opt/inteligencia-humana/backend/deploy/systemd/ih-*.timer /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now ih-send-notifications.timer ih-send-payout-emails.timer ih-sync-payments.timer ih-close-sessions.timer ih-backup.timer ih-monitor.timer
+systemctl list-timers 'ih-*'
+journalctl -u ih-send-notifications.service -n 20      # salida de la última corrida
+```
+
+Las unidades suponen el usuario `ih` y la ruta `/opt/inteligencia-humana/backend`. Si usas otras, cámbialas en los `.service`.
+Sin credenciales de Gmail o de Wompi, esos comandos terminan bien y no hacen nada.
+
+## 5. Respaldos
+
+`backup.sh` hace `pg_dump` en formato custom desde dentro del contenedor de la base (la contraseña no pasa por el script),
+comprueba que el archivo se pueda leer con `pg_restore --list` y borra los de más de `BACKUP_KEEP_DAYS` días (14 por defecto).
+Los archivos quedan en `BACKUP_DIR` (`/var/backups/inteligencia-humana`) con permiso 600, porque tienen datos personales.
+
+```bash
+sudo -iu ih /opt/inteligencia-humana/backend/deploy/backup.sh     # respaldo manual
+```
+
+Restaurar (en una base vacía o aceptando que se reemplaza):
+
+```bash
+cd /opt/inteligencia-humana/backend
+C="docker compose -f docker-compose.prod.yml --env-file .env.prod"
+$C stop api
+$C exec -T db sh -c 'pg_restore -U "$POSTGRES_USER" -d "$POSTGRES_DB" --clean --if-exists --no-owner' < /var/backups/inteligencia-humana/ih-AAAAMMDDTHHMMSSZ.dump
+$C start api
+```
+
+Un respaldo en el mismo disco no protege de perder el servidor. Copia la carpeta a otro lugar (otro servidor o un bucket) con `rclone` o `rsync`.
+Prueba una restauración completa antes de necesitarla.
+
+**Las evidencias de pagos no están en `pg_dump`.** Las fotos y PDF que suben los tutores viven en el volumen `payout_evidence`
+(montado en `/var/lib/inteligencia-humana/payouts` dentro de `api`). `backup.sh` no lo incluye: respáldalo aparte, con la misma
+frecuencia que la base de datos. Sin ese volumen, las solicitudes de pago quedan sin sus soportes.
+
+```bash
+# Respaldo del volumen (detén api un momento para una copia consistente, o acepta una copia en caliente)
+docker run --rm -v inteligencia-humana_payout_evidence:/src:ro -v /var/backups/inteligencia-humana:/dst alpine \
+  tar -czf /dst/payouts-$(date -u +%Y%m%dT%H%M%SZ).tar.gz -C /src .
+```
+
+El nombre del volumen depende del nombre del proyecto (`name:` en el compose); revísalo con `docker volume ls`.
+
+## 6. Monitoreo
+
+`monitor.sh` revisa: los tres contenedores sanos, que `https://API_DOMAIN/api/categories/` responda 200, disco por debajo de 85 %,
+certificado con más de 14 días de vigencia y un respaldo de las últimas 36 horas. Si algo falla, sale con código 1 (el timer queda en
+*failed*: `systemctl --failed`), escribe en el journal y, si defines `ALERT_WEBHOOK_URL`, envía un aviso a ese webhook (Discord o Slack).
+Para un monitoreo desde afuera del servidor, apunta un servicio como UptimeRobot a `https://API_DOMAIN/api/categories/`.
+
+## 7. Actualizar
+
+```bash
+cd /opt/inteligencia-humana && git pull
+cd backend && docker compose -f docker-compose.prod.yml --env-file .env.prod up -d --build
+```
+
+Las migraciones corren solas al arrancar el contenedor. Haz un respaldo antes de actualizar si el cambio trae migraciones.
+
+## Notas
+
+- La API corre con **un solo worker** de gunicorn con hilos: la caché de listas públicas vive en la memoria del proceso (`config/cache.py`).
+  No subas `--workers` sin cambiar esa caché por una compartida.
+- `ALLOWED_HOSTS` incluye `api`, `127.0.0.1` y `localhost` además del dominio, porque los health checks de Docker y de Caddy llaman por esos nombres.
+- Para construir la imagen desde una máquina x86: `docker buildx build --platform linux/arm64 -t inteligencia-humana-api backend`.

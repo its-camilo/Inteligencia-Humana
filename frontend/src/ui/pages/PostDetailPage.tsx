@@ -11,6 +11,7 @@ import { AuthorPanel } from './postDetail/AuthorPanel';
 import { DirectRequestPanel } from './postDetail/DirectRequestPanel';
 import { MyResponsePanel } from './postDetail/MyResponsePanel';
 import { RespondPanel } from './postDetail/RespondPanel';
+import { WaitlistPanel } from './postDetail/WaitlistPanel';
 import s from './PostDetailPage.module.css';
 
 const TEAR_MS = 720;
@@ -71,6 +72,8 @@ export function PostDetailPage() {
             <AuthorPanel post={p} responses={responses.data ?? []} onChange={refresh} />
           ) : mine ? (
             <MyResponsePanel post={p} response={mine} onChange={refresh} />
+          ) : p.type === 'OFFER' && p.status === 'FULL' ? (
+            <WaitlistPanel post={p} />
           ) : (
             <RespondPanel post={p} onResponded={onResponded} />
           )}

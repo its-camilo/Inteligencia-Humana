@@ -28,11 +28,17 @@ export interface AvailabilitySlot {
   endsAt: ISODateTime;
 }
 
+/** Revisión de la administración. Los perfiles de ejemplo (sin el campo) cuentan como aprobados. */
+export type TutorApproval = 'PENDING' | 'APPROVED' | 'REJECTED';
+
 export interface TutorProfile {
   id: ID;
   accountId: ID;
   bio: string;
   active: boolean;
+  approvalStatus?: TutorApproval;
+  /** Motivo del rechazo. Solo lo trae el propio perfil, nunca el público. */
+  reviewNote?: string;
   subjectIds: ID[];
   availability: AvailabilitySlot[];
 }
@@ -54,8 +60,11 @@ export interface Account {
   createdAt: ISODateTime;
   /** Puede administrar la plataforma (sección /admin). Solo lectura desde el front. */
   isAdmin: boolean;
-  /** Tutorías realizadas como tutor (sesiones realizadas). Dato real, sin calificaciones. */
+  /** Tutorías realizadas como tutor (sesiones realizadas). Dato real. */
   completedTutorings: number;
+  /** Promedio real de calificaciones visibles (null si aún no tiene reseñas) y cuántas son. */
+  ratingAvg: number | null;
+  ratingCount: number;
 }
 
 /** Estado de los datos sintéticos de prueba (cuentas demo.* y sus publicaciones). */
@@ -73,9 +82,11 @@ export interface PublicAccount {
   hasTutorProfile: boolean;
 }
 
-/** Reputación real: cuántas tutorías ha realizado la persona como tutor. */
+/** Reputación real: tutorías realizadas como tutor y promedio de reseñas (null si no hay, nunca 0). */
 export interface TutorReputation {
   completedTutorings: number;
+  ratingAvg: number | null;
+  ratingCount: number;
 }
 
 /** Perfil público completo de una cuenta (GET /accounts/<id>/). */
@@ -168,6 +179,205 @@ export interface SessionView extends TutoringSession {
   post: PostView;
   counterparts: SessionCounterpart[];
   myRole: ParticipantRole;
+  /** Propuesta de nuevo horario que espera respuesta (solo tutorías de dos personas). */
+  pendingReschedule?: Reschedule | null;
+  /** Mi reseña de esta tutoría, si ya la escribí. */
+  myReview?: MyReview | null;
+}
+
+export type ReviewStatus = 'VISIBLE' | 'HIDDEN';
+
+/** La reseña tal como la ve quien la escribió. */
+export interface MyReview {
+  id: ID;
+  rating: number;
+  comment: string;
+  status: ReviewStatus;
+  createdAt: ISODateTime;
+}
+
+/** Reseña pública de un tutor: el nombre sale abreviado ("Laura G."). */
+export interface PublicReview {
+  id: ID;
+  sessionId: ID;
+  rating: number;
+  comment: string;
+  reviewerName: string;
+  createdAt: ISODateTime;
+}
+
+export interface TutorReviews {
+  average: number | null;
+  count: number;
+  results: PublicReview[];
+}
+
+/** Reseña vista por la administración, para moderar. */
+export interface AdminReview {
+  id: ID;
+  sessionId: ID;
+  postTitle: string;
+  reviewer: string;
+  tutor: string;
+  tutorId: ID;
+  rating: number;
+  comment: string;
+  status: ReviewStatus;
+  moderationReason: string;
+  moderatedBy?: string | null;
+  moderatedAt?: ISODateTime | null;
+  createdAt: ISODateTime;
+}
+
+export type NotificationKind =
+  | 'REQUEST_RECEIVED' | 'APPLICATION_RECEIVED' | 'SEAT_TAKEN' | 'REQUEST_ACCEPTED' | 'REQUEST_DECLINED'
+  | 'APPLICATION_ACCEPTED' | 'APPLICATION_NOT_CHOSEN' | 'WAITLIST_PROMOTED' | 'SESSION_CANCELLED' | 'LEARNER_LEFT'
+  | 'SESSION_RESCHEDULED' | 'REMINDER_24H' | 'REMINDER_1H';
+
+/** Aviso dentro de la app (centro de notificaciones). `link` es una ruta del front. */
+export interface AppNotification {
+  id: ID;
+  kind: NotificationKind;
+  title: string;
+  body: string;
+  link: string;
+  read: boolean;
+  createdAt: ISODateTime;
+}
+
+export interface NotificationList {
+  unreadCount: number;
+  results: AppNotification[];
+}
+
+/** Mensaje del chat de una tutoría. El servidor ya ocultó teléfonos, correos y números largos. */
+export interface ChatMessage {
+  id: ID;
+  sessionId: ID;
+  senderId: ID;
+  senderName: string;
+  mine: boolean;
+  body: string;
+  wasFiltered: boolean;
+  createdAt: ISODateTime;
+  /** Solo al enviar: aviso para quien escribió si se ocultó algo. */
+  notice?: string;
+}
+
+export interface Reschedule {
+  id: ID;
+  sessionId: ID;
+  proposedById: ID;
+  /** La propuse yo. */
+  mine: boolean;
+  newStartsAt: ISODateTime;
+  newEndsAt: ISODateTime;
+  status: 'PENDING' | 'ACCEPTED' | 'REJECTED' | 'WITHDRAWN';
+  createdAt: ISODateTime;
+}
+
+/** WAITING: sigo en la fila. PROMOTED: me dieron el cupo. */
+export interface WaitlistEntry {
+  id: ID;
+  postId: ID;
+  status: 'WAITING' | 'PROMOTED';
+  /** Lugar en la fila (1 = el siguiente). Solo mientras espera. */
+  position: number | null;
+  createdAt: ISODateTime;
+  post: PostView;
+}
+
+export type PaymentState = 'NOT_PAID' | 'PENDING' | 'PAID' | 'DECLINED' | 'REFUND_PENDING' | 'REFUNDED';
+
+export interface PaymentRecord {
+  id: ID;
+  sessionId: ID;
+  payerId: ID;
+  amount: COP;
+  currency: string;
+  /** Estado de Wompi: PENDING, APPROVED, DECLINED, VOIDED o ERROR. */
+  status: string;
+  refundStatus: string;
+  createdAt: ISODateTime;
+  paidAt?: ISODateTime | null;
+}
+
+export interface SessionPayments {
+  sessionId: ID;
+  price: COP;
+  currency: string;
+  payments: PaymentRecord[];
+  /** Solo para el aprendiz. */
+  myStatus?: PaymentState;
+}
+
+export interface CheckoutLink {
+  paymentId: ID;
+  amount: COP;
+  /** Página de pago de Wompi, ya firmada por el servidor. */
+  checkoutUrl: string;
+}
+
+/** Perfil de tutor pendiente de revisión, tal como lo ve la administración. */
+export interface TutorReview {
+  /** Id de la cuenta. */
+  id: ID;
+  fullName: string;
+  institutionalEmail: string;
+  faculty?: string;
+  program?: string;
+  bio: string;
+  subjects: string[];
+  approvalStatus: TutorApproval;
+  reviewNote: string;
+  reviewedAt?: ISODateTime | null;
+  reviewedBy?: string | null;
+}
+
+export interface AuditEntry {
+  id: ID;
+  actorLabel: string;
+  action: string;
+  actionLabel: string;
+  targetLabel: string;
+  detail: string;
+  createdAt: ISODateTime;
+}
+
+export interface AuditPage {
+  count: number;
+  page: number;
+  pageSize: number;
+  results: AuditEntry[];
+}
+
+export interface SubjectMetric {
+  subjectId: ID;
+  subject: string;
+  category: string;
+  total: number;
+  completed: number;
+  cancelled: number;
+  cancellationRate: number;
+}
+
+export interface AdminMetrics {
+  users: { total: number; newInPeriod: number | null; tutorsApproved: number; tutorsPending: number; tutorsRejected: number };
+  sessions: {
+    total: number; scheduled: number; completed: number; cancelled: number; cancellationRate: number;
+    bySubject: SubjectMetric[];
+  };
+  cancellations: { sessionsCancelled: number; rate: number; postsWithdrawn: number; bySubject: SubjectMetric[] };
+}
+
+/** Respuesta del asistente de búsqueda: lo que entendió y qué encontró de verdad. */
+export interface AssistantResult {
+  understood: string[];
+  /** Condiciones que tuvo que soltar para encontrar algo (horario, presupuesto). */
+  relaxed: string[];
+  message: string;
+  tutors: (TutorCard & { reasons: string[] })[];
+  offers: PostView[];
 }
 
 /** Tutor tal como aparece en la búsqueda y en su perfil público. */
@@ -190,4 +400,64 @@ export interface PostFilters {
   text?: string;
   /** Publicaciones de una persona (incluye llenas y vencidas, no canceladas). */
   authorId?: ID;
+}
+
+/* ---------- Pago manual a tutores (backend/payments/payouts.py) ---------- */
+
+export type PayoutStatus = 'PENDING_OPINIONS' | 'IN_REVIEW' | 'APPROVED' | 'REJECTED' | 'SENT';
+
+export interface PayoutEvidence {
+  id: ID;
+  kind: 'PHOTO' | 'DOCUMENT';
+  originalName: string;
+  sizeBytes: number;
+  contentType: string;
+}
+
+/** Solicitud de pago tal como la ve el tutor que la pidió. */
+export interface PayoutRequestView {
+  id: ID;
+  status: PayoutStatus;
+  statusLabel: string;
+  /** Pesos COP cobrados a los aprendices de la tutoría (no es una comisión: no hay comisión). */
+  amount: COP;
+  currency: string;
+  summary: string;
+  /** Aprendices que pagaron y deben dejar su opinión, y cuántos ya la dejaron. */
+  expectedCount: number;
+  receivedCount: number;
+  rejectionReason: string;
+  sentOn: string | null;
+  transferReference: string;
+  createdAt: ISODateTime;
+  evidences: PayoutEvidence[];
+}
+
+/** Lo que el tutor ve de una tutoría: si puede pedir el pago y, si ya lo pidió, la solicitud. */
+export interface TutorPayoutView {
+  sessionId: ID;
+  price: COP;
+  currency: string;
+  /** Aprendices con un cobro vigente en esta tutoría. */
+  payingLearners: number;
+  canRequest: boolean;
+  payout: PayoutRequestView | null;
+}
+
+/** Lo que el aprendiz ve de una tutoría: si pagó y si su opinión es necesaria para el pago del tutor. */
+export interface LearnerPayoutView {
+  sessionId: ID;
+  paid: boolean;
+  opinion: { required: boolean; done: boolean; reviewId: ID | null; rating: number | null };
+}
+
+/** Solicitud para el administrador: incluye quién la pide y el registro de sus decisiones. */
+export interface AdminPayout extends PayoutRequestView {
+  sessionId: ID;
+  postTitle: string;
+  tutorId: ID;
+  tutorName: string;
+  tutorEmail: string;
+  reviewedBy: string | null;
+  sentBy: string | null;
 }

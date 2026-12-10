@@ -19,3 +19,9 @@ Thumbs.db
 .venv/
 node_modules/
 dist/
+
+# Configuración local de MCP: puede llevar llaves reales, nunca se versiona.
+.mcp.json
+
+# Evidencias de pagos a tutores (datos personales): nunca al repo.
+private_media/

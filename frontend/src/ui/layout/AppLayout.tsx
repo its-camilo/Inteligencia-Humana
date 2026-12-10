@@ -3,8 +3,10 @@ import { NavLink, Outlet, Link, useNavigate } from 'react-router-dom';
 import { useSession } from '@/application/SessionContext';
 import { useRepositories } from '@/application/RepositoriesContext';
 import { usePendingCount } from '@/application/usePendingCount';
+import { useUnreadNotifications } from '@/application/useUnreadNotifications';
 import { ButtonLink, Segmented } from '@/ui/components/controls';
 import { firstName } from '@/ui/lib/format';
+import { isApprovedTutor } from '@/domain/rules';
 import type { ActiveRole } from '@/domain/types';
 import s from './AppLayout.module.css';
 
@@ -13,10 +15,11 @@ export function AppLayout() {
   const { profiles } = useRepositories();
   const navigate = useNavigate();
   const pending = usePendingCount();
+  const unread = useUnreadNotifications();
 
   const switchRole = async (role: ActiveRole) => {
     if (!account || role === account.activeRole) return;
-    if (role === 'TUTOR' && !account.tutorProfile?.active) { navigate('/perfil#tutor'); return; }
+    if (role === 'TUTOR' && !isApprovedTutor(account)) { navigate('/perfil#tutor'); return; }
     setAccount(await profiles.setActiveRole(account.id, role));
   };
 
@@ -48,6 +51,17 @@ export function AppLayout() {
                 ) : null}
               </NavLink>
             ) : null}
+            {account ? (
+              <NavLink to="/avisos">
+                Avisos
+                {unread ? (
+                  <span className={s.badge}>
+                    {unread}<span className="visually-hidden"> {unread === 1 ? 'aviso sin leer' : 'avisos sin leer'}</span>
+                  </span>
+                ) : null}
+              </NavLink>
+            ) : null}
+            {account ? <NavLink to="/favoritos">Favoritos</NavLink> : null}
             {account ? <NavLink to="/perfil">Perfil</NavLink> : null}
             {account?.isAdmin ? <NavLink to="/admin">Admin</NavLink> : null}
           </nav>
@@ -82,7 +96,12 @@ export function AppLayout() {
       <footer className={s.footer}>
         <div className="container">
           <p>Inteligencia Humana. Proyecto de Ingeniería de Software II, Universidad Nacional de Colombia, 2026-II.</p>
-          <p>Los pagos se acuerdan entre las partes; la plataforma no los procesa.</p>
+          <p>Los pagos en línea los procesa Wompi. No guardamos los datos de tu tarjeta.</p>
+          <nav aria-label="Ayuda y textos legales" className={s.legal}>
+            <Link to="/ayuda">Ayuda</Link>
+            <Link to="/terminos">Términos y condiciones</Link>
+            <Link to="/privacidad">Política de privacidad</Link>
+          </nav>
         </div>
       </footer>
     </div>

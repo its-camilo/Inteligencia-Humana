@@ -46,3 +46,14 @@ export function tiltFor(id: string, max = 1.6): number {
   for (const ch of id) h = (h * 31 + ch.charCodeAt(0)) | 0;
   return ((Math.abs(h) % 1000) / 1000) * 2 * max - max;
 }
+
+/** Calificación real: "4.5 de 5 (3 reseñas)" o "Sin reseñas todavía". Sin reseñas nunca se muestra 0. */
+export const ratingLine = (avg: number | null | undefined, count: number | undefined) =>
+  avg == null || !count ? 'Sin reseñas todavía' : `${avg.toFixed(1)} de 5 (${count} ${count === 1 ? 'reseña' : 'reseñas'})`;
+
+/** Estrellas como texto: "★★★★☆". */
+export const starsText = (rating: number) => '★'.repeat(Math.round(rating)) + '☆'.repeat(5 - Math.round(rating));
+
+/** Reputación en una línea: "5 tutorías realizadas · 4.5 de 5 (3 reseñas)". */
+export const reputationLine = (r: { completedTutorings: number; ratingAvg: number | null; ratingCount: number }) =>
+  `${tutoringsDone(r.completedTutorings)} · ${ratingLine(r.ratingAvg, r.ratingCount)}`;

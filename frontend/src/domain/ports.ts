@@ -4,8 +4,10 @@
  * contenedor (infrastructure/container.ts) elige uno.
  */
 import type {
-  Account, Category, ID, PostFilters, PostResponseView, PostView,
-  SessionView, Subject, SyntheticDataStatus, TutorCard, TutorFilters, TutorProfile, PublicAccountDetail,
+  Account, AdminMetrics, AdminReview, MyReview, NotificationList, ReviewStatus, TutorReviews, AssistantResult, AuditPage, Category, ChatMessage, CheckoutLink, ID, PostFilters,
+  PostResponseView, PostView, Reschedule, SessionPayments, SessionView, Subject, SyntheticDataStatus,
+  TutorApproval, TutorCard, TutorFilters, TutorProfile, TutorReview, PublicAccountDetail, WaitlistEntry,
+  ISODateTime, AdminPayout, LearnerPayoutView, PayoutStatus, TutorPayoutView,
 } from './types';
 import type { AccountDetailsDraft, DirectRequestDraft, PostDraft } from './rules';
 import type { CalendarEvent } from './calendar';
@@ -33,8 +35,8 @@ export interface AuthRepository {
   completeSignUp(input: SignUpInput): Promise<Account>;
   /** Ingreso escribiendo el correo, sin Google. Solo en desarrollo. */
   emailSignIn?(email: string): Promise<SignInResult>;
-  /** Solo existe con los datos de ejemplo. */
-  demoSignIn?(): Promise<Account>;
+  /** Ingreso de administración con usuario y contraseña (no usa Google). Solo con el servidor real. */
+  adminSignIn?(username: string, password: string): Promise<SignInResult>;
   logout(): Promise<void>;
 }
 
@@ -115,6 +117,103 @@ export interface AdminRepository {
   syntheticData(): Promise<SyntheticDataStatus>;
   /** Activa (carga datos demo) o desactiva (borra las cuentas demo.*). Idempotente. */
   setSyntheticDataEnabled(enabled: boolean): Promise<SyntheticDataStatus>;
+  /** Perfiles de tutor activados, por estado de revisión. */
+  tutors(status: TutorApproval): Promise<TutorReview[]>;
+  /** Aprueba o rechaza. Rechazar exige un motivo de al menos 5 caracteres, que verá el tutor. */
+  reviewTutor(accountId: ID, decision: { approve: boolean; reason: string }): Promise<TutorReview>;
+  audit(filters?: { action?: string; page?: number }): Promise<AuditPage>;
+  metrics(filters?: { from?: string; to?: string; includeDemo?: boolean }): Promise<AdminMetrics>;
+  /** Reseñas para moderar, con filtro opcional por estado. */
+  reviews(status?: ReviewStatus): Promise<AdminReview[]>;
+  /** Oculta (motivo de al menos 5 caracteres) o restaura una reseña. Ocultas no cuentan en el promedio. */
+  moderateReview(id: ID, decision: { hide: boolean; reason?: string }): Promise<AdminReview>;
+  /** Solicitudes de pago a tutores, por estado (las más nuevas primero). Sin filtro, todas. */
+  payouts(status?: PayoutStatus): Promise<AdminPayout[]>;
+  /** Aprueba una solicitud en revisión. Falla si el cobro cambió desde que el tutor la pidió. */
+  approvePayout(id: ID): Promise<AdminPayout>;
+  /** Rechaza una solicitud en revisión. El motivo (10 a 300 caracteres) lo verá el tutor. */
+  rejectPayout(id: ID, reason: string): Promise<AdminPayout>;
+  /** Marca una solicitud aprobada como transferida. `sentOn` es AAAA-MM-DD y no puede ser futura. */
+  markPayoutSent(id: ID, sentOn: string, reference: string): Promise<AdminPayout>;
+  /** Descarga una evidencia. Requiere sesión de administrador: no hay enlace público. */
+  payoutEvidence(payoutId: ID, evidenceId: ID): Promise<Blob>;
+}
+
+export interface ReviewsRepository {
+  /** Promedio y reseñas visibles de un tutor (público). */
+  forTutor(tutorId: ID): Promise<TutorReviews>;
+  /** El aprendiz califica al tutor de una tutoría realizada (1 a 5). Una sola vez por tutoría. */
+  create(sessionId: ID, rating: number, comment: string): Promise<MyReview>;
+}
+
+export interface NotificationsRepository {
+  list(): Promise<NotificationList>;
+  /** Solo el contador, para el menú. */
+  unreadCount(): Promise<number>;
+  markRead(id: ID): Promise<void>;
+  markAllRead(): Promise<void>;
+}
+
+export interface ChatRepository {
+  /** Los últimos mensajes, o solo los posteriores a `afterId`. */
+  list(sessionId: ID, afterId?: ID): Promise<ChatMessage[]>;
+  send(sessionId: ID, body: string): Promise<ChatMessage>;
+}
+
+export interface FavoritesRepository {
+  /** Tutores que sigo (solo aprobados). */
+  list(): Promise<TutorCard[]>;
+  /** Clases abiertas de esos tutores. */
+  offers(): Promise<PostView[]>;
+  follow(tutorId: ID): Promise<void>;
+  unfollow(tutorId: ID): Promise<void>;
+}
+
+export interface WaitlistRepository {
+  /** Mis esperas. Las que ya me dieron cupo vienen como PROMOTED. */
+  mine(): Promise<WaitlistEntry[]>;
+  join(postId: ID): Promise<void>;
+  leave(postId: ID): Promise<void>;
+  /** Entrego mi cupo en una clase que no ha empezado; pasa al primero de la fila. */
+  giveUpSeat(postId: ID): Promise<void>;
+}
+
+export interface ReschedulesRepository {
+  propose(sessionId: ID, startsAt: ISODateTime, endsAt: ISODateTime): Promise<Reschedule>;
+  accept(id: ID): Promise<void>;
+  reject(id: ID): Promise<void>;
+  withdraw(id: ID): Promise<void>;
+}
+
+export interface PaymentsRepository {
+  /** Prepara el pago. Falla con PAYMENTS_DISABLED si el comercio no configuró Wompi. */
+  checkout(sessionId: ID): Promise<CheckoutLink>;
+  forSession(sessionId: ID): Promise<SessionPayments>;
+  /**
+   * Al volver del checkout: el servidor le pregunta a Wompi cómo quedó el pago (no depende del webhook) y devuelve
+   * lo mismo que `forSession`. `transactionId` es el `id` que Wompi agrega a la dirección de regreso.
+   */
+  confirm(sessionId: ID, transactionId?: string): Promise<SessionPayments>;
+}
+
+/** Pago manual a tutores: lo que ve cada persona de su tutoría. La opinión del aprendiz es su reseña (ReviewsRepository). */
+export interface PayoutsRepository {
+  /** Solo el tutor de la tutoría. Si la tutoría ya se realizó y hay pagos, puede pedir su pago. */
+  tutorView(sessionId: ID): Promise<TutorPayoutView>;
+  /** Solicitud del tutor: descripción de la práctica (20 a 1000 caracteres) y 1 a 8 archivos, al menos una foto. */
+  request(sessionId: ID, input: PayoutRequestInput): Promise<TutorPayoutView>;
+  /** Solo el aprendiz de la tutoría. */
+  learnerView(sessionId: ID): Promise<LearnerPayoutView>;
+}
+
+export interface PayoutRequestInput {
+  summary: string;
+  files: File[];
+}
+
+export interface AssistantRepository {
+  /** Búsqueda en lenguaje natural sobre tutores y clases reales. */
+  search(query: string): Promise<AssistantResult>;
 }
 
 export interface Repositories {
@@ -124,6 +223,15 @@ export interface Repositories {
   sessions: SessionRepository;
   profiles: ProfileRepository;
   admin: AdminRepository;
+  chat: ChatRepository;
+  favorites: FavoritesRepository;
+  waitlist: WaitlistRepository;
+  reschedules: ReschedulesRepository;
+  payments: PaymentsRepository;
+  payouts: PayoutsRepository;
+  assistant: AssistantRepository;
+  reviews: ReviewsRepository;
+  notifications: NotificationsRepository;
   /** Servicios externos: viven aquí para inyectarlos igual que los repositorios. */
   identity: IdentityProvider;
   calendar: CalendarPort;

@@ -1,4 +1,5 @@
 from django.db.models import Count, Prefetch, Q
+from django.utils import timezone
 from django.http import Http404
 from django.shortcuts import get_object_or_404
 from rest_framework import permissions, status
@@ -9,12 +10,16 @@ from accounts.models import Account
 from accounts.services import get_tutor
 from config.cache import cached_public_list
 from config.search import match_words
+from reviews.models import Review
+from reviews.stats import rating_annotations
 
-from . import services
-from .models import Post, PostResponse, TutoringSession, completed_as_tutor
+from . import chat, lifecycle, scheduling, services
+from .models import (Post, PostResponse, RescheduleProposal, TutoringSession, WaitlistEntry,
+                     completed_as_tutor)
 from .serializers import (
-    DirectRequestInputSerializer, MyResponseSerializer, PostInputSerializer,
-    PostResponseViewSerializer, PostViewSerializer, SessionViewSerializer,
+    DirectRequestInputSerializer, MessageViewSerializer, MyResponseSerializer, PostInputSerializer,
+    PostResponseViewSerializer, PostViewSerializer, RescheduleInputSerializer, RescheduleViewSerializer,
+    SessionViewSerializer, WaitlistViewSerializer,
 )
 
 ACTIVE = Q(responses__status__in=[PostResponse.Status.PENDING, PostResponse.Status.ACCEPTED,
@@ -33,7 +38,7 @@ def post_queryset():
 def responder_prefetch() -> Prefetch:
     """Quien se postuló, con su perfil de tutor y sus tutorías realizadas, en una sola consulta."""
     return Prefetch('responder', queryset=Account.objects.select_related('tutor_profile')
-                    .annotate(completed_tutorings=completed_as_tutor()))
+                    .annotate(completed_tutorings=completed_as_tutor(), **rating_annotations()))
 
 
 def created_post_view(post: Post) -> dict:
@@ -175,8 +180,12 @@ class MySessions(APIView):
     permission_classes = [permissions.IsAuthenticated]
 
     def get(self, request):
+        lifecycle.complete_due_sessions()  # las que ya terminaron pasan a "realizada" antes de listar
+        pending = Prefetch('reschedules', queryset=RescheduleProposal.objects.filter(
+            status=RescheduleProposal.Status.PENDING), to_attr='pending_reschedules')
+        mine = Prefetch('reviews', queryset=Review.objects.filter(reviewer=request.user), to_attr='my_reviews')
         qs = (TutoringSession.objects.filter(participants__account=request.user)
-              .prefetch_related('participants__account__tutor_profile').distinct())
+              .prefetch_related('participants__account__tutor_profile', pending, mine).distinct())
         posts = posts_by_id(s.post_id for s in qs)
         sessions = sorted(qs, key=lambda s: posts[s.post_id].starts_at)
         return Response(SessionViewSerializer(sessions, many=True, context={'request': request, 'posts': posts}).data)
@@ -186,3 +195,104 @@ class SessionCancel(APIView):
     def post(self, request, pk):
         services.cancel_session(request.user, pk)
         return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class SessionConfirm(APIView):
+    """POST /sessions/<id>/confirm/ — confirmo que la tutoría se realizó (cierre de sesión)."""
+
+    def post(self, request, pk):
+        lifecycle.confirm_session(request.user, pk)
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class SessionMessages(APIView):
+    """GET /sessions/<id>/messages/?after=<id> y POST {body}: chat entre los participantes."""
+    permission_classes = [permissions.IsAuthenticated]
+
+    def get(self, request, pk):
+        try:
+            after = int(request.query_params.get('after', 0))
+        except ValueError:
+            after = 0
+        rows = chat.list_messages(request.user, pk, after)
+        return Response(MessageViewSerializer(rows, many=True, context={'request': request}).data)
+
+    def post(self, request, pk):
+        message = chat.send_message(request.user, pk, request.data.get('body', ''))
+        data = MessageViewSerializer(message, context={'request': request}).data
+        data['notice'] = chat.NOTICE if message.was_filtered else ''
+        return Response(data, status=status.HTTP_201_CREATED)
+
+
+class SessionReschedule(APIView):
+    """GET /sessions/<id>/reschedule/ → propuesta pendiente (o null). POST {starts_at, ends_at} → proponer."""
+    permission_classes = [permissions.IsAuthenticated]
+
+    def get(self, request, pk):
+        session = get_object_or_404(TutoringSession, pk=pk, participants__account=request.user)
+        proposal = session.reschedules.filter(status=RescheduleProposal.Status.PENDING).first()
+        return Response(RescheduleViewSerializer(proposal, context={'request': request}).data if proposal else None)
+
+    def post(self, request, pk):
+        s = RescheduleInputSerializer(data=request.data)
+        s.is_valid(raise_exception=True)
+        proposal = scheduling.propose_reschedule(request.user, pk, s.validated_data['starts_at'],
+                                                 s.validated_data['ends_at'])
+        return Response(RescheduleViewSerializer(proposal, context={'request': request}).data,
+                        status=status.HTTP_201_CREATED)
+
+
+class RescheduleAnswer(APIView):
+    """POST /reschedules/<id>/accept/ o /reject/ (la otra parte) y /withdraw/ (quien propuso)."""
+    action = 'accept'
+
+    def post(self, request, pk):
+        if self.action == 'withdraw':
+            scheduling.withdraw_reschedule(request.user, pk)
+        else:
+            scheduling.answer_reschedule(request.user, pk, self.action == 'accept')
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class OfferLeave(APIView):
+    """POST /posts/<id>/leave/ — entrego mi cupo de una clase."""
+
+    def post(self, request, pk):
+        scheduling.leave_offer(request.user, pk)
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class OfferWaitlist(APIView):
+    """POST /posts/<id>/waitlist/ — entro a la fila. DELETE — salgo."""
+
+    def post(self, request, pk):
+        entry = scheduling.join_waitlist(request.user, pk)
+        context = {'posts': posts_by_id([entry.post_id])}
+        return Response(WaitlistViewSerializer(entry, context=context).data, status=status.HTTP_201_CREATED)
+
+    def delete(self, request, pk):
+        scheduling.leave_waitlist(request.user, pk)
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class MyWaitlist(APIView):
+    """GET /waitlist/mine/ — mis esperas. Las que ya me dieron cupo salen como PROMOTED."""
+    permission_classes = [permissions.IsAuthenticated]
+
+    def get(self, request):
+        qs = (WaitlistEntry.objects.filter(account=request.user)
+              .exclude(status=WaitlistEntry.Status.LEFT).order_by('-created_at', '-id'))
+        context = {'posts': posts_by_id(e.post_id for e in qs)}
+        return Response(WaitlistViewSerializer(qs, many=True, context=context).data)
+
+
+class FavoriteOffers(APIView):
+    """GET /favorites/offers/ — clases abiertas de los tutores que sigo."""
+    permission_classes = [permissions.IsAuthenticated]
+
+    def get(self, request):
+        services.expire_old_posts()
+        qs = (post_queryset().filter(type=Post.Type.OFFER, status=Post.Status.OPEN,
+                                     starts_at__gt=timezone.now(), author__followers__account=request.user)
+              .order_by('starts_at'))
+        return Response(PostViewSerializer(qs, many=True).data)

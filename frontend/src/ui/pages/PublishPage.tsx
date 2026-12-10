@@ -4,7 +4,7 @@ import { useRepositories } from '@/application/RepositoriesContext';
 import { useSession } from '@/application/SessionContext';
 import { useAction } from '@/application/useAsync';
 import { useCatalog } from '@/application/useCatalog';
-import { toDate, validatePostDraft, type DraftErrors, type PostDraft } from '@/domain/rules';
+import { isApprovedTutor, toDate, validatePostDraft, type DraftErrors, type PostDraft } from '@/domain/rules';
 import type { Modality, PostType } from '@/domain/types';
 import { Flyer } from '@/ui/components/Flyer';
 import { Button, Notice, Segmented, SelectField, TextArea, TextField } from '@/ui/components/controls';
@@ -21,7 +21,7 @@ export function PublishPage() {
   const { categories, subjects } = useCatalog();
   const navigate = useNavigate();
   const [params] = useSearchParams();
-  const isTutor = !!account?.tutorProfile?.active;
+  const isTutor = isApprovedTutor(account);
 
   const [draft, setDraft] = useState<PostDraft>(() => {
     const type: PostType = params.get('tipo') === 'oferta' && isTutor ? 'OFFER' : 'REQUEST';
@@ -77,7 +77,11 @@ export function PublishPage() {
               ]}
             />
             {!isTutor ? (
-              <p className={s.hint}>Para ofrecer clases, <Link to="/perfil#tutor">activa tu perfil de tutor</Link>.</p>
+              <p className={s.hint}>
+                {account?.tutorProfile?.active
+                  ? <>Podrás ofrecer clases cuando aprueben tu perfil. <Link to="/perfil#tutor">Ver el estado</Link>.</>
+                  : <>Para ofrecer clases, <Link to="/perfil#tutor">activa tu perfil de tutor</Link>.</>}
+              </p>
             ) : null}
           </div>
 

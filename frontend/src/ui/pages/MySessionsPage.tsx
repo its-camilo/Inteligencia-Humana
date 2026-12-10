@@ -8,6 +8,13 @@ import { isDemoAccount, sessionToEvent } from '@/domain/calendar';
 import { useCalendarAutoSync } from '@/application/useCalendarAutoSync';
 import { CalendarActions, appUrl } from '@/ui/components/CalendarActions';
 import { CalendarAutoSync } from '@/ui/components/CalendarAutoSync';
+import { markPromotionSeen, unseenPromotions } from '@/application/promotions';
+import { ReviewBox } from '@/ui/components/Rating';
+import { PaymentBox } from '@/ui/components/PaymentBox';
+import { TutorPayoutBox } from '@/ui/components/TutorPayoutBox';
+import { LearnerPayoutNote } from '@/ui/components/LearnerPayoutNote';
+import { ReschedulePanel, canReschedule } from '@/ui/components/ReschedulePanel';
+import { SessionChat } from '@/ui/components/SessionChat';
 import { Button, ButtonLink, Notice } from '@/ui/components/controls';
 import { firstName, formatCOP, formatDay, formatRange, modalityLabel, postTypeLabel } from '@/ui/lib/format';
 import s from './MySessionsPage.module.css';
@@ -21,8 +28,12 @@ const RESPONSE_STATUS: Record<ResponseStatus, string> = {
 
 export function MySessionsPage() {
   const { account } = useSession();
-  const { sessions, posts, calendar } = useRepositories();
+  const { sessions, posts, calendar, waitlist } = useRepositories();
   const id = account!.id;
+  const turns = useAsync(() => waitlist.mine(), [waitlist]);
+  const [dismissed, setDismissed] = useState<string[]>([]);
+  const gotSeat = unseenPromotions(turns.data ?? []).filter((e) => !dismissed.includes(e.id));
+  const dismissSeat = (entryId: string) => { markPromotionSeen(entryId); setDismissed((d) => [...d, entryId]); };
   const agenda = useAsync(() => sessions.mine(id), [sessions, id]);
   const autoSync = useCalendarAutoSync(account!, agenda.data, appUrl());
   const autoPendingIds = new Set(autoSync.plan.create.map((x) => x.id));
@@ -43,6 +54,23 @@ export function MySessionsPage() {
   return (
     <div className={`container ${s.page}`}>
       <h1 className={s.title}>Mis tutorías</h1>
+
+      {gotSeat.map((e) => (
+        <Notice key={e.id} tone="success">
+          <strong>¡Te dieron un cupo!</strong> Alguien entregó su lugar en <Link to={`/publicaciones/${e.postId}`}>{e.post.title}</Link> y
+          pasaste de la lista de espera a la clase ({formatDay(e.post.startsAt)}, {formatRange(e.post.startsAt, e.post.endsAt)}).{' '}
+          <button type="button" className={s.linkButton} onClick={() => dismissSeat(e.id)}>Entendido</button>
+        </Notice>
+      ))}
+
+      {turns.data?.some((e) => e.status === 'WAITING') ? (
+        <Notice>
+          Estás en la lista de espera de:{' '}
+          {turns.data.filter((e) => e.status === 'WAITING').map((e, n) => (
+            <span key={e.id}>{n ? ', ' : ''}<Link to={`/publicaciones/${e.postId}`}>{e.post.title}</Link> (lugar {e.position})</span>
+          ))}. Te avisamos aquí si se libera un cupo.
+        </Notice>
+      ) : null}
 
       {pendingChoices.length ? (
         <Notice>
@@ -143,19 +171,32 @@ export function MySessionsPage() {
         <section className={s.section} aria-labelledby="historial">
           <h2 id="historial" className={s.h2}>Historial</h2>
           <ul className={s.list}>
-            {past.map((x) => (
-              <li key={x.id} className={s.item}>
-                <span className={s.itemTitle}>{x.post.title}</span>
-                <span className={s.meta}>
-                  {x.status === 'CANCELLED' ? 'Cancelada' : 'Finalizada'}
-                  {x.status === 'CANCELLED' && calendar.syncedLink(x.id) ? ' · Sigue en tu Google Calendar; se quitará al reconectar' : ''}
-                </span>
-              </li>
-            ))}
+            {past.map((x) => <PastItem key={x.id} session={x} onChange={agenda.reload} />)}
           </ul>
         </section>
       ) : null}
     </div>
+  );
+}
+
+function PastItem({ session: x, onChange }: { session: SessionView; onChange(): void }) {
+  const { calendar } = useRepositories();
+  const [open, setOpen] = useState(false);
+  return (
+    <li className={s.item}>
+      <span className={s.itemTitle}>{x.post.title}</span>
+      <span className={s.meta}>
+        {x.status === 'CANCELLED' ? 'Cancelada' : 'Finalizada'}
+        {x.status === 'CANCELLED' && calendar.syncedLink(x.id) ? ' · Sigue en tu Google Calendar; se quitará al reconectar' : ''}
+      </span>
+      {x.post.price > 0 && x.myRole === 'TUTOR' ? <TutorPayoutBox session={x} /> : null}
+      {x.post.price > 0 && x.myRole === 'LEARNER' ? <LearnerPayoutNote session={x} /> : null}
+      <ReviewBox session={x} onDone={onChange} />
+      <button type="button" className={s.linkButton} aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+        {open ? 'Ocultar mensajes' : 'Ver mensajes'}
+      </button>
+      {open ? <SessionChat sessionId={x.id} canWrite={false} /> : null}
+    </li>
   );
 }
 
@@ -165,6 +206,7 @@ function AgendaItem({ session, onChange, autoPending }: { session: SessionView; 
   const cancel = useAction(sessions.cancel);
   const inCalendar = !!calendar.syncedLink(session.id);
   const [asking, setAsking] = useState(false);
+  const [chatOpen, setChatOpen] = useState(false);
   const p = session.post;
   const d = new Date(p.startsAt);
   const teaching = session.myRole === 'TUTOR';
@@ -192,6 +234,12 @@ function AgendaItem({ session, onChange, autoPending }: { session: SessionView; 
           <p key={c.id} className={s.meta}>Teléfono de {firstName(c.fullName)}: <a href={`tel:${c.phone}`}>{c.phone}</a></p>
         ))}
         <CalendarActions session={session} autoPending={autoPending} />
+        {p.price > 0 ? <PaymentBox session={session} /> : null}
+        {canReschedule(session) ? <ReschedulePanel session={session} onChange={onChange} /> : null}
+        <button type="button" className={s.linkButton} aria-expanded={chatOpen} onClick={() => setChatOpen((o) => !o)}>
+          {chatOpen ? 'Cerrar el chat' : 'Abrir el chat'}
+        </button>
+        {chatOpen ? <SessionChat sessionId={session.id} canWrite={session.status === 'SCHEDULED'} /> : null}
         {cancel.error ? <Notice tone="error">{cancel.error}</Notice> : null}
         {asking ? (
           <div className={s.confirm}>

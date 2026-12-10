@@ -2,7 +2,7 @@
  * Reglas de negocio puras (sin React ni red). El front las usa para avisar
  * antes de enviar; backend/tutoring/services.py aplica las mismas y es el que decide.
  */
-import type { Account, AvailabilitySlot, ISODateTime, Post, PostType, Modality, COP } from './types';
+import type { Account, AvailabilitySlot, ISODateTime, Post, PostType, Modality, COP, TutorApproval } from './types';
 
 export const INSTITUTIONAL_DOMAIN = '@unal.edu.co';
 
@@ -118,6 +118,12 @@ export function canRespond(account: Account | null, post: Post): { ok: boolean; 
   if (post.type === 'REQUEST' && !account.tutorProfile?.active) {
     return { ok: false, reason: 'Activa tu perfil de tutor para postularte a solicitudes.' };
   }
+  if (post.type === 'REQUEST' && approvalOf(account) === 'PENDING') {
+    return { ok: false, reason: 'Tu perfil de tutor está en revisión. Podrás postularte apenas lo aprueben.' };
+  }
+  if (post.type === 'REQUEST' && approvalOf(account) === 'REJECTED') {
+    return { ok: false, reason: 'Tu perfil de tutor no fue aprobado. Corrígelo en tu perfil y envíalo de nuevo.' };
+  }
   return { ok: true };
 }
 
@@ -128,3 +134,14 @@ export function overlaps(
 ): boolean {
   return new Date(a.startsAt) < new Date(b.endsAt) && new Date(b.startsAt) < new Date(a.endsAt);
 }
+
+/** Estado de revisión del perfil de tutor. Sin el campo (datos de ejemplo) se considera aprobado. */
+export function approvalOf(account: Pick<Account, 'tutorProfile'>): TutorApproval | null {
+  const tp = account.tutorProfile;
+  if (!tp?.active) return null;
+  return tp.approvalStatus ?? 'APPROVED';
+}
+
+/** Tutor activo y aprobado: puede publicar, postularse y recibir solicitudes. */
+export const isApprovedTutor = (account: Pick<Account, 'tutorProfile'> | null): boolean =>
+  !!account && approvalOf(account) === 'APPROVED';

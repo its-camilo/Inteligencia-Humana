@@ -1,0 +1,27 @@
+# HTTPS automático (Let's Encrypt) para el subdominio de la API. Los valores salen de .env.prod:
+#   API_DOMAIN  p. ej. api.tudominio.com   (el registro DNS A/AAAA debe apuntar al VPS)
+#   ACME_EMAIL  correo para avisos de certificados
+{
+	email {$ACME_EMAIL}
+}
+
+{$API_DOMAIN} {
+	encode zstd gzip
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		-Server
+	}
+
+	# Caddy agrega X-Forwarded-Proto: https, que Django usa para saber que la conexión es segura.
+	reverse_proxy api:8000 {
+		health_uri /api/categories/
+		health_interval 30s
+	}
+
+	log {
+		output stdout
+	}
+}

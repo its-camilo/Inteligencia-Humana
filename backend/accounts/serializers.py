@@ -6,6 +6,7 @@ Los nombres van en snake_case; el cliente HTTP del front los pasa a camelCase.
 from rest_framework import serializers
 
 from catalog.models import Category, Subject
+from reviews.stats import rating_of
 from tutoring.models import SessionParticipant, TutoringSession
 
 from .models import Account, AvailabilitySlot, TutorProfile
@@ -39,10 +40,11 @@ class TutorProfileSerializer(serializers.ModelSerializer):
     subject_ids = serializers.PrimaryKeyRelatedField(
         source='subjects', queryset=Subject.objects.all(), many=True)
     availability = SlotSerializer(many=True)
+    approval_status = serializers.CharField(read_only=True)
 
     class Meta:
         model = TutorProfile
-        fields = ['id', 'account_id', 'bio', 'active', 'subject_ids', 'availability']
+        fields = ['id', 'account_id', 'bio', 'active', 'approval_status', 'subject_ids', 'availability']
 
     def to_representation(self, instance):
         data = super().to_representation(instance)
@@ -53,6 +55,13 @@ class TutorProfileSerializer(serializers.ModelSerializer):
         if data.get('active') and not data.get('subjects'):
             raise serializers.ValidationError('Elige al menos una materia que puedas enseñar.')
         return data
+
+
+class OwnTutorProfileSerializer(TutorProfileSerializer):
+    """Mi perfil de tutor: además del estado de revisión, el motivo si me lo rechazaron."""
+
+    class Meta(TutorProfileSerializer.Meta):
+        fields = TutorProfileSerializer.Meta.fields + ['review_note']
 
 
 class PublicAccountSerializer(serializers.ModelSerializer):
@@ -66,14 +75,22 @@ class PublicAccountSerializer(serializers.ModelSerializer):
 
 
 class TutorReputationSerializer(PublicAccountSerializer):
-    """Cuenta pública con su reputación real: tutorías realizadas como tutor. Sin calificaciones."""
+    """Cuenta pública con su reputación real: tutorías realizadas y promedio de reseñas visibles (null si no hay)."""
     completed_tutorings = serializers.SerializerMethodField()
+    rating_avg = serializers.SerializerMethodField()
+    rating_count = serializers.SerializerMethodField()
 
     class Meta(PublicAccountSerializer.Meta):
-        fields = PublicAccountSerializer.Meta.fields + ['completed_tutorings']
+        fields = PublicAccountSerializer.Meta.fields + ['completed_tutorings', 'rating_avg', 'rating_count']
 
     def get_completed_tutorings(self, obj) -> int:
         return completed_tutorings_of(obj)
+
+    def get_rating_avg(self, obj):
+        return rating_of(obj)[0]
+
+    def get_rating_count(self, obj) -> int:
+        return rating_of(obj)[1]
 
 
 class AccountSerializer(serializers.ModelSerializer):
@@ -86,19 +103,27 @@ class AccountSerializer(serializers.ModelSerializer):
     created_at = serializers.DateTimeField(source='date_joined', read_only=True)
     is_admin = serializers.BooleanField(read_only=True)
     completed_tutorings = serializers.SerializerMethodField()
+    rating_avg = serializers.SerializerMethodField()
+    rating_count = serializers.SerializerMethodField()
 
     class Meta:
         model = Account
         fields = ['id', 'full_name', 'institutional_email', 'faculty', 'program', 'semester', 'phone',
                   'active_role', 'interest_category_ids', 'tutor_profile', 'created_at', 'is_admin',
-                  'completed_tutorings']
+                  'completed_tutorings', 'rating_avg', 'rating_count']
 
     def get_completed_tutorings(self, obj) -> int:
         return completed_tutorings_of(obj)
 
+    def get_rating_avg(self, obj):
+        return rating_of(obj)[0]
+
+    def get_rating_count(self, obj) -> int:
+        return rating_of(obj)[1]
+
     def get_tutor_profile(self, obj):
         profile = getattr(obj, 'tutor_profile', None)
-        return TutorProfileSerializer(profile).data if profile else None
+        return OwnTutorProfileSerializer(profile).data if profile else None
 
     def to_representation(self, instance):
         data = super().to_representation(instance)
@@ -107,6 +132,11 @@ class AccountSerializer(serializers.ModelSerializer):
 
     def validate_active_role(self, role):
         if role == Account.Role.TUTOR and not self.instance.is_active_tutor:
+            profile = getattr(self.instance, 'tutor_profile', None)
+            if profile and profile.active and profile.approval_status == TutorProfile.Approval.PENDING:
+                raise serializers.ValidationError('Tu perfil de tutor está en revisión. Te dejamos enseñar apenas lo aprueben.')
+            if profile and profile.active and profile.approval_status == TutorProfile.Approval.REJECTED:
+                raise serializers.ValidationError('Tu perfil de tutor no fue aprobado. Corrígelo y envíalo de nuevo.')
             raise serializers.ValidationError('Primero activa tu perfil de tutor.')
         return role
 

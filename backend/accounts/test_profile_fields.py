@@ -75,7 +75,7 @@ class PhonePrivacyTests(APITestCase):
         self.tutor = Account.objects.create(username='beto@unal.edu.co', email='beto@unal.edu.co',
                                             full_name='Beto Tutor', program='Ingeniería de Sistemas y Computación',
                                             semester=8, phone=PHONE)
-        profile = TutorProfile.objects.create(account=self.tutor, bio='Explico programación con ejemplos.',
+        profile = TutorProfile.objects.create(approval_status='APPROVED', account=self.tutor, bio='Explico programación con ejemplos.',
                                               active=True)
         profile.subjects.set([self.subject])
 

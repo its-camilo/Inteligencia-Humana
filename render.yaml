@@ -11,7 +11,7 @@ services:
     # workers cada uno tendría su propia versión de las listas públicas y la invalidación fallaría
     # (config/cache.py). Los hilos comparten esa memoria y caben en 512 MB. El timeout da margen al
     # primer acceso a Neon, que puede tardar en despertar.
-    startCommand: python manage.py migrate --noinput && python manage.py loaddata catalog && gunicorn config.wsgi:application --bind 0.0.0.0:$PORT --workers 1 --worker-class gthread --threads 4 --timeout 60
+    startCommand: python manage.py migrate --noinput && python manage.py loaddata catalog && (python manage.py create_local_admin --from-env || true) && gunicorn config.wsgi:application --bind 0.0.0.0:$PORT --workers 1 --worker-class gthread --threads 4 --timeout 60
     healthCheckPath: /api/posts/
     envVars:
       - key: DEBUG
@@ -31,6 +31,37 @@ services:
         value: https://inteligencia-humana.onrender.com,https://camilog3.github.io
       - key: SECRET_KEY
         generateValue: true
+      # Administrador local (usuario y contraseña). Se crea al arrancar si hay contraseña; se escribe en el panel de Render.
+      - key: LOCAL_ADMIN_USERNAME
+        value: admin
+      - key: LOCAL_ADMIN_PASSWORD
+        sync: false
+      # Wompi (pagos) y asistente de IA. Opcionales: sin ellas esas funciones quedan apagadas. Se escriben en el panel de Render.
+      - key: WOMPI_ENV
+        value: sandbox
+      - key: WOMPI_PUBLIC_KEY
+        sync: false
+      - key: WOMPI_PRIVATE_KEY
+        sync: false
+      - key: WOMPI_EVENTS_SECRET
+        sync: false
+      - key: WOMPI_INTEGRITY_SECRET
+        sync: false
+      - key: WOMPI_REDIRECT_URL
+        sync: false
+      # Correos de recordatorio por Gmail (opcionales: sin ellas los correos quedan en cola). Ver docs/NOTIFICACIONES.md.
+      - key: GMAIL_SENDER
+        sync: false
+      - key: GMAIL_CLIENT_ID
+        sync: false
+      - key: GMAIL_CLIENT_SECRET
+        sync: false
+      - key: GMAIL_REFRESH_TOKEN
+        sync: false
+      - key: APP_URL
+        sync: false
+      - key: AI_API_KEY
+        sync: false
       # Cadena de conexión de Neon (con sslmode=require). Se escribe en el panel de Render.
       - key: DATABASE_URL
         sync: false

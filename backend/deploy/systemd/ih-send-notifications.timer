@@ -1,0 +1,11 @@
+[Unit]
+Description=Programa: Inteligencia Humana: enviar correos de tutorías y crear recordatorios en la app
+
+[Timer]
+OnCalendar=*:0/5
+# Si el VPS estuvo apagado, corre una vez al encenderse.
+Persistent=true
+RandomizedDelaySec=60
+
+[Install]
+WantedBy=timers.target
