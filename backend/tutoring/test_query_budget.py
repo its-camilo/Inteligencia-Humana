@@ -35,7 +35,7 @@ class QueryBudgetTests(APITestCase):
         for i in range(n):
             tutor = Account.objects.create(username=f'extra{i}@unal.edu.co', email=f'extra{i}@unal.edu.co',
                                            full_name=f'Tutora extra {i}', faculty='Ingeniería')
-            profile = TutorProfile.objects.create(account=tutor, bio='Tutora de prueba con bio suficiente.',
+            profile = TutorProfile.objects.create(approval_status='APPROVED', account=tutor, bio='Tutora de prueba con bio suficiente.',
                                                   active=True)
             profile.subjects.set(subjects)
             start = timezone.now() + timedelta(days=2 + i)

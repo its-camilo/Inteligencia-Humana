@@ -104,7 +104,8 @@ class Command(BaseCommand):
             self.people[person['user']] = account
             account.interest_categories.set(Category.objects.filter(name__in=person['interests']))
             if person.get('bio'):
-                profile = TutorProfile.objects.create(account=account, bio=person['bio'], active=True)
+                profile = TutorProfile.objects.create(account=account, bio=person['bio'], active=True,
+                                                    approval_status=TutorProfile.Approval.APPROVED)
                 profile.subjects.set([self.subject[name] for name in person['subjects']])
                 AvailabilitySlot.objects.bulk_create(
                     AvailabilitySlot(tutor_profile=profile, starts_at=at(d, h1), ends_at=at(d, h2))

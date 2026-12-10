@@ -28,11 +28,6 @@ def demo_accounts():
     return Account.objects.filter(email__startswith=DEMO_EMAIL_PREFIX)
 
 
-def is_enabled() -> bool:
-    """Los datos sintéticos están activos si existe al menos una cuenta demo."""
-    return demo_accounts().exists()
-
-
 def status() -> dict:
     accounts = demo_accounts().count()
     posts = Post.objects.filter(author__email__startswith=DEMO_EMAIL_PREFIX).count()

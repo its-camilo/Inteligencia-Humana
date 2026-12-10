@@ -2,7 +2,7 @@
 import type { AuthRepository, SignInResult, SignUpInput } from '@/domain/ports';
 import { DomainError, isInstitutionalEmail } from '@/domain/rules';
 import { decodeJwtPayload, type GoogleIdClaims } from '@/infrastructure/google/gis';
-import { DEMO_EMAIL, type StoredAccount } from './seed';
+import type { StoredAccount } from './seed';
 import type { MockContext } from './mockContext';
 
 export function createAuthMock(ctx: MockContext): AuthRepository {
@@ -58,11 +58,6 @@ export function createAuthMock(ctx: MockContext): AuthRepository {
       };
       db.accounts.push(a);
       pendingSignUps.delete(input.signUpToken);
-      db.currentAccountId = a.id; save();
-      return delay(withReputation(a));
-    },
-    async demoSignIn() {
-      const a = db.accounts.find((x) => x.institutionalEmail === DEMO_EMAIL)!;
       db.currentAccountId = a.id; save();
       return delay(withReputation(a));
     },

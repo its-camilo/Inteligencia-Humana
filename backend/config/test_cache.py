@@ -25,7 +25,7 @@ class CacheTestCase(APITestCase):
         self.programacion = Subject.objects.create(category=self.category, name='Programación')
         self.learner = self.account('ana', 'Ana Pérez')
         self.tutor = self.account('beto', 'Beto Ruiz')
-        tp = TutorProfile.objects.create(account=self.tutor, bio='Monitor de cálculo.', active=True)
+        tp = TutorProfile.objects.create(approval_status='APPROVED', account=self.tutor, bio='Monitor de cálculo.', active=True)
         tp.subjects.set([self.calculo])
         self.start = timezone.now() + timedelta(days=2)
 

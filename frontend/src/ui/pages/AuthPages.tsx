@@ -6,6 +6,7 @@ import { useAction } from '@/application/useAsync';
 import { useCatalog } from '@/application/useCatalog';
 import { Button, Notice, SelectField, TextField } from '@/ui/components/controls';
 import { GoogleSignInButton } from '@/ui/components/GoogleSignInButton';
+import { usingMock } from '@/infrastructure/container';
 import s from './AuthPages.module.css';
 
 const FACULTIES = [
@@ -20,14 +21,16 @@ function useReturnTo() {
 }
 
 export function LoginPage() {
-  const { signInWithGoogle, emailSignIn, demoSignIn } = useSession();
+  const { signInWithGoogle, emailSignIn, adminSignIn } = useSession();
   const { identity } = useRepositories();
   const navigate = useNavigate();
   const returnTo = useReturnTo();
   const google = useAction(signInWithGoogle);
-  const demo = useAction(demoSignIn ?? (async () => { throw new Error('Sin demo.'); }));
+  const asAdmin = useAction(adminSignIn ?? (async () => { throw new Error('Sin ingreso de administración.'); }));
   const byEmail = useAction(emailSignIn ?? (async () => { throw new Error('Sin ingreso por correo.'); }));
   const [email, setEmail] = useState('');
+  const [username, setUsername] = useState('');
+  const [password, setPassword] = useState('');
   const [loadError, setLoadError] = useState<string | null>(null);
 
   const afterSignIn = (r: Awaited<ReturnType<typeof google.run>>) => {
@@ -46,16 +49,22 @@ export function LoginPage() {
     afterSignIn(await byEmail.run(email));
   };
 
+  const onAdmin = async (e: FormEvent) => {
+    e.preventDefault();
+    const r = await asAdmin.run(username, password);
+    if (r.ok) navigate('/admin', { replace: true });
+  };
+
   // Solo en desarrollo con datos de ejemplo: permite probar el flujo sin un ID de cliente real.
   useEffect(() => {
-    if (!import.meta.env.DEV || !demoSignIn) return;
+    if (!import.meta.env.DEV || !usingMock) return;
     const fn = (e: Event) => { void onCredential((e as CustomEvent<string>).detail); };
     window.addEventListener('ih:test-google-credential', fn);
     return () => window.removeEventListener('ih:test-google-credential', fn);
   });
 
-  const error = google.error ?? loadError ?? demo.error ?? byEmail.error;
-  const pending = google.pending || demo.pending || byEmail.pending;
+  const error = google.error ?? loadError ?? asAdmin.error ?? byEmail.error;
+  const pending = google.pending || asAdmin.pending || byEmail.pending;
 
   return (
     <div className={`container ${s.page}`}>
@@ -71,15 +80,6 @@ export function LoginPage() {
           <Notice>El ingreso con Google no está configurado en esta versión.</Notice>
         ) : null}
 
-        {demoSignIn ? (
-          <div className={s.demo}>
-            <Button tone="ghost" block disabled={pending}
-              onClick={async () => { if ((await demo.run()).ok) navigate(returnTo, { replace: true }); }}>
-              Entrar como Valeria (demo)
-            </Button>
-            <p>Cuenta de demostración con datos de ejemplo. No da acceso a cuentas reales.</p>
-          </div>
-        ) : null}
         {emailSignIn ? (
           <form className={s.emailForm} onSubmit={onEmail}>
             <TextField label="Correo institucional" type="email" autoComplete="email" value={email}
@@ -89,6 +89,18 @@ export function LoginPage() {
             </Button>
             <p className={s.fine}>Ingreso de desarrollo: no verifica que el correo sea tuyo.</p>
           </form>
+        ) : null}
+        {adminSignIn ? (
+          <details className={s.admin}>
+            <summary>Soy de la administración</summary>
+            <form onSubmit={onAdmin}>
+              <TextField label="Usuario" autoComplete="username" value={username}
+                onChange={(e) => setUsername(e.target.value)} required />
+              <TextField label="Contraseña" type="password" autoComplete="current-password" value={password}
+                onChange={(e) => setPassword(e.target.value)} required />
+              <Button type="submit" tone="ghost" block disabled={pending}>Entrar</Button>
+            </form>
+          </details>
         ) : null}
         {pending ? <p className={s.status} role="status">Ingresando…</p> : null}
         {error ? <Notice tone="error">{error}</Notice> : null}

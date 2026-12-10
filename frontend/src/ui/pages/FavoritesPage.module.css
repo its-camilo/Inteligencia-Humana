@@ -1,0 +1,13 @@
+.page { padding-top: var(--s-7); display: grid; gap: var(--s-5); max-width: 860px; }
+.title { font-size: clamp(var(--t-36), 6vw, var(--t-64)); font-weight: 900; font-stretch: 62%; }
+.section { display: grid; gap: var(--s-3); }
+.h2 { font-size: var(--t-28); padding-bottom: var(--s-2); border-bottom: 2px solid var(--ink); }
+.muted { color: var(--ink-soft); font-size: var(--t-14); }
+.list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s-3); }
+.item {
+  display: flex; flex-wrap: wrap; gap: var(--s-3); justify-content: space-between; align-items: center;
+  padding: var(--s-3) var(--s-4); background: var(--paper); box-shadow: var(--shadow-paper);
+}
+.itemTitle { font-weight: 650; }
+.who { display: flex; gap: var(--s-3); align-items: center; }
+.empty { display: grid; gap: var(--s-3); justify-items: start; color: var(--ink-soft); }

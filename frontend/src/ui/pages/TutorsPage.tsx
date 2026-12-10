@@ -4,8 +4,9 @@ import { useRepositories } from '@/application/RepositoriesContext';
 import { useAsync } from '@/application/useAsync';
 import { useCatalog } from '@/application/useCatalog';
 import type { TutorCard, TutorFilters } from '@/domain/types';
+import { AssistantBox } from '@/ui/components/AssistantBox';
 import { Avatar, Button, ButtonLink } from '@/ui/components/controls';
-import { academicLine, formatDayShort, formatRange, tutoringsDone } from '@/ui/lib/format';
+import { academicLine, formatDayShort, formatRange, reputationLine } from '@/ui/lib/format';
 import s from './TutorsPage.module.css';
 
 /** HU-06: buscar tutores por materia, día disponible o palabra. */
@@ -46,6 +47,8 @@ export function TutorsPage() {
           {loading && !data ? 'Buscando…' : `${data?.length ?? 0} ${data?.length === 1 ? 'tutor' : 'tutores'}`}
         </p>
       </header>
+
+      <AssistantBox />
 
       <div className={s.filters} role="search" aria-label="Buscar tutores">
         <label className={s.field}>
@@ -104,7 +107,7 @@ function TutorItem({ tutor, subjectName }: { tutor: TutorCard; subjectName(id: s
             <h2 className={s.name}>{tutor.fullName}</h2>
             {tutor.faculty ? <p className={s.faculty}>{tutor.faculty}</p> : null}
             {academicLine(tutor.program, tutor.semester) ? <p className={s.faculty}>{academicLine(tutor.program, tutor.semester)}</p> : null}
-            <p className={s.faculty}>{tutoringsDone(tutor.completedTutorings)}</p>
+            <p className={s.faculty}>{reputationLine(tutor)}</p>
           </div>
         </div>
         <ul className={s.subjects} aria-label="Materias">

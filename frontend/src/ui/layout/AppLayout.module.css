@@ -107,3 +107,5 @@
 @media (max-width: 520px) {
   .actions { width: 100%; margin-left: 0; justify-content: space-between; order: 2; }
 }
+
+.legal { display: flex; flex-wrap: wrap; gap: var(--s-2) var(--s-5); margin-top: var(--s-3); }

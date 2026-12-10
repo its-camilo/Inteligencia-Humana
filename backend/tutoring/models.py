@@ -87,8 +87,15 @@ class TutoringSession(models.Model):
 
     post = models.ForeignKey(Post, on_delete=models.CASCADE, related_name='sessions')
     place_or_link = models.CharField(max_length=200, blank=True)
+    class Completion(models.TextChoices):
+        AUTO = 'AUTO', 'Automática, al pasar la hora de fin'
+        CONFIRMED = 'CONFIRMED', 'Confirmada por tutor y aprendiz'
+
     status = models.CharField(max_length=9, choices=Status.choices, default=Status.SCHEDULED)
     created_at = models.DateTimeField(auto_now_add=True)
+    completed_at = models.DateTimeField(null=True, blank=True)
+    # Cómo se cerró. Las reseñas pueden exigir CONFIRMED si quieren una prueba más fuerte que AUTO.
+    completion = models.CharField(max_length=9, choices=Completion.choices, blank=True)
 
     class Meta:
         verbose_name = 'tutoría'
@@ -102,10 +109,79 @@ class SessionParticipant(models.Model):
     session = models.ForeignKey(TutoringSession, on_delete=models.CASCADE, related_name='participants')
     account = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='participations')
     role = models.CharField(max_length=7, choices=Role.choices)
+    confirmed_at = models.DateTimeField(null=True, blank=True, help_text='Cuándo confirmó que la tutoría se realizó.')
 
     class Meta:
         verbose_name = 'participante'
         constraints = [models.UniqueConstraint(fields=['session', 'account'], name='one_role_per_session')]
+
+
+class SessionMessage(models.Model):
+    """Mensaje del chat de una tutoría. Solo lo ven sus participantes."""
+    session = models.ForeignKey(TutoringSession, on_delete=models.CASCADE, related_name='messages')
+    sender = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='+')
+    body = models.CharField(max_length=500)  # ya sin datos sensibles (ver chat.py)
+    was_filtered = models.BooleanField(default=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name = 'mensaje'
+        ordering = ['id']
+        indexes = [models.Index(fields=['session', 'id'])]
+
+
+class WaitlistEntry(models.Model):
+    """Lugar en la fila de una oferta sin cupo. Si alguien libera un cupo, pasa el primero."""
+
+    class Status(models.TextChoices):
+        WAITING = 'WAITING', 'En espera'
+        PROMOTED = 'PROMOTED', 'Obtuvo el cupo'
+        SKIPPED = 'SKIPPED', 'Omitido por cruce de horario'
+        LEFT = 'LEFT', 'Salió de la fila'
+
+    post = models.ForeignKey(Post, on_delete=models.CASCADE, related_name='waitlist')
+    account = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='waitlist_entries')
+    status = models.CharField(max_length=8, choices=Status.choices, default=Status.WAITING)
+    created_at = models.DateTimeField(auto_now_add=True)
+    resolved_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        verbose_name = 'lugar en la lista de espera'
+        verbose_name_plural = 'lista de espera'
+        ordering = ['created_at', 'id']
+        constraints = [
+            models.UniqueConstraint(fields=['post', 'account'], condition=models.Q(status='WAITING'),
+                                    name='one_waiting_entry_per_post_account'),
+        ]
+
+
+class RescheduleProposal(models.Model):
+    """Propuesta de nuevo horario para una tutoría. Solo cambia si la otra parte acepta."""
+
+    class Status(models.TextChoices):
+        PENDING = 'PENDING', 'Pendiente'
+        ACCEPTED = 'ACCEPTED', 'Aceptada'
+        REJECTED = 'REJECTED', 'Rechazada'
+        CANCELLED = 'CANCELLED', 'Retirada'
+
+    session = models.ForeignKey(TutoringSession, on_delete=models.CASCADE, related_name='reschedules')
+    proposed_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='+')
+    new_starts_at = models.DateTimeField()
+    new_ends_at = models.DateTimeField()
+    status = models.CharField(max_length=9, choices=Status.choices, default=Status.PENDING)
+    created_at = models.DateTimeField(auto_now_add=True)
+    responded_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        verbose_name = 'propuesta de nuevo horario'
+        verbose_name_plural = 'propuestas de nuevo horario'
+        ordering = ['-id']
+        constraints = [
+            models.CheckConstraint(condition=models.Q(new_ends_at__gt=models.F('new_starts_at')),
+                                   name='reschedule_end_after_start'),
+            models.UniqueConstraint(fields=['session'], condition=models.Q(status='PENDING'),
+                                    name='one_pending_reschedule_per_session'),
+        ]
 
 
 def completed_as_tutor() -> Count:

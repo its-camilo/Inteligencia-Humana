@@ -97,7 +97,7 @@ class TutorSearchTests(APITestCase):
     def tutor(self, user, name, bio, subjects):
         email = f'{user}@unal.edu.co'
         account = Account.objects.create(username=email, email=email, full_name=name)
-        profile = TutorProfile.objects.create(account=account, bio=bio, active=True)
+        profile = TutorProfile.objects.create(approval_status='APPROVED', account=account, bio=bio, active=True)
         profile.subjects.set(subjects)
         AvailabilitySlot.objects.create(tutor_profile=profile, starts_at=timezone.now() + timedelta(days=1),
                                         ends_at=timezone.now() + timedelta(days=1, hours=2))

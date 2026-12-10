@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useRepositories } from '@/application/RepositoriesContext';
 import { useSession } from '@/application/SessionContext';
@@ -10,8 +11,11 @@ import s from '../PostDetailPage.module.css';
 
 export function MyResponsePanel({ post, response, onChange }: { post: PostView; response: PostResponseView; onChange(): void }) {
   const { account } = useSession();
-  const { posts } = useRepositories();
+  const { posts, waitlist } = useRepositories();
   const withdraw = useAction(posts.withdraw);
+  const giveUp = useAction(waitlist.giveUpSeat);
+  const [asking, setAsking] = useState(false);
+  const canGiveUp = post.type === 'OFFER' && response.status === 'ACCEPTED' && new Date(post.startsAt) > new Date();
   const label = {
     PENDING: 'Postulación enviada',
     ACCEPTED: post.type === 'OFFER' ? 'Tienes un cupo' : '¡Te eligieron!',
@@ -31,6 +35,21 @@ export function MyResponsePanel({ post, response, onChange }: { post: PostView; 
       <Conditions post={post} />
       {response.message ? <blockquote className={s.quote}>{response.message}</blockquote> : null}
       {withdraw.error ? <Notice tone="error">{withdraw.error}</Notice> : null}
+      {giveUp.error ? <Notice tone="error">{giveUp.error}</Notice> : null}
+      {canGiveUp ? (
+        asking ? (
+          <div className={s.muted}>
+            <p>Tu cupo pasa a la siguiente persona de la fila. Si ya pagaste, te devolvemos el dinero completo.</p>
+            <Button tone="danger" disabled={giveUp.pending}
+              onClick={async () => { if ((await giveUp.run(post.id)).ok) onChange(); }}>
+              Sí, entregar mi cupo
+            </Button>{' '}
+            <Button tone="ghost" onClick={() => setAsking(false)}>Mantenerlo</Button>
+          </div>
+        ) : (
+          <Button tone="ghost" onClick={() => setAsking(true)}>No puedo ir: entregar mi cupo</Button>
+        )
+      ) : null}
       {response.status === 'PENDING' && account ? (
         <Button tone="danger" disabled={withdraw.pending}
           onClick={async () => { if ((await withdraw.run(account.id, response.id)).ok) onChange(); }}>

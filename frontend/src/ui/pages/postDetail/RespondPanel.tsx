@@ -2,7 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { useRepositories } from '@/application/RepositoriesContext';
 import { useSession } from '@/application/SessionContext';
 import { useAction } from '@/application/useAsync';
-import { canRespond } from '@/domain/rules';
+import { canRespond, isApprovedTutor } from '@/domain/rules';
 import type { PostView } from '@/domain/types';
 import { Button, ButtonLink, Notice, TextArea } from '@/ui/components/controls';
 import { firstName } from '@/ui/lib/format';
@@ -26,13 +26,17 @@ export function RespondPanel({ post, onResponded }: { post: PostView; onResponde
   };
 
   if (!check.ok) {
-    const needsTutor = account && post.type === 'REQUEST' && !account.tutorProfile?.active;
+    const needsTutor = account && post.type === 'REQUEST' && !isApprovedTutor(account);
     return (
       <div className={s.panelBody}>
         <h2 className={s.panelTitle}>{isOffer ? 'Tomar un cupo' : 'Postularme'}</h2>
         <p className={s.muted}>{check.reason}</p>
         {!account ? <ButtonLink to="/ingresar" state={{ from: `/publicaciones/${post.id}` }} tone="primary">Ingresar</ButtonLink> : null}
-        {needsTutor ? <ButtonLink to="/perfil#tutor" tone="primary">Activar perfil de tutor</ButtonLink> : null}
+        {needsTutor ? (
+          <ButtonLink to="/perfil#tutor" tone="primary">
+            {account.tutorProfile?.active ? 'Ver el estado de mi perfil' : 'Activar perfil de tutor'}
+          </ButtonLink>
+        ) : null}
       </div>
     );
   }

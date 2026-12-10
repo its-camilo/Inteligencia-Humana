@@ -7,6 +7,9 @@ import { useCatalog } from '@/application/useCatalog';
 import { validateDirectRequest, type DirectRequestDraft, type DraftErrors } from '@/domain/rules';
 import type { AvailabilitySlot, TutorCard } from '@/domain/types';
 import { Avatar, Button, ButtonLink, Notice, Segmented, SelectField, TextArea, TextField } from '@/ui/components/controls';
+import { FollowButton } from '@/ui/components/FollowButton';
+import { RatingSummary } from '@/ui/components/Rating';
+import { TutorReviewsList } from '@/ui/components/TutorReviewsList';
 import { academicLine, formatDay, formatRange, tutoringsDone } from '@/ui/lib/format';
 import s from './TutorProfilePage.module.css';
 
@@ -49,6 +52,8 @@ export function TutorProfilePage() {
               {t.faculty ? <p className={s.muted}>Facultad de {t.faculty}</p> : null}
               {academicLine(t.program, t.semester) ? <p className={s.muted}>{academicLine(t.program, t.semester)}</p> : null}
               <p className={s.muted}>{tutoringsDone(t.completedTutorings)}</p>
+              <p><RatingSummary avg={t.ratingAvg} count={t.ratingCount} /></p>
+              {account && !isMe && profile ? <FollowButton tutorId={t.id} name={t.fullName} /> : null}
             </div>
           </header>
 
@@ -65,6 +70,8 @@ export function TutorProfilePage() {
                   {slots.map((x) => <li key={x.id}>{formatDay(x.startsAt)}, {formatRange(x.startsAt, x.endsAt)}</li>)}
                 </ul>
               )}
+              <h2 className={s.h2}>Reseñas</h2>
+              <TutorReviewsList tutorId={t.id} />
             </>
           )}
         </section>

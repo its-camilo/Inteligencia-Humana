@@ -22,7 +22,7 @@ def account(user, **extra):
 
 def tutor_account(user, subject):
     a = account(user)
-    profile = TutorProfile.objects.create(account=a, bio='Tutor de prueba con bio suficiente.', active=True)
+    profile = TutorProfile.objects.create(approval_status='APPROVED', account=a, bio='Tutor de prueba con bio suficiente.', active=True)
     profile.subjects.set([subject])
     start = timezone.now() + timedelta(days=5)
     AvailabilitySlot.objects.create(tutor_profile=profile, starts_at=start, ends_at=start + timedelta(hours=3))

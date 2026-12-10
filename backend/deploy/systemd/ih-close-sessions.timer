@@ -1,0 +1,11 @@
+[Unit]
+Description=Programa: Inteligencia Humana: cerrar las tutorías que ya terminaron
+
+[Timer]
+OnCalendar=*:0/15
+# Si el VPS estuvo apagado, corre una vez al encenderse.
+Persistent=true
+RandomizedDelaySec=60
+
+[Install]
+WantedBy=timers.target

@@ -3,11 +3,44 @@
  * demo nunca muestre publicaciones vencidas. Personas y datos son ficticios.
  */
 import type {
-  Account, Category, Post, PostResponse, Subject, TutoringSession,
+  Account, Category, Post, PostResponse, PayoutStatus, Subject, TutoringSession,
 } from '@/domain/types';
 
 /** Cuenta tal como se guarda: el conteo de tutorías realizadas se calcula al leerla (ver MockRepositories). */
-export type StoredAccount = Omit<Account, 'completedTutorings'>;
+export type StoredAccount = Omit<Account, 'completedTutorings' | 'ratingAvg' | 'ratingCount'>;
+
+/** Reseña guardada en el adaptador en memoria (lo que el servidor guarda en la tabla de reseñas). */
+export interface StoredReview {
+  id: string;
+  sessionId: string;
+  reviewerId: string;
+  tutorId: string;
+  rating: number;
+  comment: string;
+  status: 'VISIBLE' | 'HIDDEN';
+  moderationReason: string;
+  createdAt: string;
+}
+
+/** Solicitud de pago guardada en el adaptador en memoria (ver payouts.ts). */
+export interface StoredPayout {
+  id: string;
+  sessionId: string;
+  tutorId: string;
+  summary: string;
+  amount: number;
+  status: PayoutStatus;
+  /** Aprendices que pagaron y deben opinar. */
+  expectedIds: string[];
+  evidences: { id: string; kind: 'PHOTO' | 'DOCUMENT'; originalName: string; sizeBytes: number; contentType: string }[];
+  rejectionReason: string;
+  reviewedById: string | null;
+  reviewedAt: string | null;
+  sentOn: string | null;
+  transferReference: string;
+  sentById: string | null;
+  createdAt: string;
+}
 
 export interface MockDb {
   categories: Category[];
@@ -16,6 +49,10 @@ export interface MockDb {
   posts: Post[];
   responses: PostResponse[];
   sessions: TutoringSession[];
+  /** Opcional: las bases guardadas antes de las reseñas no lo traen. */
+  reviews?: StoredReview[];
+  /** Opcional: las bases guardadas antes del pago manual no lo traen. */
+  payouts?: StoredPayout[];
   currentAccountId: string | null;
   seq: number;
 }

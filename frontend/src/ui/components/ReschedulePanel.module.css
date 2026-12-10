@@ -1,0 +1,6 @@
+.box { display: grid; gap: var(--s-2); padding: var(--s-3); background: var(--wall); font-size: var(--t-14); justify-items: start; width: 100%; }
+.row { display: flex; flex-wrap: wrap; gap: var(--s-2); }
+.fields { display: flex; flex-wrap: wrap; gap: var(--s-3); }
+.problem { color: var(--alert); }
+.link { border: 0; background: none; padding: 0; color: var(--ink-soft); font-size: var(--t-14); text-decoration: underline; cursor: pointer; }
+.link:hover { color: var(--pen); }

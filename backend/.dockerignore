@@ -1,0 +1,14 @@
+# Nada de secretos, entornos locales ni bases de datos locales dentro de la imagen.
+.venv/
+__pycache__/
+*.pyc
+.env
+.env.*
+!.env.example
+!.env.prod.example
+*.sqlite3
+staticfiles/
+docker/
+deploy/*
+!deploy/entrypoint.sh
+docker-compose*.yml

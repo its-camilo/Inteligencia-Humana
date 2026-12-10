@@ -14,11 +14,19 @@ import { createPostsMock } from './posts';
 import { createSessionsMock } from './sessions';
 import { createProfilesMock } from './profiles';
 import { createAdminMock } from './admin';
+import { createPayoutsMock } from './payouts';
+import { createNotificationsMock, createReviewsMock } from './reviews';
+import {
+  createAssistantMock, createChatMock, createFavoritesMock, createPaymentsMock, createReschedulesMock, createWaitlistMock,
+} from './extras';
 
 export function createMockRepositories(): DataRepositories {
   const ctx = createMockContext();
+  // El pago manual vive en payouts.ts: sus operaciones de administración se suman al panel de admin.
+  const { tutorView, request, learnerView, ...payoutAdmin } = createPayoutsMock(ctx);
   return {
-    admin: createAdminMock(ctx),
+    admin: { ...createAdminMock(ctx), ...payoutAdmin },
+    payouts: { tutorView, request, learnerView },
     auth: createAuthMock(ctx),
     catalog: {
       categories: async () => ctx.delay(ctx.db.categories),
@@ -27,5 +35,13 @@ export function createMockRepositories(): DataRepositories {
     posts: createPostsMock(ctx),
     sessions: createSessionsMock(ctx),
     profiles: createProfilesMock(ctx),
+    chat: createChatMock(ctx),
+    favorites: createFavoritesMock(ctx),
+    waitlist: createWaitlistMock(ctx),
+    reschedules: createReschedulesMock(),
+    payments: createPaymentsMock(ctx),
+    assistant: createAssistantMock(ctx),
+    reviews: createReviewsMock(ctx),
+    notifications: createNotificationsMock(ctx),
   };
 }

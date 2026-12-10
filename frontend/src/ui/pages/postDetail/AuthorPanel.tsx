@@ -5,7 +5,7 @@ import { useSession } from '@/application/SessionContext';
 import { useAction } from '@/application/useAsync';
 import type { PostResponseView, PostView } from '@/domain/types';
 import { Avatar, Button, Notice } from '@/ui/components/controls';
-import { firstName, tutoringsDone } from '@/ui/lib/format';
+import { firstName, reputationLine } from '@/ui/lib/format';
 import s from '../PostDetailPage.module.css';
 
 export function AuthorPanel({ post, responses, onChange }: { post: PostView; responses: PostResponseView[]; onChange(): void }) {
@@ -41,7 +41,7 @@ export function AuthorPanel({ post, responses, onChange }: { post: PostView; res
                 <div>
                   <p className={s.name}>{r.responder.fullName}</p>
                   {r.responder.faculty ? <p className={s.muted}>{r.responder.faculty}</p> : null}
-                  <p className={s.muted}>{tutoringsDone(r.responder.completedTutorings)}</p>
+                  <p className={s.muted}>{reputationLine(r.responder)}</p>
                 </div>
               </div>
               {r.message ? <p className={s.message}>{r.message}</p> : null}

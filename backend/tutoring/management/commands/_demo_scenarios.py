@@ -182,7 +182,8 @@ def seed_camilo(seed) -> None:
     camilo.interest_categories.set(Category.objects.filter(name__in=CAMILO_INTERESTS))
 
     profile, _ = TutorProfile.objects.update_or_create(
-        account=camilo, defaults={'bio': CAMILO_BIO, 'active': True})
+        account=camilo, defaults={'bio': CAMILO_BIO, 'active': True,
+                                           'approval_status': TutorProfile.Approval.APPROVED})
     profile.subjects.set([seed.subject[name] for name in CAMILO_SUBJECTS])
     profile.availability.all().delete()
     AvailabilitySlot.objects.bulk_create(

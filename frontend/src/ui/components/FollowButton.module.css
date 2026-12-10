@@ -1,0 +1,10 @@
+.wrap { display: grid; gap: var(--s-2); justify-items: start; }
+.star {
+  display: inline-flex; gap: var(--s-2); align-items: center;
+  padding: var(--s-1) var(--s-3);
+  border: 1.5px solid var(--ink); border-radius: var(--r-control);
+  background: var(--paper); color: var(--ink); font: inherit; font-weight: 650; cursor: pointer;
+}
+.star[aria-pressed='true'] { background: var(--highlight); }
+.star:disabled { opacity: 0.6; cursor: progress; }
+.star:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }

@@ -3,6 +3,7 @@ from pathlib import Path
 import os
 
 from dotenv import load_dotenv
+from django.core.exceptions import ImproperlyConfigured
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 load_dotenv(BASE_DIR / '.env')
@@ -13,7 +14,11 @@ def env_bool(name: str, default: bool = False) -> bool:
 
 
 DEBUG = env_bool('DEBUG', True)
-SECRET_KEY = os.getenv('SECRET_KEY', 'solo-para-desarrollo-local-no-usar-en-produccion')
+# Sin SECRET_KEY en producción se detiene el arranque. El valor de desarrollo es público (está en el repo),
+# y con él cualquiera firma tokens JWT válidos.
+SECRET_KEY = os.getenv('SECRET_KEY', '') or ('solo-para-desarrollo-local-no-usar-en-produccion' if DEBUG else '')
+if not SECRET_KEY:
+    raise ImproperlyConfigured('Define SECRET_KEY en el entorno cuando DEBUG está desactivado.')
 ALLOWED_HOSTS = os.getenv('ALLOWED_HOSTS', 'localhost,127.0.0.1').split(',')
 CSRF_TRUSTED_ORIGINS = [o.strip() for o in os.getenv('CSRF_TRUSTED_ORIGINS', '').split(',') if o.strip()]
 
@@ -29,6 +34,10 @@ INSTALLED_APPS = [
     'accounts',
     'catalog',
     'tutoring',
+    'payments',
+    'notifications',
+    'reviews',
+    'ai',
 ]
 
 MIDDLEWARE = [
@@ -61,6 +70,18 @@ TEMPLATES = [{
     ]},
 }]
 
+
+def database_ssl_required(url: str) -> bool:
+    """¿Se exige SSL a PostgreSQL? Por defecto sí (Neon). Se apaga de dos formas:
+
+    - con `?sslmode=...` en la propia DATABASE_URL (gana lo que diga la URL), o
+    - con DATABASE_SSL_REQUIRE=false, para un Postgres interno de Docker, que no habla SSL.
+    """
+    if 'sslmode=' in url:
+        return False  # dj-database-url ya lleva el modo a las opciones y ssl_require lo pisaría
+    return env_bool('DATABASE_SSL_REQUIRE', True)
+
+
 if os.getenv('DATABASE_URL'):
     import dj_database_url
     db = dj_database_url.parse(
@@ -71,7 +92,7 @@ if os.getenv('DATABASE_URL'):
         # descartan lo que esté muerto. Subirlo solo si se usa conexión directa (sin pooler) y se mide.
         conn_max_age=0,
         conn_health_checks=True,
-        ssl_require=True,
+        ssl_require=database_ssl_required(os.environ['DATABASE_URL']),
     )
     # Neon puede tardar en despertar el cómputo tras la inactividad del plan gratuito: un margen amplio
     # evita errores falsos en el primer acceso. Solo afecta a PostgreSQL por DATABASE_URL.
@@ -109,6 +130,12 @@ REST_FRAMEWORK = {
     'DEFAULT_AUTHENTICATION_CLASSES': ['rest_framework_simplejwt.authentication.JWTAuthentication'],
     'DEFAULT_PERMISSION_CLASSES': ['rest_framework.permissions.IsAuthenticatedOrReadOnly'],
     'EXCEPTION_HANDLER': 'config.errors.exception_handler',
+    # Límites por IP. Usan la caché del proceso (config/cache.py), igual que las listas públicas.
+    'DEFAULT_THROTTLE_RATES': {
+        'admin_login': os.getenv('ADMIN_LOGIN_RATE', '10/min'),
+        'wompi_webhook': '120/min',
+        'payments_confirm': '30/min',
+    },
 }
 
 SIMPLE_JWT = {
@@ -129,3 +156,40 @@ if not DEBUG:
     SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
     SESSION_COOKIE_SECURE = True
     CSRF_COOKIE_SECURE = True
+
+# Wompi (pagos). Las llaves solo vienen del entorno; sin ellas los pagos quedan apagados (503 PAYMENTS_DISABLED).
+# WOMPI_ENV=sandbox usa las llaves de pruebas (pub_test_..., prv_test_...); production, las reales.
+WOMPI_ENV = os.getenv('WOMPI_ENV', 'sandbox')
+WOMPI_PUBLIC_KEY = os.getenv('WOMPI_PUBLIC_KEY', '')
+WOMPI_PRIVATE_KEY = os.getenv('WOMPI_PRIVATE_KEY', '')
+WOMPI_EVENTS_SECRET = os.getenv('WOMPI_EVENTS_SECRET', '')
+WOMPI_INTEGRITY_SECRET = os.getenv('WOMPI_INTEGRITY_SECRET', '')
+# Página del front a la que Wompi devuelve a la persona después de pagar (opcional).
+WOMPI_REDIRECT_URL = os.getenv('WOMPI_REDIRECT_URL', '')
+# Fotos y documentos de evidencia de las solicitudes de pago al tutor. Son datos personales: van fuera de
+# MEDIA_ROOT y nunca se sirven por URL pública. Solo el administrador los descarga desde el admin.
+PAYOUT_EVIDENCE_ROOT = os.getenv('PAYOUT_EVIDENCE_ROOT', str(BASE_DIR / 'private_media' / 'payouts'))
+
+# Asistente de IA. Con AI_API_KEY vacío funciona solo con reglas. Compatible con la API de chat de OpenAI:
+# cambia AI_BASE_URL y AI_MODEL para usar otro proveedor.
+AI_API_KEY = os.getenv('AI_API_KEY', '')
+AI_BASE_URL = os.getenv('AI_BASE_URL', 'https://api.openai.com/v1')
+AI_MODEL = os.getenv('AI_MODEL', 'gpt-4o-mini')
+AI_TIMEOUT_SECONDS = int(os.getenv('AI_TIMEOUT_SECONDS', '8'))
+# Consultas al modelo externo por persona y día. Pasado el límite, responde con reglas (cuida el costo).
+AI_DAILY_LIMIT = int(os.getenv('AI_DAILY_LIMIT', '30'))
+# RAG del asistente con OpenRouter (modelos gratis). La llave solo por entorno; sin ella, reglas.
+OPENROUTER_API_KEY = os.getenv('OPENROUTER_API_KEY', '')
+OPENROUTER_BASE_URL = os.getenv('OPENROUTER_BASE_URL', 'https://openrouter.ai/api/v1')
+OPENROUTER_MODEL = os.getenv('OPENROUTER_MODEL', 'openrouter/free')
+OPENROUTER_TIMEOUT_SECONDS = int(os.getenv('OPENROUTER_TIMEOUT_SECONDS', '20'))
+
+# Correos de recordatorio por Gmail API (app notifications). Sin estas cuatro variables los correos quedan
+# en cola y no se envía nada. El refresh token es un secreto: solo por entorno, nunca en el repo ni en logs.
+# Ver docs/NOTIFICACIONES.md para sacarlo.
+GMAIL_SENDER = os.getenv('GMAIL_SENDER', '')  # cuenta remitente dedicada, p. ej. tutorias.ih@gmail.com
+GMAIL_CLIENT_ID = os.getenv('GMAIL_CLIENT_ID', '')
+GMAIL_CLIENT_SECRET = os.getenv('GMAIL_CLIENT_SECRET', '')
+GMAIL_REFRESH_TOKEN = os.getenv('GMAIL_REFRESH_TOKEN', '')
+# Dirección pública del front, para el enlace "Ver mi tutoría" de los correos (opcional).
+APP_URL = os.getenv('APP_URL', '').rstrip('/')

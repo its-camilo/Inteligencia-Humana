@@ -2,10 +2,11 @@
  * Adaptador HTTP de los puertos contra la API de Django (rutas en backend/accounts, catalog y tutoring: urls.py).
  */
 import type {
-  Account, Category, PostFilters, PostResponseView, PostView, SessionView, Subject, SyntheticDataStatus,
-  TutorCard, PublicAccountDetail,
+  Account, AdminMetrics, AdminReview, MyReview, NotificationList, TutorReviews, AssistantResult, AuditPage, Category, ChatMessage, CheckoutLink, PostFilters,
+  PostResponseView, PostView, Reschedule, SessionPayments, SessionView, Subject, SyntheticDataStatus,
+  TutorCard, TutorReview, PublicAccountDetail, WaitlistEntry, AdminPayout, LearnerPayoutView, TutorPayoutView,
 } from '@/domain/types';
-import type { DataRepositories, SignInResult } from '@/domain/ports';
+import type { DataRepositories, PayoutRequestInput, SignInResult } from '@/domain/ports';
 import { toDate, type AccountDetailsDraft, type DirectRequestDraft } from '@/domain/rules';
 import { createHttpClient, snake, tokens } from './httpClient';
 
@@ -79,12 +80,9 @@ export function createHttpRepositories(baseUrl: string, options: { emailLogin?: 
       ...(options.emailLogin
         ? { emailSignIn: async (email: string) => toSignInResult(await http.post<SignInResponse>('/auth/email/', { email })) }
         : {}),
-      /** Cuenta demo de Valeria. El servidor responde 404 si los datos de prueba están apagados. */
-      demoSignIn: async () => {
-        const t = await http.post<{ access: string; refresh: string }>('/auth/demo/');
-        tokens.set(t.access, t.refresh);
-        return http.get<Account>('/accounts/me/');
-      },
+      /** Administrador local: usuario y contraseña propios, sin Google. */
+      adminSignIn: async (username: string, password: string) =>
+        toSignInResult(await http.post<SignInResponse>('/auth/admin/', { username, password })),
       completeSignUp: async (input) => {
         const t = await http.post<{ access: string; refresh: string }>('/accounts/register/', input);
         tokens.set(t.access, t.refresh);
@@ -132,6 +130,69 @@ export function createHttpRepositories(baseUrl: string, options: { emailLogin?: 
     admin: {
       syntheticData: () => http.get<SyntheticDataStatus>('/admin/synthetic-data/'),
       setSyntheticDataEnabled: (enabled) => http.patch<SyntheticDataStatus>('/admin/synthetic-data/', { enabled }),
+      tutors: (status) => http.get<TutorReview[]>(`/admin/tutors/${qs({ status })}`),
+      reviewTutor: (id, d) => changes(http.post<TutorReview>(
+        `/admin/tutors/${id}/${d.approve ? 'approve' : 'reject'}/`, { reason: d.reason.trim() })),
+      audit: (f = {}) => http.get<AuditPage>(`/admin/audit/${qs(f)}`),
+      metrics: (f = {}) => http.get<AdminMetrics>(`/admin/metrics/${qs(f)}`),
+      reviews: (status) => http.get<AdminReview[]>(`/admin/reviews/${qs({ status })}`),
+      moderateReview: (id, d) => http.post<AdminReview>(`/admin/reviews/${id}/${d.hide ? 'hide' : 'restore'}/`, { reason: (d.reason ?? '').trim() }),
+      payouts: (status) => http.get<AdminPayout[]>(`/admin/payments/payouts/${qs({ status })}`),
+      approvePayout: (id) => http.post<AdminPayout>(`/admin/payments/payouts/${id}/approve/`),
+      rejectPayout: (id, reason) => http.post<AdminPayout>(`/admin/payments/payouts/${id}/reject/`, { reason: reason.trim() }),
+      markPayoutSent: (id, sentOn, reference) => http.post<AdminPayout>(
+        `/admin/payments/payouts/${id}/mark-sent/`, { sentOn, reference: reference.trim() }),
+      payoutEvidence: (payoutId, evidenceId) => http.blob(`/admin/payments/payouts/${payoutId}/evidence/${evidenceId}/`),
+    },
+    payouts: {
+      tutorView: (sessionId) => http.get<TutorPayoutView>(`/payments/payouts/sessions/${sessionId}/`),
+      request: (sessionId, input: PayoutRequestInput) => {
+        const form = new FormData();
+        form.set('summary', input.summary.trim());
+        input.files.forEach((file) => form.append('files', file));
+        return http.upload<TutorPayoutView>(`/payments/payouts/sessions/${sessionId}/request/`, form);
+      },
+      learnerView: (sessionId) => http.get<LearnerPayoutView>(`/payments/payouts/sessions/${sessionId}/`),
+    },
+    chat: {
+      list: (sessionId, afterId) => http.get<ChatMessage[]>(`/sessions/${sessionId}/messages/${qs({ after: afterId })}`),
+      send: (sessionId, body) => http.post<ChatMessage>(`/sessions/${sessionId}/messages/`, { body }),
+    },
+    favorites: {
+      list: () => http.get<TutorCard[]>('/favorites/'),
+      offers: () => http.get<PostView[]>('/favorites/offers/'),
+      follow: (id) => http.put<void>(`/tutors/${id}/favorite/`),
+      unfollow: (id) => http.delete<void>(`/tutors/${id}/favorite/`),
+    },
+    waitlist: {
+      mine: () => http.get<WaitlistEntry[]>('/waitlist/mine/'),
+      join: (postId) => changes(http.post<void>(`/posts/${postId}/waitlist/`)),
+      leave: (postId) => changes(http.delete<void>(`/posts/${postId}/waitlist/`)),
+      giveUpSeat: (postId) => changes(http.post<void>(`/posts/${postId}/leave/`)),
+    },
+    reschedules: {
+      propose: (sessionId, startsAt, endsAt) => http.post<Reschedule>(`/sessions/${sessionId}/reschedule/`, { startsAt, endsAt }),
+      accept: (id) => http.post<void>(`/reschedules/${id}/accept/`),
+      reject: (id) => http.post<void>(`/reschedules/${id}/reject/`),
+      withdraw: (id) => http.post<void>(`/reschedules/${id}/withdraw/`),
+    },
+    payments: {
+      checkout: (sessionId) => http.post<CheckoutLink>('/payments/checkout/', { sessionId }),
+      forSession: (sessionId) => http.get<SessionPayments>(`/payments/sessions/${sessionId}/`),
+      confirm: (sessionId, transactionId) => http.post<SessionPayments>('/payments/confirm/', { sessionId, transactionId }),
+    },
+    assistant: {
+      search: (query) => http.post<AssistantResult>('/ai/search/', { query }),
+    },
+    reviews: {
+      forTutor: (tutorId) => http.get<TutorReviews>(`/tutors/${tutorId}/reviews/`),
+      create: (sessionId, rating, comment) => http.post<MyReview>(`/sessions/${sessionId}/review/`, { rating, comment }),
+    },
+    notifications: {
+      list: () => http.get<NotificationList>('/notifications/'),
+      unreadCount: async () => (await http.get<{ count: number }>('/notifications/unread-count/')).count,
+      markRead: async (id) => { await http.post(`/notifications/${id}/read/`); },
+      markAllRead: () => http.post<void>('/notifications/read-all/'),
     },
   };
 }
