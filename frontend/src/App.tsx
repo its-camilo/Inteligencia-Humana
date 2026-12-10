@@ -5,6 +5,7 @@ import { SessionProvider } from '@/application/SessionContext';
 import { repositories } from '@/infrastructure/container';
 import { AppLayout } from '@/ui/layout/AppLayout';
 import { RequireAuth } from '@/ui/layout/RequireAuth';
+import { RouterErrorPage } from '@/ui/layout/RouteErrorView';
 // La portada se carga con la app: es la primera pantalla, y en diferido añadiría un viaje de red.
 import { LandingPage } from '@/ui/pages/LandingPage';
 
@@ -30,6 +31,7 @@ const TutorProfilePage = lazy(() => import('@/ui/pages/TutorProfilePage').then((
 const router = createBrowserRouter([
   {
     element: <AppLayout />,
+    errorElement: <RouterErrorPage />,
     children: [
       { path: '/', element: <LandingPage /> },
       { path: '/cartelera', element: <BoardPage /> },

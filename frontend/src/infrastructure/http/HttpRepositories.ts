@@ -5,7 +5,7 @@ import type {
   Account, AdminMetrics, AdminReview, MyReview, NotificationList, TutorReviews, AssistantResult, AuditPage, Category, ChatMessage, CheckoutLink, PostFilters,
   PostResponseView, PostView, Reschedule, SessionPayments, SessionView, Subject, SyntheticDataStatus,
   TutorCard, TutorReview, PublicAccountDetail, WaitlistEntry, AdminPayout, LearnerPayoutView, TutorPayoutView,
-  PaidReservation, ReservationPayment, ReservationResult,
+  PaidReservation, ReservationPayment, ReservationResult, AdminRefund,
 } from '@/domain/types';
 import type { DataRepositories, PayoutRequestInput, SignInResult } from '@/domain/ports';
 import { toDate, type AccountDetailsDraft, type DirectRequestDraft } from '@/domain/rules';
@@ -144,6 +144,9 @@ export function createHttpRepositories(baseUrl: string, options: { emailLogin?: 
       markPayoutSent: (id, sentOn, reference) => http.post<AdminPayout>(
         `/admin/payments/payouts/${id}/mark-sent/`, { sentOn, reference: reference.trim() }),
       payoutEvidence: (payoutId, evidenceId) => http.blob(`/admin/payments/payouts/${payoutId}/evidence/${evidenceId}/`),
+      refunds: () => http.get<AdminRefund[]>('/admin/payments/refunds/'),
+      retryRefund: (id) => http.post<AdminRefund>(`/admin/payments/${id}/refund/`),
+      markRefunded: (id) => http.post<AdminRefund>(`/admin/payments/${id}/mark-refunded/`),
     },
     payouts: {
       tutorView: (sessionId) => http.get<TutorPayoutView>(`/payments/payouts/sessions/${sessionId}/`),

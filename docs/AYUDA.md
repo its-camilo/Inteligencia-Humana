@@ -36,7 +36,7 @@ Respuestas cortas a lo que más se pregunta en Inteligencia Humana.
 
 **¿Cómo se paga?** Con Wompi (tarjeta, PSE, Nequi y otros medios que Wompi ofrezca). Nosotros no vemos ni guardamos los datos de tu tarjeta.
 
-**Cancelé la tutoría, ¿me devuelven el dinero?** Sí, completo. Si el reembolso automático falla, la administración lo hace a mano. Puedes ver el estado en la tutoría.
+**Cancelé la tutoría, ¿me devuelven el dinero?** Si ya pagaste, la administración revisa la devolución. No es automática. Puedes ver el estado en la tutoría.
 
 ## Tus datos
 

@@ -39,6 +39,6 @@ export const paymentLabel: Record<PaymentState, string> = {
   PENDING: 'Pago en proceso',
   PAID: 'Pagado',
   DECLINED: 'El pago no se aprobó',
-  REFUND_PENDING: 'Te estamos devolviendo tu dinero',
+  REFUND_PENDING: 'Devolución en revisión de la administración',
   REFUNDED: 'Dinero devuelto',
 };

@@ -83,5 +83,5 @@ def render(n: Notification) -> tuple[str, str]:
         if old_start:
             lines.append(f'Horario anterior: {when(old_start, old_end)}')
     if n.kind == K.CANCELLED and post.price > 0:
-        lines.append('Si ya habías pagado, el reembolso se hace de forma automática.')
+        lines.append('Si ya habías pagado, la administración revisará la devolución.')
     return f'{head[0]}: {post.title}', '\n'.join(lines + [''] + _footer())

@@ -31,7 +31,10 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     let alive = true;
-    auth.currentAccount().then((a) => { if (alive) { setAccount(a); setLoading(false); } });
+    // Si la sesión no se puede leer, se entra como visitante: la página no se queda en "Cargando…".
+    auth.currentAccount()
+      .catch(() => null)
+      .then((a) => { if (alive) { setAccount(a); setLoading(false); } });
     return () => { alive = false; };
   }, [auth]);
 

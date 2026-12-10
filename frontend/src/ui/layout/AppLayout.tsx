@@ -1,10 +1,11 @@
 import { Suspense } from 'react';
-import { NavLink, Outlet, Link, useNavigate } from 'react-router-dom';
+import { NavLink, Outlet, Link, useLocation, useNavigate } from 'react-router-dom';
 import { useSession } from '@/application/SessionContext';
 import { usePendingCount } from '@/application/usePendingCount';
 import { useUnreadNotifications } from '@/application/useUnreadNotifications';
 import { ButtonLink } from '@/ui/components/controls';
 import { firstName } from '@/ui/lib/format';
+import { RouteBoundary } from './RouteBoundary';
 import s from './AppLayout.module.css';
 
 export function AppLayout() {
@@ -12,6 +13,7 @@ export function AppLayout() {
   const navigate = useNavigate();
   const pending = usePendingCount();
   const unread = useUnreadNotifications();
+  const { pathname } = useLocation();
 
   return (
     <div className={s.shell}>
@@ -72,9 +74,11 @@ export function AppLayout() {
       </header>
 
       <main id="contenido" className={s.main}>
-        <Suspense fallback={<p className={s.loading} role="status">Cargando…</p>}>
-          <Outlet />
-        </Suspense>
+        <RouteBoundary resetKey={pathname}>
+          <Suspense fallback={<p className={s.loading} role="status">Cargando…</p>}>
+            <Outlet />
+          </Suspense>
+        </RouteBoundary>
       </main>
 
       <footer className={s.footer}>

@@ -37,9 +37,12 @@ En el panel también hay que registrar la URL de eventos de cada ambiente: `http
 
 ## Reembolso por cancelación
 
-Si se cancela la tutoría (o se retira la publicación, o un aprendiz entrega su cupo), los pagos aprobados quedan "por reembolsar" y se pide el reembolso total a Wompi (`POST /v1/refunds`).
-Si Wompi no responde o no lo acepta, el pago queda `PENDING` con el motivo y aparece en `GET admin/payments/refunds/`: la administración lo reintenta o lo marca como hecho a mano
-(queda en el registro de auditoría). Un reembolso nunca se pide dos veces.
+Si se cancela la tutoría (o se retira la publicación), si un aprendiz entrega su cupo o libera una reserva ya pagada, o si llega un cobro duplicado o tardío, el pago aprobado queda "por reembolsar" (`refund_status = PENDING`).
+**El sistema nunca devuelve dinero por su cuenta.** La devolución la decide el administrador desde el panel de reembolsos (`GET admin/payments/refunds/`):
+- `POST admin/payments/<id>/refund/` ejecuta el reembolso total con Wompi (`POST /v1/refunds`) solo cuando el administrador lo pide. Si Wompi no responde o no lo acepta, el pago queda `PENDING` con el motivo y se puede reintentar.
+- `POST admin/payments/<id>/mark-refunded/` marca como devuelto un pago que se devolvió por fuera de la plataforma (queda en el registro de auditoría).
+
+Un reembolso que ya está `REFUNDED` o `PROCESSING` no se vuelve a pedir.
 
 ## Vencimiento de reservas
 

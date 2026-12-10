@@ -28,7 +28,7 @@ const COPY: Record<PaymentState, { title: string; text: string; tone: 'success' 
     text: 'Si pagaste hace un momento, espera unos minutos y revisa de nuevo. Si no, puedes pagar desde Mis tutorías.',
     tone: 'info',
   },
-  REFUND_PENDING: { title: 'Te estamos devolviendo el dinero', text: 'La tutoría se canceló. No tienes que hacer nada.', tone: 'info' },
+  REFUND_PENDING: { title: 'Devolución en revisión', text: 'La administración revisará la devolución de tu pago. No es automática y no tienes que hacer nada.', tone: 'info' },
   REFUNDED: { title: 'Dinero devuelto', text: 'Te devolvimos el pago completo de esta tutoría.', tone: 'success' },
 };
 
