@@ -1,0 +1,26 @@
+.section { margin-top: var(--s-5); }
+.h2 {
+  font-size: var(--t-36);
+  padding-bottom: var(--s-2);
+  margin-bottom: var(--s-3);
+  border-bottom: 2px solid var(--ink);
+}
+.hint { color: var(--ink-soft); font-size: var(--t-14); margin-bottom: var(--s-3); }
+.list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s-3); }
+.item {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--s-3);
+  padding: var(--s-4) var(--s-5);
+  background: var(--paper);
+  box-shadow: var(--shadow-paper);
+}
+.item[data-role='TUTOR'] { border-left: 4px solid var(--pen); }
+.item[data-role='LEARNER'] { border-left: 4px solid var(--alert); }
+.title { font-size: var(--t-23); }
+.title a { color: var(--ink); text-decoration: none; }
+.title a:hover { color: var(--pen); text-decoration: underline; }
+.meta { font-size: var(--t-14); color: var(--ink-soft); }
+.due { font-size: var(--t-14); margin-top: var(--s-2); }
+.row { display: flex; flex-wrap: wrap; gap: var(--s-2); align-items: center; }

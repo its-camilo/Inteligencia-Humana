@@ -3,12 +3,14 @@ import type { PaymentState } from '@/domain/types';
 const KEY = 'ih-pago-sesion';
 
 /**
- * Wompi devuelve a la persona a una sola dirección, sin decir de qué tutoría venía.
+ * Wompi devuelve a la persona a una sola dirección, sin decir de qué tutoría o cupo venía.
  * Antes de salir se guarda cuál era para mostrar su resultado al volver.
+ * Una tutoría ya agendada se guarda como su id; un cupo apartado (reserva), como `r:<id>`.
  */
 export const rememberPaying = (sessionId: string) => {
   try { sessionStorage.setItem(KEY, sessionId); } catch { /* sin almacenamiento: se muestra el resultado general */ }
 };
+export const rememberPayingReservation = (responseId: string) => rememberPaying(`r:${responseId}`);
 export const recallPaying = (): string | null => {
   try { return sessionStorage.getItem(KEY); } catch { return null; }
 };
@@ -16,8 +18,19 @@ export const forgetPaying = () => {
   try { sessionStorage.removeItem(KEY); } catch { /* noop */ }
 };
 
-/** Solo se sale hacia direcciones https que dio el servidor. */
+/** Qué guardó `rememberPaying`: una tutoría (id) o una reserva (`r:<id>`). */
+export type PayingTarget = { kind: 'session' | 'reservation'; id: string };
+export const parsePaying = (raw: string | null): PayingTarget | null => {
+  if (!raw) return null;
+  return raw.startsWith('r:') ? { kind: 'reservation', id: raw.slice(2) } : { kind: 'session', id: raw };
+};
+
+/**
+ * Solo se sale hacia direcciones que dio el servidor: https (checkout de Wompi) o una ruta de esta misma
+ * app (la demo sin cobro). Cualquier otra cosa se descarta.
+ */
 export const isSafeCheckoutUrl = (url: string): boolean => {
+  if (url.startsWith('/') && !url.startsWith('//')) return true;
   try { return new URL(url).protocol === 'https:'; } catch { return false; }
 };
 

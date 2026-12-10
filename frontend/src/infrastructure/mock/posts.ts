@@ -1,12 +1,13 @@
 /** Cartelera, postulaciones y solicitudes directas en el adaptador en memoria. */
 import type { PostRepository } from '@/domain/ports';
-import type { ID, Post, PostResponseView, TutoringSession } from '@/domain/types';
+import type { ID, Post, PostResponse, PostResponseView, ReservationResult } from '@/domain/types';
 import {
   DomainError, canRespond, overlaps, toDate, validateDirectRequest, validatePostDraft,
   type PostDraft,
 } from '@/domain/rules';
 import { matchesSearch } from '@/domain/search';
 import type { MockContext } from './mockContext';
+import { activateReservation, expireReservations, hold, reservedBusy, seatsTaken } from './reservations';
 
 export function createPostsMock(ctx: MockContext): PostRepository {
   const { db, save, delay, nextId, now, account, stored, toReputed, viewPost, getPost } = ctx;
@@ -16,9 +17,10 @@ export function createPostsMock(ctx: MockContext): PostRepository {
     db.posts.forEach((p) => {
       if (p.status === 'OPEN' && new Date(p.startsAt).getTime() < t) p.status = 'EXPIRED';
     });
+    expireReservations(ctx);
   };
 
-  /** BR-10: ¿la persona ya tiene una tutoría programada en esa franja? */
+  /** BR-10: ¿la persona ya tiene una tutoría programada (o un cupo apartado) en esa franja? */
   const assertFree = (accountId: ID, slot: Post, whoLabel: string) => {
     const busy = db.sessions.some((s) => {
       if (s.status !== 'SCHEDULED') return false;
@@ -26,23 +28,14 @@ export function createPostsMock(ctx: MockContext): PostRepository {
       const other = getPost(s.postId);
       return other.id !== slot.id && overlaps(other, slot);
     });
-    if (busy) {
+    if (busy || reservedBusy(ctx, accountId, slot)) {
       throw new DomainError('SCHEDULE_CONFLICT', `${whoLabel} ya tiene una tutoría programada que se cruza con este horario.`);
     }
   };
 
-  const sessionFor = (post: Post): TutoringSession => {
-    let s = db.sessions.find((x) => x.postId === post.id && x.status === 'SCHEDULED');
-    if (!s) {
-      s = {
-        id: nextId('ts'), postId: post.id, status: 'SCHEDULED', createdAt: now(),
-        placeOrLink: post.modality === 'IN_PERSON' ? post.place : 'Enlace por definir',
-        participants: [],
-      };
-      db.sessions.push(s);
-    }
-    return s;
-  };
+  const reservationResult = (r: PostResponse, p: Post): ReservationResult => ({
+    id: r.id, postId: r.postId, status: r.status, paymentDueAt: r.paymentDueAt ?? null, price: p.price,
+  });
 
   return {
     async list(filters = {}) {
@@ -128,14 +121,16 @@ export function createPostsMock(ctx: MockContext): PostRepository {
         p.status = 'DECLINED'; save();
         return delay(undefined);
       }
+      if (db.responses.some((x) => x.postId === p.id && x.status === 'AWAITING_PAYMENT' && new Date(x.paymentDueAt ?? 0).getTime() > Date.now())) {
+        throw new DomainError('STATE', 'Esta solicitud ya tiene una tutoría esperando pago.');
+      }
       assertFree(tutorId, p, 'Tú');
       assertFree(p.authorId, p, account(p.authorId).fullName.split(' ')[0]!);
-      db.responses.push({ ...r, status: 'ACCEPTED' });
-      sessionFor(p).participants = [
-        { accountId: tutorId, role: 'TUTOR' },
-        { accountId: p.authorId, role: 'LEARNER' },
-      ];
-      p.status = 'FULL'; save();
+      const accepted: PostResponse = { ...r, status: 'PENDING' };
+      db.responses.push(accepted);
+      if (p.price > 0) hold(ctx, accepted, p);
+      else activateReservation(ctx, accepted);
+      save();
       return delay(undefined);
     },
     async responses(actorId, postId) {
@@ -149,24 +144,24 @@ export function createPostsMock(ctx: MockContext): PostRepository {
       const p = getPost(postId);
       const check = canRespond(me, p);
       if (!check.ok) throw new DomainError('CANNOT_RESPOND', check.reason!);
-      if (db.responses.some((r) => r.postId === postId && r.responderId === actorId && r.status !== 'WITHDRAWN')) {
+      if (db.responses.some((r) => r.postId === postId && r.responderId === actorId
+        && r.status !== 'WITHDRAWN' && r.status !== 'RELEASED')) {
         throw new DomainError('DUPLICATE', 'Ya respondiste a esta publicación.');
       }
       assertFree(actorId, p, 'Tú');
-      const r = { id: nextId('r'), postId, responderId: actorId, message: message.trim(), createdAt: now() };
+      const r: PostResponse = { id: nextId('r'), postId, responderId: actorId, message: message.trim(), createdAt: now(), status: 'PENDING' };
       if (p.type === 'OFFER') {
-        // Inscripción a una oferta: se confirma al instante mientras haya cupo.
-        db.responses.push({ ...r, status: 'ACCEPTED', respondedAt: now() });
-        const s = sessionFor(p);
-        if (!s.participants.some((x) => x.role === 'TUTOR')) s.participants.push({ accountId: p.authorId, role: 'TUTOR' });
-        s.participants.push({ accountId: actorId, role: 'LEARNER' });
-        const taken = s.participants.filter((x) => x.role === 'LEARNER').length;
-        if (taken >= p.capacity) p.status = 'FULL';
-      } else {
-        db.responses.push({ ...r, status: 'PENDING' });
+        if (seatsTaken(ctx, p) >= p.capacity) throw new DomainError('FULL', 'No quedan cupos: están tomados o reservados por quienes pagan.');
+        db.responses.push(r);
+        // Oferta con precio: el cupo se aparta hasta que pague. Sin precio: queda agendado al instante.
+        if (p.price > 0) hold(ctx, r, p);
+        else activateReservation(ctx, r);
+        save();
+        return delay(reservationResult(r, p));
       }
+      db.responses.push(r);
       save();
-      return delay(undefined);
+      return delay(reservationResult(r, p));
     },
     async withdraw(actorId, responseId) {
       const r = db.responses.find((x) => x.id === responseId);
@@ -181,20 +176,19 @@ export function createPostsMock(ctx: MockContext): PostRepository {
       const p = getPost(r.postId);
       if (p.authorId !== actorId) throw new DomainError('FORBIDDEN', 'Solo quien publicó puede elegir.');
       if (p.status !== 'OPEN' || r.status !== 'PENDING') throw new DomainError('STATE', 'Esta postulación ya no se puede aceptar.');
+      if (db.responses.some((x) => x.postId === p.id && x.status === 'AWAITING_PAYMENT' && new Date(x.paymentDueAt ?? 0).getTime() > Date.now())) {
+        throw new DomainError('STATE', 'Ya elegiste a alguien y está pendiente de pago.');
+      }
       // BR-10: ninguno de los dos puede tener otra tutoría en la franja.
       assertFree(actorId, p, 'Tú');
       assertFree(r.responderId, p, account(r.responderId).fullName.split(' ')[0]!);
-      // BR-09: se acepta una y se rechazan las demás, todo junto.
-      db.responses.filter((x) => x.postId === p.id && x.status === 'PENDING').forEach((x) => {
-        x.status = x.id === r.id ? 'ACCEPTED' : 'REJECTED';
-        x.respondedAt = now();
-      });
-      const s = sessionFor(p);
-      s.participants = [
-        { accountId: r.responderId, role: 'TUTOR' },
-        { accountId: p.authorId, role: 'LEARNER' },
-      ];
-      p.status = 'FULL';
+      if (p.price > 0) {
+        // Con precio, la tutoría queda reservada hasta que el aprendiz pague (las demás siguen pendientes).
+        hold(ctx, r, p);
+      } else {
+        // BR-09: se acepta una y se rechazan las demás, todo junto.
+        activateReservation(ctx, r);
+      }
       save();
       return delay(undefined);
     },

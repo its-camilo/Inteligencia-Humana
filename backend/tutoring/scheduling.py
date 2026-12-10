@@ -10,6 +10,7 @@ from rest_framework import status
 from accounts.models import Account
 from config.cache import invalidates_public
 from config.errors import DomainError
+from payments import wompi
 
 from . import lifecycle, services, signals
 from .models import (Post, PostResponse, RescheduleProposal, SessionParticipant, TutoringSession,
@@ -122,14 +123,19 @@ def leave_offer(actor: Account, post_id: int) -> None:
 
 
 def _seats_left(post: Post) -> int:
-    taken = post.responses.filter(status=PostResponse.Status.ACCEPTED).count()
-    return post.capacity - taken
+    return post.capacity - services.seats_taken(post)
 
 
 def promote_waitlist(post: Post) -> list[WaitlistEntry]:
-    """Le da el cupo libre al primero de la fila que pueda asistir. Quien tenga un cruce se omite."""
+    """Le da el cupo libre al primero de la fila que pueda asistir. Quien tenga un cruce se omite.
+
+    Con precio, la persona queda con el cupo reservado y debe pagar; el aviso de \"obtuviste cupo\" sale
+    cuando el pago se aprueba. Sin Wompi configurado no se promueve a nadie de una clase con precio.
+    """
     promoted = []
     if post.type != Post.Type.OFFER or post.starts_at <= timezone.now():
+        return promoted
+    if post.price > 0 and not wompi.is_configured():
         return promoted
     for entry in post.waitlist.filter(status=WaitlistEntry.Status.WAITING).select_related('account'):
         if _seats_left(post) <= 0:
@@ -141,8 +147,11 @@ def promote_waitlist(post: Post) -> list[WaitlistEntry]:
         except DomainError:
             entry.status = WaitlistEntry.Status.SKIPPED
         else:
-            services.enroll_learner(post, entry.account)
-            signals.waitlist_promoted.send(sender=WaitlistEntry, post_id=post.pk, account_id=entry.account_id)
+            if post.price > 0:
+                services.reserve_offer_seat(post, entry.account)
+            else:
+                services.enroll_learner(post, entry.account)
+                signals.waitlist_promoted.send(sender=WaitlistEntry, post_id=post.pk, account_id=entry.account_id)
             entry.status = WaitlistEntry.Status.PROMOTED
             promoted.append(entry)
         entry.resolved_at = timezone.now()
@@ -157,11 +166,12 @@ def join_waitlist(actor: Account, post_id: int) -> WaitlistEntry:
         raise DomainError('NOT_OFFER', 'La lista de espera es solo para clases con cupo.')
     if post.author_id == actor.pk:
         raise DomainError('OWN_POST', 'Es tu publicación.')
-    if post.status == Post.Status.OPEN:
-        raise DomainError('HAS_SEATS', 'Todavía hay cupo: tómalo directamente.')
-    if post.status != Post.Status.FULL or post.starts_at <= timezone.now():
+    if post.status not in (Post.Status.OPEN, Post.Status.FULL) or post.starts_at <= timezone.now():
         raise DomainError('CLOSED', 'Esta clase ya no recibe personas.')
-    if post.responses.filter(responder=actor, status=PostResponse.Status.ACCEPTED).exists():
+    if services.seats_taken(post) < post.capacity:
+        raise DomainError('HAS_SEATS', 'Todavía hay cupo: tómalo directamente.')
+    if post.responses.filter(responder=actor, status__in=[PostResponse.Status.ACCEPTED,
+                                                          PostResponse.Status.AWAITING_PAYMENT]).exists():
         raise DomainError('DUPLICATE', 'Ya tienes un cupo en esta clase.')
     if post.waitlist.filter(account=actor, status=WaitlistEntry.Status.WAITING).exists():
         raise DomainError('DUPLICATE', 'Ya estás en la lista de espera.')

@@ -95,7 +95,8 @@ class Command(BaseCommand):
         return post
 
     def respond(self, actor: Account, post: Post, message: str = '') -> None:
-        services.respond(actor, post.pk, message)
+        # Los datos de ejemplo no cobran: la inscripción queda agendada de inmediato, como antes del pago.
+        services.respond(actor, post.pk, message, charge=False)
 
     def create_people(self) -> None:
         for person in PEOPLE:

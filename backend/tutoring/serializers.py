@@ -53,7 +53,19 @@ class PostResponseViewSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = PostResponse
-        fields = ['id', 'post_id', 'responder_id', 'message', 'status', 'created_at', 'responded_at', 'responder']
+        fields = ['id', 'post_id', 'responder_id', 'message', 'status', 'created_at', 'responded_at',
+                  'payment_due_at', 'responder']
+
+
+class ReservationResultSerializer(serializers.ModelSerializer):
+    """Lo que devuelve tomar un cupo o elegir a alguien. Si el estado es AWAITING_PAYMENT, hay que pagar."""
+    id = serializers.CharField(read_only=True)
+    post_id = serializers.CharField()
+    price = serializers.IntegerField(source='post.price', read_only=True)
+
+    class Meta:
+        model = PostResponse
+        fields = ['id', 'post_id', 'status', 'payment_due_at', 'price']
 
 
 class MyResponseSerializer(PostResponseViewSerializer):

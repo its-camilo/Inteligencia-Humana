@@ -89,7 +89,7 @@ class LockUsageOrderTests(TestCase):
     def direct_request(self, author, tutor):
         return services.create_direct_request(author, tutor, {
             'subject': self.subject, 'title': 'Límites', 'description': '', 'modality': 'VIRTUAL', 'place': '',
-            'price': 20000, 'starts_at': self.start, 'ends_at': self.end})
+            'price': 0, 'starts_at': self.start, 'ends_at': self.end})
 
     def test_answer_direct_request_locks_both_accounts_before_checking(self):
         post = self.direct_request(self.learner, self.tutor)
@@ -110,7 +110,7 @@ class LockUsageOrderTests(TestCase):
     def test_respond_to_request_locks_only_the_responder(self):
         request = services.create_post(self.learner, {
             'type': Post.Type.REQUEST, 'subject': self.subject, 'title': 'Integrales', 'description': '',
-            'modality': 'VIRTUAL', 'place': '', 'price': 20000, 'capacity': 1,
+            'modality': 'VIRTUAL', 'place': '', 'price': 0, 'capacity': 1,
             'starts_at': self.start, 'ends_at': self.end})
         events, lock_patch, free_patch = self.recorder()
         with lock_patch, free_patch:
@@ -120,7 +120,7 @@ class LockUsageOrderTests(TestCase):
     def test_accept_locks_post_then_accounts_in_id_order(self):
         request = services.create_post(self.learner, {
             'type': Post.Type.REQUEST, 'subject': self.subject, 'title': 'Integrales', 'description': '',
-            'modality': 'VIRTUAL', 'place': '', 'price': 20000, 'capacity': 1,
+            'modality': 'VIRTUAL', 'place': '', 'price': 0, 'capacity': 1,
             'starts_at': self.start, 'ends_at': self.end})
         response = services.respond(self.tutor, request.pk, 'Puedo explicar integrales por partes con ejemplos.')
 

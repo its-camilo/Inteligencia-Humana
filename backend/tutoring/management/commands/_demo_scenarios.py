@@ -153,7 +153,7 @@ def seed_valeria(seed) -> None:
         'modality': 'VIRTUAL', 'place': '', 'price': 20000,
         'starts_at': at(1, 15), 'ends_at': at(1, 16),
     })
-    services.answer_direct_request(valeria, a2.pk, True)
+    services.answer_direct_request(valeria, a2.pk, True, charge=False)
 
     # Solicitud directa pendiente recibida.
     seed.direct(laura, valeria, subject='Programación', title='Funciones en Python: ejercicios del taller',
@@ -238,7 +238,7 @@ def seed_camilo(seed) -> None:
                      title='Listas y ciclos for: primer taller',
                      description='Quiero entender cómo recorrer una lista antes de la práctica.',
                      modality='VIRTUAL', price=15000, starts_at=at(4, 10), ends_at=at(4, 11, 30))
-    services.answer_direct_request(camilo, l3.pk, True)
+    services.answer_direct_request(camilo, l3.pk, True, charge=False)
 
     # Solicitud directa pendiente recibida.
     seed.direct(P['demo.aquintero'], camilo, subject='Cálculo diferencial',

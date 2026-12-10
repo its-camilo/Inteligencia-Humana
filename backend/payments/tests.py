@@ -355,7 +355,7 @@ class StatusTests(PaymentBase):
         post = testing.offer(self.tutor, days=9, capacity=2, price=8000)
         other = testing.account('otra@unal.edu.co')
         for who in (self.learner, other):
-            tutoring_services.respond(who, post.pk, '')
+            tutoring_services.respond(who, post.pk, '', charge=False)
         group = post.sessions.get()
         self.checkout(other, group)
         self.assertEqual(self.status(self.learner, group).data['payments'], [])
@@ -479,7 +479,7 @@ class RefundTests(PaymentBase):
         post = testing.offer(self.tutor, days=9, capacity=2, price=8000)
         other = testing.account('otra@unal.edu.co')
         for who in (self.learner, other):
-            tutoring_services.respond(who, post.pk, '')
+            tutoring_services.respond(who, post.pk, '', charge=False)
         group = post.sessions.get()
         for who in (self.learner, other):
             self.checkout(who, group)
@@ -612,7 +612,7 @@ class SingleCheckoutTests(PaymentBase):
         post = testing.offer(self.tutor, days=9, capacity=2, price=8000)
         other = testing.account('otra@unal.edu.co')
         for who in (self.learner, other):
-            tutoring_services.respond(who, post.pk, '')
+            tutoring_services.respond(who, post.pk, '', charge=False)
         group = post.sessions.get()
         self.assertNotEqual(self.checkout(self.learner, group).data['reference'], self.checkout(other, group).data['reference'])
 
