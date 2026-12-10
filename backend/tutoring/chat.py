@@ -10,6 +10,7 @@ from rest_framework import status
 
 from accounts.models import Account
 from config.errors import DomainError
+from payments.guard import payment_pending
 
 from .models import SessionMessage, TutoringSession
 
@@ -56,6 +57,9 @@ def _participant_session(actor: Account, session_id: int) -> TutoringSession:
     session = TutoringSession.objects.get(pk=session_id)
     if not session.participants.filter(account=actor).exists():
         raise DomainError('FORBIDDEN', 'No participas en esta tutoría.', status.HTTP_403_FORBIDDEN)
+    if payment_pending(session, actor):
+        # Sin pago no hay chat: ni leer ni escribir (ver payments/guard.py).
+        raise DomainError('PAYMENT_REQUIRED', 'Paga la tutoría para usar su chat.', status.HTTP_409_CONFLICT)
     return session
 
 

@@ -1,27 +1,17 @@
 import { Suspense } from 'react';
 import { NavLink, Outlet, Link, useNavigate } from 'react-router-dom';
 import { useSession } from '@/application/SessionContext';
-import { useRepositories } from '@/application/RepositoriesContext';
 import { usePendingCount } from '@/application/usePendingCount';
 import { useUnreadNotifications } from '@/application/useUnreadNotifications';
-import { ButtonLink, Segmented } from '@/ui/components/controls';
+import { ButtonLink } from '@/ui/components/controls';
 import { firstName } from '@/ui/lib/format';
-import { isApprovedTutor } from '@/domain/rules';
-import type { ActiveRole } from '@/domain/types';
 import s from './AppLayout.module.css';
 
 export function AppLayout() {
-  const { account, logout, setAccount } = useSession();
-  const { profiles } = useRepositories();
+  const { account, logout } = useSession();
   const navigate = useNavigate();
   const pending = usePendingCount();
   const unread = useUnreadNotifications();
-
-  const switchRole = async (role: ActiveRole) => {
-    if (!account || role === account.activeRole) return;
-    if (role === 'TUTOR' && !isApprovedTutor(account)) { navigate('/perfil#tutor'); return; }
-    setAccount(await profiles.setActiveRole(account.id, role));
-  };
 
   return (
     <div className={s.shell}>
@@ -69,12 +59,6 @@ export function AppLayout() {
           <div className={s.actions}>
             {account ? (
               <>
-                <Segmented<ActiveRole>
-                  label="Cómo estás usando la plataforma"
-                  value={account.activeRole}
-                  onChange={switchRole}
-                  options={[{ value: 'LEARNER', label: 'Aprendo' }, { value: 'TUTOR', label: 'Enseño' }]}
-                />
                 <ButtonLink to="/publicar" tone="primary" size="small">Publicar</ButtonLink>
                 <button className={s.logout} type="button" onClick={() => { void logout().then(() => navigate('/')); }}>
                   Salir<span className="visually-hidden"> de la cuenta de {firstName(account.fullName)}</span>
