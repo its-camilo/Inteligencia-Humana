@@ -5,11 +5,12 @@ import { useAction, useAsync } from '@/application/useAsync';
 import { Notice, Segmented } from '@/ui/components/controls';
 import { AuditPanel } from '@/ui/admin/AuditPanel';
 import { MetricsPanel } from '@/ui/admin/MetricsPanel';
+import { PayoutsPanel } from '@/ui/admin/PayoutsPanel';
 import { ReviewsPanel } from '@/ui/admin/ReviewsPanel';
 import { TutorReviewPanel } from '@/ui/admin/TutorReviewPanel';
 import s from './AdminPage.module.css';
 
-type Section = 'tutors' | 'reviews' | 'audit' | 'metrics' | 'demo';
+type Section = 'tutors' | 'reviews' | 'payouts' | 'audit' | 'metrics' | 'demo';
 
 export function AdminPage() {
   const { account } = useSession();
@@ -20,11 +21,13 @@ export function AdminPage() {
       {account?.isAdmin ? (
         <>
           <Segmented<Section> label="Sección" value={section} onChange={setSection} options={[
-            { value: 'tutors', label: 'Tutores' }, { value: 'reviews', label: 'Reseñas' }, { value: 'audit', label: 'Auditoría' },
+            { value: 'tutors', label: 'Tutores' }, { value: 'reviews', label: 'Reseñas' }, { value: 'payouts', label: 'Pagos a tutores' },
+            { value: 'audit', label: 'Auditoría' },
             { value: 'metrics', label: 'Métricas' }, { value: 'demo', label: 'Datos de prueba' },
           ]} />
           {section === 'tutors' ? <TutorReviewPanel /> : null}
           {section === 'reviews' ? <ReviewsPanel /> : null}
+          {section === 'payouts' ? <PayoutsPanel /> : null}
           {section === 'audit' ? <AuditPanel /> : null}
           {section === 'metrics' ? <MetricsPanel /> : null}
           {section === 'demo' ? <SyntheticDataCard /> : null}

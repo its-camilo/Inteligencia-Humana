@@ -4,7 +4,10 @@ import type { AdminMetrics, AdminReview, SubjectMetric, SyntheticDataStatus, Tut
 import { DomainError } from '@/domain/rules';
 import type { MockContext } from './mockContext';
 
-export function createAdminMock(ctx: MockContext): AdminRepository {
+/** Las operaciones de pagos a tutores están en payouts.ts y se suman en MockRepositories. */
+type PayoutAdminKeys = 'payouts' | 'approvePayout' | 'rejectPayout' | 'markPayoutSent' | 'payoutEvidence';
+
+export function createAdminMock(ctx: MockContext): Omit<AdminRepository, PayoutAdminKeys> {
   const { db, delay, seedAccountIds } = ctx;
   /** Solo en memoria: el interruptor no sobrevive a recargar la página, y los datos de ejemplo siguen visibles. */
   let syntheticEnabled = true;

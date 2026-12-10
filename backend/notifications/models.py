@@ -77,6 +77,12 @@ class InAppNotification(models.Model):
         SESSION_RESCHEDULED = 'SESSION_RESCHEDULED', 'Nuevo horario'
         REMINDER_24H = 'REMINDER_24H', 'Recordatorio 24 horas antes'
         REMINDER_1H = 'REMINDER_1H', 'Recordatorio 1 hora antes'
+        PAYOUT_RECEIVED = 'PAYOUT_RECEIVED', 'Solicitud de pago recibida'
+        PAYOUT_IN_REVIEW = 'PAYOUT_IN_REVIEW', 'Solicitud de pago en revisión'
+        PAYOUT_APPROVED = 'PAYOUT_APPROVED', 'Solicitud de pago aprobada'
+        PAYOUT_REJECTED = 'PAYOUT_REJECTED', 'Solicitud de pago rechazada'
+        PAYOUT_SENT = 'PAYOUT_SENT', 'Pago enviado'
+        OPINION_REQUESTED = 'OPINION_REQUESTED', 'Falta tu opinión de una tutoría'
 
     recipient = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='inbox')
     kind = models.CharField(max_length=24, choices=Kind.choices)

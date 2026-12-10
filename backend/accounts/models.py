@@ -110,6 +110,9 @@ class AdminAuditLog(models.Model):
         REFUND_MARKED = 'REFUND_MARKED', 'Marcó un reembolso como hecho'
         REVIEW_HIDDEN = 'REVIEW_HIDDEN', 'Ocultó una reseña'
         REVIEW_RESTORED = 'REVIEW_RESTORED', 'Restauró una reseña'
+        PAYOUT_APPROVED = 'PAYOUT_APPROVED', 'Aprobó un pago a tutor'
+        PAYOUT_REJECTED = 'PAYOUT_REJECTED', 'Rechazó un pago a tutor'
+        PAYOUT_SENT = 'PAYOUT_SENT', 'Marcó un pago a tutor como enviado'
 
     actor = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL,
                               related_name='+')

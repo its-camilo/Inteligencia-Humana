@@ -18,9 +18,12 @@ COPY . .
 
 # Archivos estáticos (admin de Django) para WhiteNoise. Los valores son solo para que collectstatic arranque;
 # no se guardan en la imagen y no son secretos.
+# La carpeta de evidencias de pagos es el destino del volumen de docker-compose.prod.yml: Docker copia de aquí
+# el dueño (app) al crear el volumen vacío. Si no, el usuario app no podría escribir.
 RUN DEBUG=false SECRET_KEY=build-only DB_ENGINE=sqlite python manage.py collectstatic --noinput \
     && useradd --system --uid 10001 --no-create-home app \
-    && chown -R app:app /app
+    && mkdir -p /var/lib/inteligencia-humana/payouts \
+    && chown -R app:app /app /var/lib/inteligencia-humana
 USER app
 
 EXPOSE 8000

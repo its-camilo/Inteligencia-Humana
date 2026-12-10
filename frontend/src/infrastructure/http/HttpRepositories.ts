@@ -4,9 +4,9 @@
 import type {
   Account, AdminMetrics, AdminReview, MyReview, NotificationList, TutorReviews, AssistantResult, AuditPage, Category, ChatMessage, CheckoutLink, PostFilters,
   PostResponseView, PostView, Reschedule, SessionPayments, SessionView, Subject, SyntheticDataStatus,
-  TutorCard, TutorReview, PublicAccountDetail, WaitlistEntry,
+  TutorCard, TutorReview, PublicAccountDetail, WaitlistEntry, AdminPayout, LearnerPayoutView, TutorPayoutView,
 } from '@/domain/types';
-import type { DataRepositories, SignInResult } from '@/domain/ports';
+import type { DataRepositories, PayoutRequestInput, SignInResult } from '@/domain/ports';
 import { toDate, type AccountDetailsDraft, type DirectRequestDraft } from '@/domain/rules';
 import { createHttpClient, snake, tokens } from './httpClient';
 
@@ -137,6 +137,22 @@ export function createHttpRepositories(baseUrl: string, options: { emailLogin?: 
       metrics: (f = {}) => http.get<AdminMetrics>(`/admin/metrics/${qs(f)}`),
       reviews: (status) => http.get<AdminReview[]>(`/admin/reviews/${qs({ status })}`),
       moderateReview: (id, d) => http.post<AdminReview>(`/admin/reviews/${id}/${d.hide ? 'hide' : 'restore'}/`, { reason: (d.reason ?? '').trim() }),
+      payouts: (status) => http.get<AdminPayout[]>(`/admin/payments/payouts/${qs({ status })}`),
+      approvePayout: (id) => http.post<AdminPayout>(`/admin/payments/payouts/${id}/approve/`),
+      rejectPayout: (id, reason) => http.post<AdminPayout>(`/admin/payments/payouts/${id}/reject/`, { reason: reason.trim() }),
+      markPayoutSent: (id, sentOn, reference) => http.post<AdminPayout>(
+        `/admin/payments/payouts/${id}/mark-sent/`, { sentOn, reference: reference.trim() }),
+      payoutEvidence: (payoutId, evidenceId) => http.blob(`/admin/payments/payouts/${payoutId}/evidence/${evidenceId}/`),
+    },
+    payouts: {
+      tutorView: (sessionId) => http.get<TutorPayoutView>(`/payments/payouts/sessions/${sessionId}/`),
+      request: (sessionId, input: PayoutRequestInput) => {
+        const form = new FormData();
+        form.set('summary', input.summary.trim());
+        input.files.forEach((file) => form.append('files', file));
+        return http.upload<TutorPayoutView>(`/payments/payouts/sessions/${sessionId}/request/`, form);
+      },
+      learnerView: (sessionId) => http.get<LearnerPayoutView>(`/payments/payouts/sessions/${sessionId}/`),
     },
     chat: {
       list: (sessionId, afterId) => http.get<ChatMessage[]>(`/sessions/${sessionId}/messages/${qs({ after: afterId })}`),

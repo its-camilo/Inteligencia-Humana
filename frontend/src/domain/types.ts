@@ -401,3 +401,63 @@ export interface PostFilters {
   /** Publicaciones de una persona (incluye llenas y vencidas, no canceladas). */
   authorId?: ID;
 }
+
+/* ---------- Pago manual a tutores (backend/payments/payouts.py) ---------- */
+
+export type PayoutStatus = 'PENDING_OPINIONS' | 'IN_REVIEW' | 'APPROVED' | 'REJECTED' | 'SENT';
+
+export interface PayoutEvidence {
+  id: ID;
+  kind: 'PHOTO' | 'DOCUMENT';
+  originalName: string;
+  sizeBytes: number;
+  contentType: string;
+}
+
+/** Solicitud de pago tal como la ve el tutor que la pidió. */
+export interface PayoutRequestView {
+  id: ID;
+  status: PayoutStatus;
+  statusLabel: string;
+  /** Pesos COP cobrados a los aprendices de la tutoría (no es una comisión: no hay comisión). */
+  amount: COP;
+  currency: string;
+  summary: string;
+  /** Aprendices que pagaron y deben dejar su opinión, y cuántos ya la dejaron. */
+  expectedCount: number;
+  receivedCount: number;
+  rejectionReason: string;
+  sentOn: string | null;
+  transferReference: string;
+  createdAt: ISODateTime;
+  evidences: PayoutEvidence[];
+}
+
+/** Lo que el tutor ve de una tutoría: si puede pedir el pago y, si ya lo pidió, la solicitud. */
+export interface TutorPayoutView {
+  sessionId: ID;
+  price: COP;
+  currency: string;
+  /** Aprendices con un cobro vigente en esta tutoría. */
+  payingLearners: number;
+  canRequest: boolean;
+  payout: PayoutRequestView | null;
+}
+
+/** Lo que el aprendiz ve de una tutoría: si pagó y si su opinión es necesaria para el pago del tutor. */
+export interface LearnerPayoutView {
+  sessionId: ID;
+  paid: boolean;
+  opinion: { required: boolean; done: boolean; reviewId: ID | null; rating: number | null };
+}
+
+/** Solicitud para el administrador: incluye quién la pide y el registro de sus decisiones. */
+export interface AdminPayout extends PayoutRequestView {
+  sessionId: ID;
+  postTitle: string;
+  tutorId: ID;
+  tutorName: string;
+  tutorEmail: string;
+  reviewedBy: string | null;
+  sentBy: string | null;
+}

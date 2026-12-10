@@ -14,6 +14,7 @@ import { createPostsMock } from './posts';
 import { createSessionsMock } from './sessions';
 import { createProfilesMock } from './profiles';
 import { createAdminMock } from './admin';
+import { createPayoutsMock } from './payouts';
 import { createNotificationsMock, createReviewsMock } from './reviews';
 import {
   createAssistantMock, createChatMock, createFavoritesMock, createPaymentsMock, createReschedulesMock, createWaitlistMock,
@@ -21,8 +22,11 @@ import {
 
 export function createMockRepositories(): DataRepositories {
   const ctx = createMockContext();
+  // El pago manual vive en payouts.ts: sus operaciones de administración se suman al panel de admin.
+  const { tutorView, request, learnerView, ...payoutAdmin } = createPayoutsMock(ctx);
   return {
-    admin: createAdminMock(ctx),
+    admin: { ...createAdminMock(ctx), ...payoutAdmin },
+    payouts: { tutorView, request, learnerView },
     auth: createAuthMock(ctx),
     catalog: {
       categories: async () => ctx.delay(ctx.db.categories),

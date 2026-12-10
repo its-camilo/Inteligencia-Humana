@@ -7,7 +7,7 @@ import type {
   Account, AdminMetrics, AdminReview, MyReview, NotificationList, ReviewStatus, TutorReviews, AssistantResult, AuditPage, Category, ChatMessage, CheckoutLink, ID, PostFilters,
   PostResponseView, PostView, Reschedule, SessionPayments, SessionView, Subject, SyntheticDataStatus,
   TutorApproval, TutorCard, TutorFilters, TutorProfile, TutorReview, PublicAccountDetail, WaitlistEntry,
-  ISODateTime,
+  ISODateTime, AdminPayout, LearnerPayoutView, PayoutStatus, TutorPayoutView,
 } from './types';
 import type { AccountDetailsDraft, DirectRequestDraft, PostDraft } from './rules';
 import type { CalendarEvent } from './calendar';
@@ -127,6 +127,16 @@ export interface AdminRepository {
   reviews(status?: ReviewStatus): Promise<AdminReview[]>;
   /** Oculta (motivo de al menos 5 caracteres) o restaura una reseña. Ocultas no cuentan en el promedio. */
   moderateReview(id: ID, decision: { hide: boolean; reason?: string }): Promise<AdminReview>;
+  /** Solicitudes de pago a tutores, por estado (las más nuevas primero). Sin filtro, todas. */
+  payouts(status?: PayoutStatus): Promise<AdminPayout[]>;
+  /** Aprueba una solicitud en revisión. Falla si el cobro cambió desde que el tutor la pidió. */
+  approvePayout(id: ID): Promise<AdminPayout>;
+  /** Rechaza una solicitud en revisión. El motivo (10 a 300 caracteres) lo verá el tutor. */
+  rejectPayout(id: ID, reason: string): Promise<AdminPayout>;
+  /** Marca una solicitud aprobada como transferida. `sentOn` es AAAA-MM-DD y no puede ser futura. */
+  markPayoutSent(id: ID, sentOn: string, reference: string): Promise<AdminPayout>;
+  /** Descarga una evidencia. Requiere sesión de administrador: no hay enlace público. */
+  payoutEvidence(payoutId: ID, evidenceId: ID): Promise<Blob>;
 }
 
 export interface ReviewsRepository {
@@ -186,6 +196,21 @@ export interface PaymentsRepository {
   confirm(sessionId: ID, transactionId?: string): Promise<SessionPayments>;
 }
 
+/** Pago manual a tutores: lo que ve cada persona de su tutoría. La opinión del aprendiz es su reseña (ReviewsRepository). */
+export interface PayoutsRepository {
+  /** Solo el tutor de la tutoría. Si la tutoría ya se realizó y hay pagos, puede pedir su pago. */
+  tutorView(sessionId: ID): Promise<TutorPayoutView>;
+  /** Solicitud del tutor: descripción de la práctica (20 a 1000 caracteres) y 1 a 8 archivos, al menos una foto. */
+  request(sessionId: ID, input: PayoutRequestInput): Promise<TutorPayoutView>;
+  /** Solo el aprendiz de la tutoría. */
+  learnerView(sessionId: ID): Promise<LearnerPayoutView>;
+}
+
+export interface PayoutRequestInput {
+  summary: string;
+  files: File[];
+}
+
 export interface AssistantRepository {
   /** Búsqueda en lenguaje natural sobre tutores y clases reales. */
   search(query: string): Promise<AssistantResult>;
@@ -203,6 +228,7 @@ export interface Repositories {
   waitlist: WaitlistRepository;
   reschedules: ReschedulesRepository;
   payments: PaymentsRepository;
+  payouts: PayoutsRepository;
   assistant: AssistantRepository;
   reviews: ReviewsRepository;
   notifications: NotificationsRepository;

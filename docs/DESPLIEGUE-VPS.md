@@ -19,7 +19,7 @@ Vercel (frontend, vercel.json) ──────────── llama a http
 | `backend/deploy/entrypoint.sh` | Al arrancar: `migrate`, `loaddata catalog`, `create_local_admin --from-env`. |
 | `backend/deploy/backup.sh` | Respaldo con `pg_dump` y rotación. |
 | `backend/deploy/monitor.sh` | Monitoreo básico. |
-| `backend/deploy/systemd/*.service`, `*.timer` | Timers de `send_due_notifications`, `sync_pending_payments`, `close_sessions`, respaldo y monitoreo. |
+| `backend/deploy/systemd/*.service`, `*.timer` | Timers de `send_due_notifications`, `send_payout_emails`, `sync_pending_payments`, `close_sessions`, respaldo y monitoreo. |
 | `frontend/vercel.json` | Reescritura SPA (las rutas de React Router no dan 404) y caché de `/assets/`. |
 
 No hay secretos en el repositorio: todo sale de `.env.prod`, que solo existe en el servidor.
@@ -90,6 +90,7 @@ Los timers ejecutan los comandos dentro del contenedor `api`:
 | Timer | Qué hace | Frecuencia |
 |---|---|---|
 | `ih-send-notifications` | `send_due_notifications`: correos por Gmail y recordatorios dentro de la app | cada 5 min |
+| `ih-send-payout-emails` | `send_payout_emails`: correos de pagos a tutores y pasa a revisión las solicitudes que ya tienen todas las opiniones | cada 5 min |
 | `ih-sync-payments` | `sync_pending_payments`: confirma con Wompi los pagos pendientes | cada 5 min |
 | `ih-close-sessions` | `close_sessions`: pasa a "realizada" las tutorías que terminaron | cada 15 min |
 | `ih-backup` | `deploy/backup.sh` | todos los días 03:30 |
@@ -98,7 +99,7 @@ Los timers ejecutan los comandos dentro del contenedor `api`:
 ```bash
 sudo cp /opt/inteligencia-humana/backend/deploy/systemd/ih-*.service /opt/inteligencia-humana/backend/deploy/systemd/ih-*.timer /etc/systemd/system/
 sudo systemctl daemon-reload
-sudo systemctl enable --now ih-send-notifications.timer ih-sync-payments.timer ih-close-sessions.timer ih-backup.timer ih-monitor.timer
+sudo systemctl enable --now ih-send-notifications.timer ih-send-payout-emails.timer ih-sync-payments.timer ih-close-sessions.timer ih-backup.timer ih-monitor.timer
 systemctl list-timers 'ih-*'
 journalctl -u ih-send-notifications.service -n 20      # salida de la última corrida
 ```
@@ -128,6 +129,18 @@ $C start api
 
 Un respaldo en el mismo disco no protege de perder el servidor. Copia la carpeta a otro lugar (otro servidor o un bucket) con `rclone` o `rsync`.
 Prueba una restauración completa antes de necesitarla.
+
+**Las evidencias de pagos no están en `pg_dump`.** Las fotos y PDF que suben los tutores viven en el volumen `payout_evidence`
+(montado en `/var/lib/inteligencia-humana/payouts` dentro de `api`). `backup.sh` no lo incluye: respáldalo aparte, con la misma
+frecuencia que la base de datos. Sin ese volumen, las solicitudes de pago quedan sin sus soportes.
+
+```bash
+# Respaldo del volumen (detén api un momento para una copia consistente, o acepta una copia en caliente)
+docker run --rm -v inteligencia-humana_payout_evidence:/src:ro -v /var/backups/inteligencia-humana:/dst alpine \
+  tar -czf /dst/payouts-$(date -u +%Y%m%dT%H%M%SZ).tar.gz -C /src .
+```
+
+El nombre del volumen depende del nombre del proyecto (`name:` en el compose); revísalo con `docker volume ls`.
 
 ## 6. Monitoreo
 

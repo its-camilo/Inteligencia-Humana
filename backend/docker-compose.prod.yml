@@ -44,6 +44,10 @@ services:
       # api, 127.0.0.1 y localhost: los usan los health checks internos de Docker y de Caddy.
       ALLOWED_HOSTS: ${API_DOMAIN:?Define API_DOMAIN en .env.prod},api,127.0.0.1,localhost
       CSRF_TRUSTED_ORIGINS: https://${API_DOMAIN}
+      # Fotos y PDF de las solicitudes de pago a tutores. Datos personales: solo en este volumen, nunca por URL pública.
+      PAYOUT_EVIDENCE_ROOT: /var/lib/inteligencia-humana/payouts
+    volumes:
+      - payout_evidence:/var/lib/inteligencia-humana/payouts   # no borrar: son los soportes de los pagos
     expose:
       - "8000"
     healthcheck:
@@ -73,5 +77,6 @@ services:
 
 volumes:
   pgdata:
+  payout_evidence:    # fotos y documentos de pagos a tutores: respaldarlo junto con pgdata (ver docs/DESPLIEGUE-VPS.md)
   caddy_data:
   caddy_config:

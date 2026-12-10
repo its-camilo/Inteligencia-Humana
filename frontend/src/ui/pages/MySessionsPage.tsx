@@ -11,6 +11,8 @@ import { CalendarAutoSync } from '@/ui/components/CalendarAutoSync';
 import { markPromotionSeen, unseenPromotions } from '@/application/promotions';
 import { ReviewBox } from '@/ui/components/Rating';
 import { PaymentBox } from '@/ui/components/PaymentBox';
+import { TutorPayoutBox } from '@/ui/components/TutorPayoutBox';
+import { LearnerPayoutNote } from '@/ui/components/LearnerPayoutNote';
 import { ReschedulePanel, canReschedule } from '@/ui/components/ReschedulePanel';
 import { SessionChat } from '@/ui/components/SessionChat';
 import { Button, ButtonLink, Notice } from '@/ui/components/controls';
@@ -187,6 +189,8 @@ function PastItem({ session: x, onChange }: { session: SessionView; onChange(): 
         {x.status === 'CANCELLED' ? 'Cancelada' : 'Finalizada'}
         {x.status === 'CANCELLED' && calendar.syncedLink(x.id) ? ' · Sigue en tu Google Calendar; se quitará al reconectar' : ''}
       </span>
+      {x.post.price > 0 && x.myRole === 'TUTOR' ? <TutorPayoutBox session={x} /> : null}
+      {x.post.price > 0 && x.myRole === 'LEARNER' ? <LearnerPayoutNote session={x} /> : null}
       <ReviewBox session={x} onDone={onChange} />
       <button type="button" className={s.linkButton} aria-expanded={open} onClick={() => setOpen((o) => !o)}>
         {open ? 'Ocultar mensajes' : 'Ver mensajes'}

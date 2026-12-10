@@ -3,7 +3,7 @@
  * demo nunca muestre publicaciones vencidas. Personas y datos son ficticios.
  */
 import type {
-  Account, Category, Post, PostResponse, Subject, TutoringSession,
+  Account, Category, Post, PostResponse, PayoutStatus, Subject, TutoringSession,
 } from '@/domain/types';
 
 /** Cuenta tal como se guarda: el conteo de tutorías realizadas se calcula al leerla (ver MockRepositories). */
@@ -22,6 +22,26 @@ export interface StoredReview {
   createdAt: string;
 }
 
+/** Solicitud de pago guardada en el adaptador en memoria (ver payouts.ts). */
+export interface StoredPayout {
+  id: string;
+  sessionId: string;
+  tutorId: string;
+  summary: string;
+  amount: number;
+  status: PayoutStatus;
+  /** Aprendices que pagaron y deben opinar. */
+  expectedIds: string[];
+  evidences: { id: string; kind: 'PHOTO' | 'DOCUMENT'; originalName: string; sizeBytes: number; contentType: string }[];
+  rejectionReason: string;
+  reviewedById: string | null;
+  reviewedAt: string | null;
+  sentOn: string | null;
+  transferReference: string;
+  sentById: string | null;
+  createdAt: string;
+}
+
 export interface MockDb {
   categories: Category[];
   subjects: Subject[];
@@ -31,6 +51,8 @@ export interface MockDb {
   sessions: TutoringSession[];
   /** Opcional: las bases guardadas antes de las reseñas no lo traen. */
   reviews?: StoredReview[];
+  /** Opcional: las bases guardadas antes del pago manual no lo traen. */
+  payouts?: StoredPayout[];
   currentAccountId: string | null;
   seq: number;
 }

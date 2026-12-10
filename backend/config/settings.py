@@ -161,6 +161,9 @@ WOMPI_EVENTS_SECRET = os.getenv('WOMPI_EVENTS_SECRET', '')
 WOMPI_INTEGRITY_SECRET = os.getenv('WOMPI_INTEGRITY_SECRET', '')
 # Página del front a la que Wompi devuelve a la persona después de pagar (opcional).
 WOMPI_REDIRECT_URL = os.getenv('WOMPI_REDIRECT_URL', '')
+# Fotos y documentos de evidencia de las solicitudes de pago al tutor. Son datos personales: van fuera de
+# MEDIA_ROOT y nunca se sirven por URL pública. Solo el administrador los descarga desde el admin.
+PAYOUT_EVIDENCE_ROOT = os.getenv('PAYOUT_EVIDENCE_ROOT', str(BASE_DIR / 'private_media' / 'payouts'))
 
 # Asistente de IA. Con AI_API_KEY vacío funciona solo con reglas. Compatible con la API de chat de OpenAI:
 # cambia AI_BASE_URL y AI_MODEL para usar otro proveedor.

@@ -44,13 +44,22 @@ export function createHttpClient(baseUrl: string) {
     return true;
   }
 
-  async function request<T>(method: string, path: string, body?: unknown, retry = true): Promise<T> {
-    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  /**
+   * Una petición con el token. Si el access expiró (401), lo renueva una vez y repite.
+   * Un cuerpo `FormData` (subida de archivos) va tal cual: el navegador pone su Content-Type con el límite.
+   */
+  async function send(method: string, path: string, body?: unknown, retry = true): Promise<Response> {
+    const isForm = body instanceof FormData;
+    const headers: Record<string, string> = isForm ? {} : { 'Content-Type': 'application/json' };
     if (tokens.access) headers.Authorization = `Bearer ${tokens.access}`;
-    const res = await fetch(`${baseUrl}${path}`, {
-      method, headers, body: body === undefined ? undefined : JSON.stringify(mapKeys(body, snake)),
-    });
-    if (res.status === 401 && retry && (await refreshAccess())) return request<T>(method, path, body, false);
+    const payload = body === undefined ? undefined : isForm ? body : JSON.stringify(mapKeys(body, snake));
+    const res = await fetch(`${baseUrl}${path}`, { method, headers, body: payload });
+    if (res.status === 401 && retry && (await refreshAccess())) return send(method, path, body, false);
+    return res;
+  }
+
+  async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+    const res = await send(method, path, body);
     if (res.status === 204) return undefined as T;
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
@@ -61,12 +70,25 @@ export function createHttpClient(baseUrl: string) {
     return mapKeys(data, camel) as T;
   }
 
+  /** Archivo binario (por ejemplo, una evidencia de pago). Va con el token: no es un enlace público. */
+  async function blob(path: string): Promise<Blob> {
+    const res = await send('GET', path);
+    if (!res.ok) {
+      const err = (await res.json().catch(() => ({}))) as { code?: string; detail?: string };
+      throw new DomainError(err.code ?? `HTTP_${res.status}`, err.detail ?? 'No pudimos descargar el archivo.');
+    }
+    return res.blob();
+  }
+
   return {
     get: <T,>(p: string) => request<T>('GET', p),
     post: <T,>(p: string, b?: unknown) => request<T>('POST', p, b),
     patch: <T,>(p: string, b?: unknown) => request<T>('PATCH', p, b),
     put: <T,>(p: string, b?: unknown) => request<T>('PUT', p, b),
     delete: <T,>(p: string) => request<T>('DELETE', p),
+    /** Envía un formulario multipart (archivos). */
+    upload: <T,>(p: string, form: FormData) => request<T>('POST', p, form),
+    blob,
   };
 }
 
