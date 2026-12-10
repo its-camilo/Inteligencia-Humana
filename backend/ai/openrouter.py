@@ -49,7 +49,7 @@ def chat_json(system: str, user: str) -> dict:
         r = requests.post(
             _endpoint(), timeout=settings.OPENROUTER_TIMEOUT_SECONDS,
             headers={'Authorization': f'Bearer {settings.OPENROUTER_API_KEY}'},
-            json={'model': settings.OPENROUTER_MODEL, 'temperature': 0, 'max_tokens': 600,
+            json={"model": settings.OPENROUTER_MODEL, "temperature": 0, "max_tokens": settings.OPENROUTER_MAX_TOKENS,
                   'messages': [{'role': 'system', 'content': system}, {'role': 'user', 'content': user}]})
         r.raise_for_status()
         content = r.json()['choices'][0]['message']['content']
