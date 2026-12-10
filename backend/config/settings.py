@@ -155,3 +155,8 @@ AI_MODEL = os.getenv('AI_MODEL', 'gpt-4o-mini')
 AI_TIMEOUT_SECONDS = int(os.getenv('AI_TIMEOUT_SECONDS', '8'))
 # Consultas al modelo externo por persona y día. Pasado el límite, responde con reglas (cuida el costo).
 AI_DAILY_LIMIT = int(os.getenv('AI_DAILY_LIMIT', '30'))
+# RAG del asistente con OpenRouter (modelos gratis). La llave solo por entorno; sin ella, reglas.
+OPENROUTER_API_KEY = os.getenv('OPENROUTER_API_KEY', '')
+OPENROUTER_BASE_URL = os.getenv('OPENROUTER_BASE_URL', 'https://openrouter.ai/api/v1')
+OPENROUTER_MODEL = os.getenv('OPENROUTER_MODEL', 'openrouter/free')
+OPENROUTER_TIMEOUT_SECONDS = int(os.getenv('OPENROUTER_TIMEOUT_SECONDS', '20'))

@@ -25,3 +25,14 @@ Sin llave, o si el modelo falla, tarda más de `AI_TIMEOUT_SECONDS` o ya se lleg
 - Se guarda cuántas consultas hizo cada persona, no lo que escribió.
 
 La búsqueda en lenguaje natural es una funcionalidad de pago por uso si se activa el modelo externo: el límite diario existe para controlar el costo.
+
+## Respuesta con RAG (OpenRouter)
+
+Con `OPENROUTER_API_KEY` la búsqueda en lenguaje natural redacta una respuesta con un modelo gratis de [OpenRouter](https://openrouter.ai) (`OPENROUTER_MODEL`, por defecto `openrouter/free`; API compatible con OpenAI en `OPENROUTER_BASE_URL`, por defecto `https://openrouter.ai/api/v1`). La llave solo va por variable de entorno, nunca en el repo.
+
+1. **Recuperación:** el motor de reglas trae de la base de datos los tutores aprobados (con materias y disponibilidad futura) y las ofertas abiertas que encajan. Eso es todo el contexto.
+2. **Generación:** el modelo recibe la pregunta (máx. 300 caracteres) y ese contexto: nombre público del tutor, materias, franjas, y de cada oferta título, materia, precio, cupos, modalidad y horario. Nunca correos, teléfonos, biografías ni descripciones.
+3. **Validación:** la respuesta se descarta completa si algún `pick` (`{kind, id, why}`) no está entre lo recuperado, o si el texto trae una cifra (precio, hora, fecha), un nombre propio, un enlace o un correo que no estén en el contexto. También se rechazan "mil", "millones" y horas escritas con letras.
+4. **Degradación:** sin llave, sin resultados recuperados, con error o tiempo agotado del modelo (`OPENROUTER_TIMEOUT_SECONDS`), con límite diario alcanzado (`AI_DAILY_LIMIT`, compartido con el otro modelo) o con respuesta descartada, la respuesta es la de reglas de siempre.
+
+Cuando el RAG responde, la respuesta suma `answer` (texto) y `picks` (elegidos con el motivo) y `source` vale `rag`. `tutors` y `offers` salen siempre de la base de datos. Sin RAG, la forma de la respuesta no cambia.

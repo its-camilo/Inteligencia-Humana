@@ -1,4 +1,5 @@
-"""Asistente: entiende la frase (modelo externo si hay llave, reglas si no) y busca con el motor de reglas."""
+"""Asistente: entiende la frase (modelo externo si hay llave, reglas si no), busca con el motor de reglas
+y, si hay llave de OpenRouter, redacta la respuesta con RAG (ver rag.py)."""
 import logging
 from datetime import date, timedelta
 
@@ -11,7 +12,7 @@ from catalog.models import Subject
 from config.errors import DomainError
 from config.search import fold_text
 
-from . import engine, llm, parsing
+from . import engine, llm, parsing, rag
 from .models import AssistantRequest
 from .parsing import PART_OF_DAY_HOURS, PART_OF_DAY_LABEL, Filters
 
@@ -129,7 +130,11 @@ def search_natural_language(account: Account, query: str) -> dict:
     if not describe(f):  # no se entendió nada: mostrar "todos" sería engañoso
         return {'source': source, 'understood': [], 'relaxed': [], 'tutors': [], 'offers': [],
                 'message': 'No entendimos la materia. Prueba con algo como "tutor de cálculo mañana en la tarde".'}
-    return _respond(f, source, account)
+    response = _respond(f, source, account)
+    generated = rag.generate(account, query, response['tutors'], response['offers'])
+    if generated:  # RAG: texto y elegidos verificados contra lo recuperado
+        response.update(generated, source='rag')
+    return response
 
 
 def recommend(account: Account, *, subject_id: int | None, day: date | None, part_of_day: str | None,
