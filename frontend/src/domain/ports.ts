@@ -13,6 +13,7 @@ import type {
 } from './types';
 import type { AccountDetailsDraft, DirectRequestDraft, PostDraft } from './rules';
 import type { CalendarEvent } from './calendar';
+import type { AssistantMessageInput, AssistantReply, ConfirmOutcome } from './assistant';
 
 /**
  * La Nacional autentica con Google Workspace (@unal.edu.co), así que no hay contraseñas propias.
@@ -227,8 +228,19 @@ export interface PayoutRequestInput {
 }
 
 export interface AssistantRepository {
-  /** Búsqueda en lenguaje natural sobre tutores y clases reales. */
+  /** Búsqueda en lenguaje natural sobre tutores y clases reales. Ya no cambia datos. */
   search(query: string): Promise<AssistantResult>;
+  /**
+   * Mensaje del chat: búsqueda, aclaración, opciones o tarjeta para confirmar. Nunca ejecuta una acción
+   * que cambie datos: eso solo lo hace `confirm`, con la tarjeta que la persona vio.
+   */
+  message(input: AssistantMessageInput): Promise<AssistantReply>;
+  /** Ejecuta la tarjeta. Repetir la llamada no vuelve a ejecutar la acción. Pagos: devuelve el enlace de Wompi. */
+  confirm(proposalId: ID): Promise<ConfirmOutcome>;
+  /** Descarta la tarjeta sin cambiar nada. */
+  cancel(proposalId: ID): Promise<void>;
+  /** Borra las propuestas guardadas de la persona en el servidor. */
+  clearHistory(): Promise<void>;
 }
 
 export interface Repositories {

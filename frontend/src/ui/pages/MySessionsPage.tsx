@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useRepositories } from '@/application/RepositoriesContext';
 import { useSession } from '@/application/SessionContext';
@@ -38,7 +38,10 @@ export function MySessionsPage() {
   const gotSeat = unseenPromotions(turns.data ?? []).filter((e) => !dismissed.includes(e.id));
   const dismissSeat = (entryId: string) => { markPromotionSeen(entryId); setDismissed((d) => [...d, entryId]); };
   const agenda = useAsync(() => sessions.mine(id), [sessions, id]);
-  const autoSync = useCalendarAutoSync(account!, agenda.data && calendarSyncable(agenda.data), appUrl());
+  // Memoizado: el hook sincroniza cuando cambia la referencia. Sin memo, cada render crea un arreglo nuevo,
+  // se dispara otra sincronización, y esa actualización de estado vuelve a renderizar: un bucle que bloquea la navegación.
+  const syncable = useMemo(() => (agenda.data ? calendarSyncable(agenda.data) : undefined), [agenda.data]);
+  const autoSync = useCalendarAutoSync(account!, syncable, appUrl());
   const autoPendingIds = new Set(autoSync.plan.create.map((x) => x.id));
   const myPosts = useAsync(() => posts.list({ authorId: id }), [posts, id]);
   const myResponses = useAsync(() => posts.myResponses(id), [posts, id]);
