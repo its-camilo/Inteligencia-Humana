@@ -40,7 +40,8 @@ def in_days(days: float, hour: int = 10):
     return base.replace(hour=hour, minute=0, second=0, microsecond=0)
 
 
-def offer(author: Account, subj=None, days=3, hour=10, hours=1, capacity=1, price=10000, **extra) -> Post:
+def offer(author: Account, subj=None, days=3, hour=10, hours=1, capacity=1, price=0, **extra) -> Post:
+    """Oferta gratuita por defecto: así se agenda al instante. Con precio, el cupo se reserva hasta pagar."""
     start = in_days(days, hour)
     data = {'type': Post.Type.OFFER, 'subject': subj or subject(), 'title': 'Clase de prueba', 'description': '',
             'modality': Post.Modality.VIRTUAL, 'place': '', 'price': price, 'capacity': capacity,
@@ -49,9 +50,13 @@ def offer(author: Account, subj=None, days=3, hour=10, hours=1, capacity=1, pric
 
 
 def scheduled_session(tutor_acc: Account, learner: Account, days=3, hour=10, price=10000) -> TutoringSession:
-    """Oferta de un cupo tomada por el aprendiz: queda una tutoría programada."""
+    """Oferta de un cupo tomada por el aprendiz: queda una tutoría programada (sin cobro, sin pago registrado).
+
+    Con precio, `respond` solo apartaría el cupo; aquí se agenda directo (`charge=False`) para las pruebas
+    que no son del pago. El flujo con cobro está en tutoring/test_reservations.py.
+    """
     post = offer(tutor_acc, days=days, hour=hour, price=price)
-    services.respond(learner, post.pk, '')
+    services.respond(learner, post.pk, '', charge=False)
     return post.sessions.get()
 
 

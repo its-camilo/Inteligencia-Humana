@@ -2,10 +2,10 @@ import { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useRepositories } from '@/application/RepositoriesContext';
 import { useAsync } from '@/application/useAsync';
-import type { PaymentState } from '@/domain/types';
+import type { COP, PaymentState } from '@/domain/types';
 import { Button, ButtonLink, Notice } from '@/ui/components/controls';
 import { formatCOP } from '@/ui/lib/format';
-import { forgetPaying, recallPaying } from '@/ui/lib/payments';
+import { forgetPaying, parsePaying, recallPaying, type PayingTarget } from '@/ui/lib/payments';
 import s from './PaymentResultPage.module.css';
 
 const POLL_MS = 4_000;
@@ -32,18 +32,28 @@ const COPY: Record<PaymentState, { title: string; text: string; tone: 'success' 
   REFUNDED: { title: 'Dinero devuelto', text: 'Te devolvimos el pago completo de esta tutoría.', tone: 'success' },
 };
 
+type Outcome = { price: COP; myStatus?: PaymentState | null };
+
 /** A esta página vuelve Wompi después del pago (WOMPI_REDIRECT_URL = <sitio>/pago/resultado). */
 export function PaymentResultPage() {
   const { payments } = useRepositories();
   const [params] = useSearchParams();
-  const [sessionId] = useState(() => params.get('sesion') ?? recallPaying());
+  // De dónde venía el pago: un cupo apartado (reserva) o una tutoría ya agendada. La demo lo indica en la URL.
+  const [target] = useState<PayingTarget | null>(() => {
+    const reserva = params.get('reserva');
+    if (reserva) return { kind: 'reservation', id: reserva };
+    const sesion = params.get('sesion');
+    return sesion ? { kind: 'session', id: sesion } : parsePaying(recallPaying());
+  });
   // Wompi agrega `?id=<transacción>` a la dirección de regreso. Solo sirve para que el servidor la consulte a Wompi.
   const [transactionId] = useState(() => params.get('id') ?? undefined);
   // Cada consulta es también una confirmación: el servidor le pregunta a Wompi y no espera solo al webhook.
-  const info = useAsync(
-    () => (sessionId ? payments.confirm(sessionId, transactionId) : Promise.resolve(undefined)),
-    [payments, sessionId, transactionId],
-  );
+  const info = useAsync<Outcome | undefined>((): Promise<Outcome | undefined> => {
+    if (!target) return Promise.resolve(undefined);
+    return target.kind === 'reservation'
+      ? payments.confirmReservation(target.id, transactionId)
+      : payments.confirm(target.id, transactionId);
+  }, [payments, target, transactionId]);
   const polls = useRef(0);
   const state = info.data?.myStatus;
   const waiting = state === 'PENDING';
@@ -62,7 +72,7 @@ export function PaymentResultPage() {
   return (
     <div className={`container ${s.page}`}>
       <h1 className={s.title}>Resultado del pago</h1>
-      {!sessionId ? (
+      {!target ? (
         <Notice>Gracias. Para ver el estado de tu pago, entra a Mis tutorías.</Notice>
       ) : info.error ? (
         <Notice tone="error">{info.error.message}</Notice>

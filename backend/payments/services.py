@@ -5,17 +5,19 @@ entrega su cupo, el pago aprobado se reembolsa completo. Wompi es quien confirma
 """
 import logging
 import uuid
-from datetime import timedelta
 
 from django.conf import settings
 from django.db import transaction
+from django.db.models import Q
+from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework import status
 
 from accounts import audit
 from accounts.models import Account, AdminAuditLog
 from config.errors import DomainError
-from tutoring.models import SessionParticipant, TutoringSession
+from tutoring import services as tutoring_services
+from tutoring.models import Post, PostResponse, SessionParticipant, TutoringSession
 
 from . import wompi
 from .models import Payment
@@ -24,8 +26,10 @@ log = logging.getLogger(__name__)
 P = Payment.Status
 R = Payment.Refund
 FINAL = {P.APPROVED, P.DECLINED, P.VOIDED, P.ERROR}
-# Cuánto se reutiliza un checkout abierto y sin resultado antes de crear otro intento.
-CHECKOUT_TTL = timedelta(minutes=30)
+# Cuánto se reutiliza un checkout abierto y sin resultado antes de crear otro intento. Es el mismo plazo
+# con el que se aparta un cupo mientras se paga (tutoring.services.RESERVATION_TTL).
+CHECKOUT_TTL = tutoring_services.RESERVATION_TTL
+AWAITING = PostResponse.Status.AWAITING_PAYMENT
 
 
 def _learner_session(payer: Account, session_id: int) -> TutoringSession:
@@ -34,6 +38,23 @@ def _learner_session(payer: Account, session_id: int) -> TutoringSession:
     if not is_learner:
         raise DomainError('FORBIDDEN', 'Solo quien toma la tutoría la paga.', status.HTTP_403_FORBIDDEN)
     return session
+
+
+def reservation_learner_id(response: PostResponse) -> int:
+    """Quien paga: en una oferta, quien tomó el cupo; en una solicitud, quien la pidió."""
+    return response.responder_id if response.post.type == Post.Type.OFFER else response.post.author_id
+
+
+def _reservation_for_payer(payer: Account, response_id: int) -> PostResponse:
+    response = get_object_or_404(PostResponse.objects.select_related('post'), pk=response_id)
+    if reservation_learner_id(response) != payer.pk:
+        raise DomainError('FORBIDDEN', 'Solo quien toma la tutoría la paga.', status.HTTP_403_FORBIDDEN)
+    return response
+
+
+def _payer_payments_for_post(post: Post, payer: Account):
+    """Pagos de esta persona en una publicación: los de sus reservas y los de la tutoría ya agendada."""
+    return Payment.objects.filter(payer=payer).filter(Q(response__post=post) | Q(session__post=post))
 
 
 def paid_payment(session: TutoringSession, payer: Account) -> Payment | None:
@@ -51,6 +72,41 @@ def create_checkout(payer: Account, session_id: int) -> dict:
     # aprobó y el webhook no llegó, no se cobra dos veces. Va fuera de la transacción (es una llamada HTTP).
     sync_pending(Payment.objects.filter(session=session, payer=payer, status=P.PENDING))
     return _open_checkout(payer, session_id)
+
+
+def create_reservation_checkout(payer: Account, response_id: int) -> dict:
+    """Checkout de una reserva (cupo apartado mientras se paga). Misma regla de un solo cobro vigente."""
+    if not wompi.is_configured():
+        raise DomainError('PAYMENTS_DISABLED', 'Los pagos en línea no están disponibles por ahora.',
+                          status.HTTP_503_SERVICE_UNAVAILABLE)
+    response = _reservation_for_payer(payer, response_id)
+    _ensure_reservation_open(response)
+    # Antes de abrir otro cobro se pregunta a Wompi por los intentos pendientes (igual que en una tutoría).
+    sync_pending(Payment.objects.filter(response=response, payer=payer, status=P.PENDING))
+    return _open_reservation_checkout(payer, response_id)
+
+
+def _ensure_reservation_open(response: PostResponse) -> None:
+    if response.status != AWAITING or response.payment_due_at is None or response.payment_due_at <= timezone.now():
+        raise DomainError('RESERVATION_EXPIRED',
+                          'La reserva ya no está vigente: venció o la tutoría ya se confirmó o se cerró.',
+                          status.HTTP_409_CONFLICT)
+
+
+@transaction.atomic
+def _open_reservation_checkout(payer: Account, response_id: int) -> dict:
+    response = PostResponse.objects.select_for_update().select_related('post').get(pk=response_id)
+    _ensure_reservation_open(response)
+    price = response.post.price
+    if price <= 0:
+        raise DomainError('FREE', 'Esta tutoría no tiene costo.')
+    fresh = timezone.now() - CHECKOUT_TTL
+    payment = Payment.objects.filter(response=response, payer=payer, status=P.PENDING, created_at__gte=fresh).first()
+    if payment is None:
+        reference = f'IH{response.post_id}-{payer.pk}-{uuid.uuid4().hex[:10]}'
+        payment = Payment.objects.create(response=response, payer=payer, reference=reference,
+                                         amount_in_cents=price * 100)
+    return _checkout_payload(payment)
 
 
 def _checkout_payload(payment: Payment) -> dict:
@@ -85,7 +141,16 @@ def _open_checkout(payer: Account, session_id: int) -> dict:
 
 def my_status(session: TutoringSession, payer: Account) -> str:
     """Estado para el aprendiz: NOT_PAID, PENDING, PAID, DECLINED, REFUND_PENDING o REFUNDED."""
-    latest = Payment.objects.filter(session=session, payer=payer).order_by('-id')
+    return _status_of(Payment.objects.filter(session=session, payer=payer))
+
+
+def my_status_for_post(post: Post, payer: Account) -> str:
+    """Mismo estado que `my_status`, pero sirve antes de que exista tutoría (reserva sin pagar)."""
+    return _status_of(_payer_payments_for_post(post, payer))
+
+
+def _status_of(payments) -> str:
+    latest = payments.order_by('-id')
     paid = (latest.filter(status=P.APPROVED, refund_status=R.NONE).first()  # el cobro vigente manda sobre un duplicado
             or latest.filter(status=P.APPROVED).first() or latest.filter(status=P.VOIDED).first())
     if paid:
@@ -104,8 +169,17 @@ def my_status(session: TutoringSession, payer: Account) -> str:
 
 @transaction.atomic
 def apply_transaction_event(transaction_data: dict) -> Payment | None:
-    """Aplica el estado que Wompi reporta. Ignora lo que no reconoce o no cuadra (monto, moneda)."""
-    payment = Payment.objects.select_for_update().filter(reference=transaction_data.get('reference', '')).first()
+    """Aplica el estado que Wompi reporta. Ignora lo que no reconoce o no cuadra (monto, moneda).
+
+    Un pago aprobado de una reserva confirma el cupo (ver tutoring). Si el cupo ya no se puede confirmar,
+    el pago se reembolsa completo. Un pago rechazado o con error libera la reserva si no hay otro intento.
+    """
+    reference = transaction_data.get('reference', '')
+    # Orden de bloqueo: primero la publicación (como en tutoring) y después el pago.
+    post_id = Payment.objects.filter(reference=reference).values_list('response__post_id', flat=True).first()
+    if post_id is not None:
+        Post.objects.select_for_update().filter(pk=post_id).first()
+    payment = Payment.objects.select_for_update().filter(reference=reference).first()
     if payment is None:
         log.warning('Wompi: evento con referencia desconocida')
         return None
@@ -124,18 +198,39 @@ def apply_transaction_event(transaction_data: dict) -> Payment | None:
     refund_now = False
     if new == P.APPROVED:
         payment.paid_at = timezone.now()
-        # Se bloquean los pagos de esta persona en esta tutoría para que dos aprobaciones simultáneas no pasen ambas.
-        siblings = list(Payment.objects.select_for_update().filter(session_id=payment.session_id, payer_id=payment.payer_id))
-        duplicate = any(o.pk != payment.pk and o.status == P.APPROVED and o.refund_status == R.NONE for o in siblings)
-        if duplicate or payment.session.status == TutoringSession.Status.CANCELLED:
-            # Segundo cobro (o pagó mientras cancelaban): queda aprobado pero ya "por reembolsar".
-            payment.refund_status, refund_now = R.PENDING, True
+        if payment.response_id is not None:
+            # Pago de una reserva: el cupo se confirma aquí. Si no se puede, `session` queda vacía y se reembolsa.
+            session = tutoring_services.confirm_paid_reservation(payment.response_id, payment.payer_id)
+            payment.session = session
+        refund_now = payment.session_id is None
+        if payment.session_id is not None:
+            # Se bloquean los pagos de esta persona en esta tutoría para que dos aprobaciones simultáneas no pasen ambas.
+            siblings = list(Payment.objects.select_for_update().filter(session_id=payment.session_id,
+                                                                       payer_id=payment.payer_id))
+            duplicate = any(o.pk != payment.pk and o.status == P.APPROVED and o.refund_status == R.NONE for o in siblings)
+            refund_now = duplicate or payment.session.status == TutoringSession.Status.CANCELLED
+        if refund_now:
+            # Segundo cobro, cupo perdido o pagó mientras cancelaban: queda aprobado pero ya "por reembolsar".
+            payment.refund_status = R.PENDING
     if new == P.VOIDED and payment.refund_status != R.REFUNDED:
         payment.refund_status, payment.refunded_at = R.REFUNDED, timezone.now()  # Wompi anuló el cobro
     payment.save()
+    if new in (P.DECLINED, P.ERROR) and payment.response_id is not None:
+        others_pending = Payment.objects.filter(response_id=payment.response_id, status=P.PENDING).exclude(pk=payment.pk)
+        if not others_pending.exists():
+            tutoring_services.release_if_unpaid(payment.response_id)
     if refund_now:
         transaction.on_commit(lambda pk=payment.pk: attempt_refund(pk))
     return payment
+
+
+def reservation_payments_data(response: PostResponse, user: Account) -> dict:
+    """Estado de pago de una reserva para quien la paga. Sirve también después de confirmada la tutoría."""
+    post = response.post
+    data = {'response_id': str(response.pk), 'status': response.status, 'price': post.price,
+            'currency': 'COP', 'payment_due_at': response.payment_due_at,
+            'my_status': my_status_for_post(post, user)}
+    return data
 
 
 # ---------- Confirmación contra Wompi ----------
@@ -192,6 +287,24 @@ def confirm_return(payer: Account, session_id: int, transaction_id: str = '') ->
                     apply_transaction_event(tx)
         sync_pending(mine)
     return session
+
+
+def confirm_reservation_return(payer: Account, response_id: int, transaction_id: str = '') -> dict:
+    """Al volver del checkout de una reserva: igual que `confirm_return`, pero sobre la reserva."""
+    response = _reservation_for_payer(payer, response_id)
+    if wompi.is_configured():
+        mine = _payer_payments_for_post(response.post, payer)
+        if transaction_id:
+            try:
+                tx = wompi.fetch_transaction(transaction_id)
+            except wompi.WompiError as e:
+                log.warning('Wompi: no se pudo consultar la transacción de regreso (%s)', e)
+            else:
+                if mine.filter(reference=tx.get('reference', '')).exists():
+                    apply_transaction_event(tx)
+        sync_pending(mine)
+    response.refresh_from_db()
+    return reservation_payments_data(response, payer)
 
 
 # ---------- Reembolsos ----------

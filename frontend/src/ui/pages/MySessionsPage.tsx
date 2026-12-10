@@ -11,6 +11,7 @@ import { CalendarAutoSync } from '@/ui/components/CalendarAutoSync';
 import { markPromotionSeen, unseenPromotions } from '@/application/promotions';
 import { ReviewBox } from '@/ui/components/Rating';
 import { PaymentBox } from '@/ui/components/PaymentBox';
+import { ReservationPayments } from '@/ui/components/ReservationPayments';
 import { TutorPayoutBox } from '@/ui/components/TutorPayoutBox';
 import { LearnerPayoutNote } from '@/ui/components/LearnerPayoutNote';
 import { ReschedulePanel, canReschedule } from '@/ui/components/ReschedulePanel';
@@ -23,7 +24,8 @@ const POST_STATUS: Record<PostStatus, string> = {
   OPEN: 'Abierta', FULL: 'Agendada', CANCELLED: 'Retirada', EXPIRED: 'Vencida', DECLINED: 'Rechazada por el tutor',
 };
 const RESPONSE_STATUS: Record<ResponseStatus, string> = {
-  PENDING: 'Esperando respuesta', ACCEPTED: 'Confirmada', REJECTED: 'No elegida', WITHDRAWN: 'Retirada',
+  PENDING: 'Esperando respuesta', AWAITING_PAYMENT: 'Esperando pago', ACCEPTED: 'Confirmada', REJECTED: 'No elegida',
+  WITHDRAWN: 'Retirada', RELEASED: 'Reserva vencida',
 };
 
 export function MySessionsPage() {
@@ -103,6 +105,8 @@ export function MySessionsPage() {
           </ul>
         </section>
       ) : null}
+
+      <ReservationPayments />
 
       <section className={s.section} aria-labelledby="agenda">
         <h2 id="agenda" className={s.h2}>Agenda</h2>

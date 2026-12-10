@@ -124,7 +124,11 @@ export interface Post {
   targetTutorId?: ID | null;
 }
 
-export type ResponseStatus = 'PENDING' | 'ACCEPTED' | 'REJECTED' | 'WITHDRAWN';
+/**
+ * AWAITING_PAYMENT: el cupo está apartado mientras la persona paga (no hay tutoría todavía).
+ * RELEASED: la reserva venció sin pago y el cupo quedó libre.
+ */
+export type ResponseStatus = 'PENDING' | 'AWAITING_PAYMENT' | 'ACCEPTED' | 'REJECTED' | 'WITHDRAWN' | 'RELEASED';
 
 /** Postulación (tutor → REQUEST) o inscripción (aprendiz → OFFER). */
 export interface PostResponse {
@@ -135,6 +139,17 @@ export interface PostResponse {
   status: ResponseStatus;
   createdAt: ISODateTime;
   respondedAt?: ISODateTime;
+  /** Hasta cuándo se aparta el cupo mientras se paga (solo con AWAITING_PAYMENT). */
+  paymentDueAt?: ISODateTime | null;
+}
+
+/** Lo que devuelve tomar un cupo o elegir a alguien. Con AWAITING_PAYMENT, toca llevar a pagar. */
+export interface ReservationResult {
+  id: ID;
+  postId: ID;
+  status: ResponseStatus;
+  paymentDueAt?: ISODateTime | null;
+  price: COP;
 }
 
 export type SessionStatus = 'SCHEDULED' | 'COMPLETED' | 'CANCELLED';
@@ -309,6 +324,32 @@ export interface SessionPayments {
   payments: PaymentRecord[];
   /** Solo para el aprendiz. */
   myStatus?: PaymentState;
+}
+
+/** Cupo apartado que espera pago, visto por quien paga (LEARNER) o por quien recibe la tutoría (TUTOR). */
+export interface PaidReservation {
+  /** Id de la postulación o de la inscripción que se está pagando. */
+  id: ID;
+  myRole: ParticipantRole;
+  status: ResponseStatus;
+  price: COP;
+  currency: string;
+  paymentDueAt: ISODateTime;
+  post: PostView;
+  learnerName: string;
+  tutorName: string;
+  /** Solo para quien paga. */
+  myStatus?: PaymentState | null;
+}
+
+/** Estado de pago de una reserva (después del checkout o al volver de Wompi). */
+export interface ReservationPayment {
+  responseId: ID;
+  status: ResponseStatus;
+  price: COP;
+  currency: string;
+  paymentDueAt?: ISODateTime | null;
+  myStatus: PaymentState;
 }
 
 export interface CheckoutLink {

@@ -36,7 +36,7 @@ class TutoringFlowTests(APITestCase):
 
     def publish(self, author, **extra):
         body = {'type': 'REQUEST', 'subject_id': self.subject.pk, 'title': 'Integrales por partes',
-                'modality': 'VIRTUAL', 'price': 30000, 'capacity': 1,
+                'modality': 'VIRTUAL', 'price': 0, 'capacity': 1,
                 'starts_at': self.start.isoformat(), 'ends_at': (self.start + timedelta(hours=2)).isoformat(), **extra}
         return self.as_user(author).post('/api/posts/', body, format='json')
 
@@ -116,7 +116,7 @@ class TutoringFlowTests(APITestCase):
                                         starts_at=self.start - timedelta(hours=1),
                                         ends_at=self.start + timedelta(hours=4))
         body = {'subject_id': self.subject.pk, 'title': 'Repaso de derivadas', 'modality': 'VIRTUAL',
-                'price': 20000, 'starts_at': self.start.isoformat(),
+                'price': 0, 'starts_at': self.start.isoformat(),
                 'ends_at': (self.start + timedelta(hours=1)).isoformat()}
         r = self.as_user(self.learner).post(f'/api/tutors/{self.tutor.pk}/requests/', body, format='json')
         self.assertEqual(r.status_code, 201)

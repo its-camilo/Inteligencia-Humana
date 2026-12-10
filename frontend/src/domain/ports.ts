@@ -8,6 +8,7 @@ import type {
   PostResponseView, PostView, Reschedule, SessionPayments, SessionView, Subject, SyntheticDataStatus,
   TutorApproval, TutorCard, TutorFilters, TutorProfile, TutorReview, PublicAccountDetail, WaitlistEntry,
   ISODateTime, AdminPayout, LearnerPayoutView, PayoutStatus, TutorPayoutView,
+  PaidReservation, ReservationPayment, ReservationResult,
 } from './types';
 import type { AccountDetailsDraft, DirectRequestDraft, PostDraft } from './rules';
 import type { CalendarEvent } from './calendar';
@@ -85,9 +86,10 @@ export interface PostRepository {
   create(authorId: ID, draft: PostDraft): Promise<PostView>;
   cancel(actorId: ID, postId: ID): Promise<void>;
   responses(actorId: ID, postId: ID): Promise<PostResponseView[]>;
-  respond(actorId: ID, postId: ID, message: string): Promise<void>;
+  /** Toma un cupo de una oferta o postula a una solicitud. Con precio, el cupo queda apartado hasta pagar. */
+  respond(actorId: ID, postId: ID, message: string): Promise<ReservationResult>;
   withdraw(actorId: ID, responseId: ID): Promise<void>;
-  /** Acepta una postulación: crea/actualiza la tutoría y verifica cruces (BR-09, BR-10). */
+  /** Acepta una postulación y verifica cruces (BR-09, BR-10). Con precio, la tutoría queda reservada hasta que se pague. */
   accept(actorId: ID, responseId: ID): Promise<void>;
   myResponses(actorId: ID): Promise<(PostResponseView & { post: PostView })[]>;
   /** Solicitud directa a un tutor, dentro de su disponibilidad (HU-08). */
@@ -194,6 +196,12 @@ export interface PaymentsRepository {
    * lo mismo que `forSession`. `transactionId` es el `id` que Wompi agrega a la dirección de regreso.
    */
   confirm(sessionId: ID, transactionId?: string): Promise<SessionPayments>;
+  /** Checkout de un cupo apartado (reserva). Solo quien toma la tutoría la paga. */
+  checkoutReservation(responseId: ID): Promise<CheckoutLink>;
+  /** Como `confirm`, pero para una reserva. */
+  confirmReservation(responseId: ID, transactionId?: string): Promise<ReservationPayment>;
+  /** Reservas que esperan pago: las mías como aprendiz (con estado de pago) y las de mis tutorías como tutor. */
+  myReservations(): Promise<PaidReservation[]>;
 }
 
 /** Pago manual a tutores: lo que ve cada persona de su tutoría. La opinión del aprendiz es su reseña (ReviewsRepository). */

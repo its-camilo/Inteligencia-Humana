@@ -33,12 +33,12 @@ class Base(APITestCase):
     def direct_request(self):
         return services.create_direct_request(self.learner, self.tutor, {
             'subject': self.subj, 'title': 'Cálculo', 'description': '', 'modality': Post.Modality.VIRTUAL, 'place': '',
-            'price': 10000, 'starts_at': self.start, 'ends_at': self.start + timedelta(hours=1)})
+            'price': 0, 'starts_at': self.start, 'ends_at': self.start + timedelta(hours=1)})
 
     def open_request(self):
         return services.create_post(self.learner, {
             'type': Post.Type.REQUEST, 'subject': self.subj, 'title': 'Necesito álgebra', 'description': '',
-            'modality': Post.Modality.VIRTUAL, 'place': '', 'price': 10000, 'capacity': 1,
+            'modality': Post.Modality.VIRTUAL, 'place': '', 'price': 0, 'capacity': 1,
             'starts_at': self.start, 'ends_at': self.start + timedelta(hours=1)})
 
 

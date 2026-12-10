@@ -62,16 +62,21 @@ class PostResponse(models.Model):
 
     class Status(models.TextChoices):
         PENDING = 'PENDING', 'Pendiente'
+        # Reserva: el cupo está apartado mientras la persona paga. No hay sesión ni participante todavía.
+        AWAITING_PAYMENT = 'AWAITING_PAYMENT', 'Esperando pago'
         ACCEPTED = 'ACCEPTED', 'Aceptada'
         REJECTED = 'REJECTED', 'No elegida'
         WITHDRAWN = 'WITHDRAWN', 'Retirada'
+        # La reserva venció sin pago y el cupo se liberó (solo en ofertas y solicitudes directas).
+        RELEASED = 'RELEASED', 'Reserva vencida'
 
     post = models.ForeignKey(Post, on_delete=models.CASCADE, related_name='responses')
     responder = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='responses')
     message = models.CharField(max_length=255, blank=True)
-    status = models.CharField(max_length=9, choices=Status.choices, default=Status.PENDING)
+    status = models.CharField(max_length=16, choices=Status.choices, default=Status.PENDING)
     created_at = models.DateTimeField(auto_now_add=True)
     responded_at = models.DateTimeField(null=True, blank=True)
+    payment_due_at = models.DateTimeField(null=True, blank=True, help_text='Hasta cuándo se aparta el cupo mientras se paga (solo con status AWAITING_PAYMENT).')
 
     class Meta:
         verbose_name = 'postulación'
