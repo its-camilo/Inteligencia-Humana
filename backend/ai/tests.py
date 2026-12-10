@@ -590,10 +590,13 @@ class RagTests(EngineBase):
                 self.assert_falls_back(rag_reply(text, [self.pick_ana()]))
 
     def test_real_schedule_is_accepted_in_24h_and_12h(self):
-        slot = timezone.localtime(self.ana.tutor_profile.availability.first().starts_at)
-        for hour in (f'{slot:%H:%M}', f'{slot.hour % 12 or 12}'):
+        weekly = self.ana.tutor_profile.availability.first()
+        today = timezone.localdate()
+        day = today + timedelta(days=((weekly.weekday or 0) - today.weekday()) % 7)  # próximo día de esa franja
+        start = weekly.start_time
+        for hour in (f'{start:%H:%M}', f'{start.hour % 12 or 12}'):
             with self.subTest(hour=hour):
-                text = f'Ana Calculo está libre el {slot:%d/%m} a las {hour}.'
+                text = f'Ana Calculo está libre el {day:%d/%m} a las {hour}.'
                 r, _ = self.ask_with(rag_reply(text, [self.pick_ana()]))
                 self.assertEqual(r.data['source'], 'rag')
 

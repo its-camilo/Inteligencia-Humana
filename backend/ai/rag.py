@@ -18,6 +18,7 @@ from datetime import datetime, timedelta
 from django.conf import settings
 from django.utils import timezone
 
+from accounts.availability import DAY_NAMES
 from accounts.models import Account
 from catalog.models import Subject
 from config.search import fold_text
@@ -75,6 +76,12 @@ def _local(value) -> datetime:
     return timezone.localtime(dt)
 
 
+def _weekly_text(slot: dict) -> str:
+    """Franja semanal de la API: 'lunes 14:00-16:00' o 'todos los días 14:00-16:00'."""
+    day = DAY_NAMES[slot['weekday']] if slot['weekday'] is not None else 'todos los días'
+    return f"{day} {slot['start_time']}-{slot['end_time']}"
+
+
 def _slot_text(starts_at, ends_at) -> str:
     a, b = _local(starts_at), _local(ends_at)
     return f'{a:%Y-%m-%d} {a:%H:%M}-{b:%H:%M}'
@@ -82,16 +89,15 @@ def _slot_text(starts_at, ends_at) -> str:
 
 def build_context(tutors: list[dict], offers: list[dict]) -> dict:
     """Lo recuperado, reducido a lo que el modelo necesita. Nunca correos, teléfonos ni descripciones."""
-    now = timezone.now()
     names = dict(Subject.objects.values_list('id', 'name'))
     out_tutors = []
     for t in tutors:
         profile = t.get('tutor_profile') or {}
-        slots = [s for s in profile.get('availability', []) if _local(s['ends_at']) > now][:MAX_SLOTS]
+        slots = profile.get('availability', [])[:MAX_SLOTS]
         out_tutors.append({
             'id': str(t['id']), 'name': t['full_name'], 'completed_tutorings': t.get('completed_tutorings', 0),
             'subjects': [names[int(i)] for i in profile.get('subject_ids', []) if int(i) in names],
-            'availability': [_slot_text(s['starts_at'], s['ends_at']) for s in slots]})
+            'availability': [_weekly_text(s) for s in slots]})
     out_offers = []
     for p in offers:
         spots = max(int(p['capacity']) - int(p['accepted_count']), 0)

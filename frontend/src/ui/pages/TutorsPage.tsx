@@ -4,9 +4,8 @@ import { useRepositories } from '@/application/RepositoriesContext';
 import { useAsync } from '@/application/useAsync';
 import { useCatalog } from '@/application/useCatalog';
 import type { TutorCard, TutorFilters } from '@/domain/types';
-import { AssistantBox } from '@/ui/components/AssistantBox';
 import { Avatar, Button, ButtonLink } from '@/ui/components/controls';
-import { academicLine, formatDayShort, formatRange, reputationLine } from '@/ui/lib/format';
+import { academicLine, formatSlot, reputationLine, WEEKDAYS } from '@/ui/lib/format';
 import s from './TutorsPage.module.css';
 
 /** HU-06: buscar tutores por materia, día disponible o palabra. */
@@ -16,7 +15,8 @@ export function TutorsPage() {
   const [params, setParams] = useSearchParams();
   const filters: TutorFilters = {
     subjectId: params.get('materia') ?? undefined,
-    date: params.get('dia') ?? undefined,
+    // Enlaces viejos traían una fecha (yyyy-mm-dd): solo se acepta un día de la semana, "0" a "6".
+    weekday: /^[0-6]$/.test(params.get('dia') ?? '') ? params.get('dia') ?? undefined : undefined,
     text: params.get('q') ?? undefined,
   };
   const key = params.toString();
@@ -48,8 +48,6 @@ export function TutorsPage() {
         </p>
       </header>
 
-      <AssistantBox />
-
       <div className={s.filters} role="search" aria-label="Buscar tutores">
         <label className={s.field}>
           <span className="visually-hidden">Materia</span>
@@ -64,7 +62,10 @@ export function TutorsPage() {
         </label>
         <label className={s.field}>
           <span className={s.inlineLabel}>Disponible el</span>
-          <input type="date" value={filters.date ?? ''} onChange={(e) => update('dia', e.target.value || null)} />
+          <select value={filters.weekday ?? ''} onChange={(e) => update('dia', e.target.value || null)}>
+            <option value="">Cualquier día</option>
+            {WEEKDAYS.map((name, i) => <option key={name} value={String(i)}>{name}</option>)}
+          </select>
         </label>
         <label className={s.text}>
           <span className="visually-hidden">Buscar por nombre o tema</span>
@@ -96,8 +97,6 @@ export function TutorsPage() {
 }
 
 function TutorItem({ tutor, subjectName }: { tutor: TutorCard; subjectName(id: string): string | undefined }) {
-  const now = Date.now();
-  const next = tutor.tutorProfile.availability.find((x) => new Date(x.endsAt).getTime() > now);
   return (
     <li>
       <Link to={`/tutores/${tutor.id}`} className={s.card}>
@@ -115,7 +114,9 @@ function TutorItem({ tutor, subjectName }: { tutor: TutorCard; subjectName(id: s
         </ul>
         {tutor.tutorProfile.bio ? <p className={s.bio}>{tutor.tutorProfile.bio}</p> : null}
         <p className={s.next}>
-          {next ? <>Próxima franja: <strong>{formatDayShort(next.startsAt)}, {formatRange(next.startsAt, next.endsAt)}</strong></> : 'Sin franjas publicadas'}
+          {tutor.tutorProfile.availability.length
+            ? <>Disponible: <strong>{tutor.tutorProfile.availability.map(formatSlot).join(' · ')}</strong></>
+            : 'Sin franjas publicadas'}
         </p>
       </Link>
     </li>

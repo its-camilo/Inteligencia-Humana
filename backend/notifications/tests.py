@@ -289,7 +289,8 @@ class DeliveryTests(Base):
         self.assertEqual((row.status, row.attempts), (S.FAILED, services.MAX_ATTEMPTS))
         self.assertEqual(report.failed, 2)
         _, sender = self.run_at(now)
-        self.assertEqual(sender.sent, [])
+        # Los recordatorios de 24 h pueden vencer en este salto; la confirmación fallida no se reintenta.
+        self.assertEqual([s for _, s, _ in sender.sent if s.startswith('Tutoría agendada')], [])
 
     def test_permanent_failure_is_not_retried(self):
         report, _ = self.run_at(timezone.now() + timedelta(minutes=1), FakeSender(gmail.GmailError('400', retryable=False)))

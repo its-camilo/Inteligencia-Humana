@@ -30,17 +30,20 @@
 .text { flex: 1 1 200px; }
 .text input { width: 100%; }
 
-/* Volantes en columnas: alturas distintas, como en una cartelera real. */
+/* Volantes en columnas con alturas distintas, como en una cartelera real.
+   Se usa cuadrícula y no `columns`: el layout multicolumna corta a la fuerza la sombra y la
+   rotación de cada volante en el borde de su columna, y eso dibujaba líneas rectas sueltas. */
 .wall {
   list-style: none;
   margin: 0;
   padding: 0;
-  columns: 3 300px;
-  column-gap: var(--s-6);
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr));
+  gap: var(--s-7) var(--s-6);
+  align-items: start;
 }
 .wall li {
-  break-inside: avoid;
-  margin-bottom: var(--s-7);
+  min-width: 0;
 }
 
 .empty {

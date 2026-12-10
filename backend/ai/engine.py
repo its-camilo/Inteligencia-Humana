@@ -9,6 +9,7 @@ from datetime import date, datetime, time, timedelta
 from django.db.models import Count, Q
 from django.utils import timezone
 
+from accounts.availability import describe, slot_on_day
 from accounts.models import Account, TutorProfile
 from accounts.serializers import TutorCardSerializer
 from catalog.models import Subject
@@ -63,6 +64,21 @@ def _overlaps_window(starts, ends, f: Filters) -> bool:
     return False
 
 
+def _slot_fits(slot, f: Filters) -> bool:
+    """¿La franja semanal se repite en la fecha o parte del día pedidas?
+
+    Sin fecha se mira la semana que viene: cualquier día que la franja cubra cuenta.
+    """
+    tz = timezone.get_current_timezone()
+    days = _days(f) if f.date_from else [timezone.localdate() + timedelta(days=i) for i in range(7)]
+    for day in days:
+        if not slot_on_day(slot, day):
+            continue
+        if _overlaps_window(datetime.combine(day, slot.start_time, tz), datetime.combine(day, slot.end_time, tz), f):
+            return True
+    return False
+
+
 def _money(value: int) -> str:
     return '$' + f'{value:,}'.replace(',', '.')
 
@@ -104,7 +120,7 @@ def _find_offers(f: Filters, viewer: Account, limit: int) -> list[Post]:
     return offers[:limit]
 
 
-def _score_tutor(tutor: Account, f: Filters, offers_by_author: dict, favorites: set, now) -> tuple[int, list[str]]:
+def _score_tutor(tutor: Account, f: Filters, offers_by_author: dict, favorites: set) -> tuple[int, list[str]]:
     """Puntaje y razones en lenguaje cotidiano. Mayor es mejor."""
     profile = tutor.tutor_profile
     score, reasons = 0, []
@@ -113,12 +129,11 @@ def _score_tutor(tutor: Account, f: Filters, offers_by_author: dict, favorites: 
     if matched:
         score += 40
         reasons.append('Enseña ' + ', '.join(matched))
-    future = [s for s in profile.availability.all() if s.ends_at > now]
-    fitting = [s for s in future if _overlaps_window(s.starts_at, s.ends_at, f)] if f.has_schedule else future
+    slots = list(profile.availability.all())
+    fitting = [s for s in slots if _slot_fits(s, f)] if f.has_schedule else slots
     if f.has_schedule and fitting:
         score += 25
-        local = timezone.localtime(fitting[0].starts_at)
-        reasons.append(f'Tiene horario libre el {local:%d/%m} a las {local:%H:%M}')
+        reasons.append(f'Tiene horario libre {describe(fitting[0])}')
     elif fitting:
         score += 10
         reasons.append('Tiene horarios disponibles')
@@ -138,21 +153,19 @@ def _score_tutor(tutor: Account, f: Filters, offers_by_author: dict, favorites: 
 
 
 def _run(f: Filters, viewer: Account, limit: int) -> Result:
-    now = timezone.now()
     result = Result()
     if f.kind != 'tutors':
         result.offers = _find_offers(f, viewer, limit)
     if f.kind != 'offers':
         tutors = list(_tutor_queryset(f).exclude(pk=viewer.pk))
         if f.has_schedule:  # con fecha o franja pedida, solo tutores con un horario que encaje
-            tutors = [t for t in tutors if any(s.ends_at > now and _overlaps_window(s.starts_at, s.ends_at, f)
-                                               for s in t.tutor_profile.availability.all())]
+            tutors = [t for t in tutors if any(_slot_fits(s, f) for s in t.tutor_profile.availability.all())]
         author_ids = [t.pk for t in tutors]
         offers_by_author: dict[int, list] = {}
         for p in _offer_queryset(replace(f, max_price=None)).filter(author_id__in=author_ids):
             offers_by_author.setdefault(p.author_id, []).append(p)
         favorites = set(viewer.favorite_tutors.values_list('tutor_id', flat=True))
-        scored = [(_score_tutor(t, f, offers_by_author, favorites, now), t) for t in tutors]
+        scored = [(_score_tutor(t, f, offers_by_author, favorites), t) for t in tutors]
         scored.sort(key=lambda x: (-x[0][0], x[1].full_name))
         for (score, reasons), tutor in scored[:limit]:
             result.tutors.append({**TutorCardSerializer(tutor).data, 'score': score, 'reasons': reasons})

@@ -4,10 +4,10 @@ import { useRepositories } from '@/application/RepositoriesContext';
 import { useSession } from '@/application/SessionContext';
 import { useAction } from '@/application/useAsync';
 import { useCatalog } from '@/application/useCatalog';
-import { approvalOf, toDate, validateAccountDetails } from '@/domain/rules';
+import { approvalOf, validateAccountDetails } from '@/domain/rules';
 import type { AvailabilitySlot } from '@/domain/types';
-import { Avatar, Button, Notice, TextArea, TextField } from '@/ui/components/controls';
-import { formatDay, formatRange, reputationLine } from '@/ui/lib/format';
+import { Avatar, Button, Notice, SelectField, TextArea, TextField } from '@/ui/components/controls';
+import { formatSlot, reputationLine, WEEKDAYS } from '@/ui/lib/format';
 import s from './ProfilePage.module.css';
 
 export function ProfilePage() {
@@ -21,7 +21,9 @@ export function ProfilePage() {
   const [bio, setBio] = useState(tp?.bio ?? '');
   const [subjectIds, setSubjectIds] = useState<string[]>(tp?.subjectIds ?? []);
   const [slots, setSlots] = useState<AvailabilitySlot[]>(tp?.availability ?? []);
-  const [slot, setSlot] = useState({ date: '', from: '14:00', to: '16:00' });
+  // Día: 'ALL' (todos los días) o '0'..'6' (lunes a domingo). Por defecto, todos los días de 2:00 a 4:00 p. m.
+  const [slot, setSlot] = useState({ day: 'ALL', from: '14:00', to: '16:00' });
+  const slotInvalid = !slot.from || !slot.to || slot.to <= slot.from;
   const [saved, setSaved] = useState(false);
   const save = useAction(profiles.saveTutorProfile);
 
@@ -43,12 +45,10 @@ export function ProfilePage() {
     setSubjectIds((xs) => (xs.includes(id) ? xs.filter((x) => x !== id) : [...xs, id]));
 
   const addSlot = () => {
-    if (!slot.date) return;
-    const startsAt = toDate(slot.date, slot.from);
-    const endsAt = toDate(slot.date, slot.to);
-    if (endsAt <= startsAt) return;
-    setSlots((xs) => [...xs, { id: `new-${Date.now()}`, startsAt: startsAt.toISOString(), endsAt: endsAt.toISOString() }]
-      .sort((a, b) => a.startsAt.localeCompare(b.startsAt)));
+    if (slotInvalid) return;
+    const weekday = slot.day === 'ALL' ? null : Number(slot.day);
+    setSlots((xs) => [...xs, { id: `new-${Date.now()}`, weekday, startTime: slot.from, endTime: slot.to }]
+      .sort((a, b) => (a.weekday ?? -1) - (b.weekday ?? -1) || a.startTime.localeCompare(b.startTime)));
   };
 
   const submitDetails = async (e: FormEvent) => {
@@ -136,24 +136,31 @@ export function ProfilePage() {
 
           <div>
             <p className={s.label}>Disponibilidad</p>
-            <p className={s.muted}>Franjas en las que puedes dar tutorías. Se muestran en tu perfil público.</p>
+            <p className={s.muted}>
+              Horarios que se repiten cada semana, en los que puedes dar tutorías. Se muestran en tu perfil público.
+              Si no eliges un día, la franja aplica todos los días.
+            </p>
             {slots.length ? (
               <ul className={s.slots}>
                 {slots.map((x) => (
                   <li key={x.id}>
-                    <span>{formatDay(x.startsAt)}, {formatRange(x.startsAt, x.endsAt)}</span>
+                    <span>{formatSlot(x)}</span>
                     <button type="button" className={s.remove} onClick={() => setSlots((xs) => xs.filter((y) => y.id !== x.id))}>
-                      Quitar<span className="visually-hidden"> franja del {formatDay(x.startsAt)}</span>
+                      Quitar<span className="visually-hidden"> franja {formatSlot(x)}</span>
                     </button>
                   </li>
                 ))}
               </ul>
             ) : null}
             <div className={s.addSlot}>
-              <TextField label="Día" type="date" value={slot.date} onChange={(e) => setSlot({ ...slot, date: e.target.value })} />
+              <SelectField label="Día de la semana" value={slot.day} onChange={(e) => setSlot({ ...slot, day: e.target.value })}>
+                <option value="ALL">Todos los días</option>
+                {WEEKDAYS.map((name, i) => <option key={name} value={String(i)}>{name}</option>)}
+              </SelectField>
               <TextField label="Desde" type="time" value={slot.from} onChange={(e) => setSlot({ ...slot, from: e.target.value })} />
-              <TextField label="Hasta" type="time" value={slot.to} onChange={(e) => setSlot({ ...slot, to: e.target.value })} />
-              <Button tone="ghost" onClick={addSlot} disabled={!slot.date}>Agregar franja</Button>
+              <TextField label="Hasta" type="time" value={slot.to} error={slotInvalid ? 'Debe ser después de la hora de inicio.' : undefined}
+                onChange={(e) => setSlot({ ...slot, to: e.target.value })} />
+              <Button tone="ghost" onClick={addSlot} disabled={slotInvalid}>Agregar franja</Button>
             </div>
           </div>
         </fieldset>
