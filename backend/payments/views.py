@@ -1,6 +1,8 @@
 import logging
 
 from django.conf import settings
+from django.db.models import Q
+from django.utils import timezone
 from rest_framework import permissions, serializers, status
 from rest_framework.response import Response
 from rest_framework.throttling import ScopedRateThrottle
@@ -8,7 +10,10 @@ from rest_framework.views import APIView
 
 from accounts.permissions import IsPlatformAdmin
 from config.errors import DomainError
-from tutoring.models import SessionParticipant, TutoringSession
+from tutoring import services as tutoring_services
+from tutoring.models import Post, PostResponse, SessionParticipant, TutoringSession
+from tutoring.serializers import PostViewSerializer
+from tutoring.views import posts_by_id
 
 from . import services, wompi
 from .models import Payment
@@ -28,15 +33,26 @@ class PaymentSerializer(serializers.ModelSerializer):
                   'created_at', 'paid_at', 'refunded_at']
 
 
+def _int_field(data, name: str, message: str) -> int:
+    try:
+        return int(data.get(name))
+    except (TypeError, ValueError):
+        raise DomainError('INVALID', message)
+
+
 class Checkout(APIView):
-    """POST /payments/checkout/ {session_id} → URL del checkout de Wompi para pagar mi tutoría."""
+    """POST /payments/checkout/ {response_id} (cupo reservado) o {session_id} (tutoría ya agendada).
+
+    Devuelve la URL del checkout de Wompi para pagar.
+    """
     permission_classes = [permissions.IsAuthenticated]
 
     def post(self, request):
-        try:
-            session_id = int(request.data.get('session_id'))
-        except (TypeError, ValueError):
-            raise DomainError('INVALID', 'Falta indicar la tutoría.')
+        if request.data.get('response_id') not in (None, ''):
+            response_id = _int_field(request.data, 'response_id', 'Falta indicar la reserva.')
+            return Response(services.create_reservation_checkout(request.user, response_id),
+                            status=status.HTTP_201_CREATED)
+        session_id = _int_field(request.data, 'session_id', 'Falta indicar la tutoría.')
         return Response(services.create_checkout(request.user, session_id), status=status.HTTP_201_CREATED)
 
 
@@ -78,13 +94,13 @@ class ConfirmReturn(APIView):
     throttle_scope = 'payments_confirm'
 
     def post(self, request):
-        try:
-            session_id = int(request.data.get('session_id'))
-        except (TypeError, ValueError):
-            raise DomainError('INVALID', 'Falta indicar la tutoría.')
         transaction_id = request.data.get('transaction_id') or ''
         if not isinstance(transaction_id, str) or (transaction_id and not wompi.TRANSACTION_ID.match(transaction_id)):
             raise DomainError('INVALID', 'Identificador de transacción no válido.')
+        if request.data.get('response_id') not in (None, ''):
+            response_id = _int_field(request.data, 'response_id', 'Falta indicar la reserva.')
+            return Response(services.confirm_reservation_return(request.user, response_id, transaction_id))
+        session_id = _int_field(request.data, 'session_id', 'Falta indicar la tutoría.')
         session = services.confirm_return(request.user, session_id, transaction_id)
         return Response(session_payments_data(session, request.user))
 
@@ -95,6 +111,42 @@ class MyPayments(APIView):
 
     def get(self, request):
         return Response(PaymentSerializer(Payment.objects.filter(payer=request.user), many=True).data)
+
+
+class MyReservations(APIView):
+    """GET /payments/reservations/mine/ — cupos apartados que esperan pago.
+
+    Para quien paga (`my_role` LEARNER) trae su estado de pago. Para el tutor solo indica que hay un cupo
+    esperando pago. Al aprobarse el pago, la reserva deja de salir aquí y aparece como tutoría agendada.
+    """
+    permission_classes = [permissions.IsAuthenticated]
+
+    def get(self, request):
+        tutoring_services.release_expired_reservations()
+        user = request.user
+        qs = (PostResponse.objects.select_related('post', 'responder')
+              .filter(status=PostResponse.Status.AWAITING_PAYMENT, payment_due_at__gt=timezone.now())
+              .filter(Q(responder=user) | Q(post__author=user))
+              .order_by('payment_due_at', 'id'))
+        posts = posts_by_id(r.post_id for r in qs)
+        return Response([_reservation_view(r, user, posts[r.post_id]) for r in qs])
+
+
+def _reservation_view(response: PostResponse, user, post: Post) -> dict:
+    """Una reserva vista por uno de sus dos lados. En una solicitud el aprendiz es el autor; en una oferta, quien tomó el cupo."""
+    is_learner = services.reservation_learner_id(response) == user.pk
+    if post.type == Post.Type.REQUEST:
+        learner, tutor = post.author, response.responder
+    else:
+        learner, tutor = response.responder, post.author
+    return {
+        'id': str(response.pk),
+        'my_role': SessionParticipant.Role.LEARNER if is_learner else SessionParticipant.Role.TUTOR,
+        'status': response.status, 'price': post.price, 'currency': 'COP',
+        'payment_due_at': response.payment_due_at, 'post': PostViewSerializer(post).data,
+        'learner_name': learner.full_name, 'tutor_name': tutor.full_name,
+        'my_status': services.my_status_for_post(post, user) if is_learner else None,
+    }
 
 
 class WompiWebhook(APIView):

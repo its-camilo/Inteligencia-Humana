@@ -69,8 +69,8 @@ class PayoutBase(APITestCase):
         self.free_rider = testing.account('colado@unal.edu.co', 'Sin Pagar')
         self.admin = testing.account('admin@unal.edu.co', 'Admin Plataforma', is_admin=True)
         post = testing.offer(self.tutor, days=3, hour=10, capacity=2, price=25000)
-        tutoring_services.respond(self.l1, post.pk, '')
-        tutoring_services.respond(self.l2, post.pk, '')
+        tutoring_services.respond(self.l1, post.pk, '', charge=False)
+        tutoring_services.respond(self.l2, post.pk, '', charge=False)
         self.session = post.sessions.get()
         testing.move_to_past(self.session)
         lifecycle.complete_due_sessions()
@@ -184,7 +184,7 @@ class SubmitRequestTests(PayoutBase):
 
     def test_free_session_has_nothing_to_request(self):
         post = testing.offer(self.tutor, days=8, hour=9, price=0)
-        tutoring_services.respond(self.l1, post.pk, '')
+        tutoring_services.respond(self.l1, post.pk, '', charge=False)
         session = post.sessions.get()
         testing.move_to_past(session)
         lifecycle.complete_due_sessions()

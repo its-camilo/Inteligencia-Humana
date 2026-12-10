@@ -7,9 +7,10 @@ import type {
   AssistantRepository, ChatRepository, FavoritesRepository, PaymentsRepository, ReschedulesRepository,
   WaitlistRepository,
 } from '@/domain/ports';
-import type { ChatMessage, TutorCard, WaitlistEntry } from '@/domain/types';
+import type { ChatMessage, ID, PostResponse, TutorCard, WaitlistEntry } from '@/domain/types';
 import { DomainError } from '@/domain/rules';
 import { normalizeForSearch } from '@/domain/search';
+import { activateReservation, expireReservations, findResponse, learnerOf } from './reservations';
 import type { MockContext } from './mockContext';
 
 const NEEDS_SERVER = 'Esta función solo está disponible con el servidor real, no en la demo.';
@@ -109,12 +110,70 @@ export function createPaymentsMock(ctx: MockContext): PaymentsRepository {
     const price = s ? ctx.getPost(s.postId).price : 0;
     return ctx.delay({ sessionId, price, currency: 'COP', payments: [], myStatus: 'NOT_PAID' as const });
   };
+
+  const liveReservation = (responseId: ID): PostResponse => {
+    expireReservations(ctx);
+    const r = findResponse(ctx, responseId);
+    if (r.status !== 'AWAITING_PAYMENT') throw new DomainError('RESERVATION_EXPIRED', 'La reserva ya no está vigente: venció o ya se confirmó.');
+    return r;
+  };
+
+  /**
+   * Demo: no se cobra nada. El "checkout" lleva a la página de resultado de la demo, que aprueba el pago.
+   * Así se ven los mismos estados que con Wompi (pendiente, pagado, tutoría agendada).
+   */
+  const checkoutReservation: PaymentsRepository['checkoutReservation'] = async (responseId) => {
+    const r = liveReservation(responseId);
+    const p = ctx.getPost(r.postId);
+    if (learnerOf(p, r) !== ctx.db.currentAccountId) throw new DomainError('FORBIDDEN', 'Solo quien toma la tutoría la paga.');
+    return ctx.delay({
+      paymentId: `demo-${r.id}`, amount: p.price,
+      checkoutUrl: `/pago/resultado?reserva=${encodeURIComponent(r.id)}&demo=1`,
+    });
+  };
+
+  const confirmReservation: PaymentsRepository['confirmReservation'] = async (responseId) => {
+    expireReservations(ctx);
+    const r = findResponse(ctx, responseId);
+    const p = ctx.getPost(r.postId);
+    if (r.status === 'AWAITING_PAYMENT') activateReservation(ctx, r); // el pago demo se aprueba aquí
+    ctx.save();
+    const paid = r.status === 'ACCEPTED';
+    return ctx.delay({
+      responseId, status: r.status, price: p.price, currency: 'COP', paymentDueAt: r.paymentDueAt ?? null,
+      myStatus: paid ? 'PAID' as const : 'NOT_PAID' as const,
+    });
+  };
+
+  const myReservations: PaymentsRepository['myReservations'] = async () => {
+    expireReservations(ctx);
+    const me = ctx.db.currentAccountId;
+    const rows = ctx.db.responses
+      .filter((r) => r.status === 'AWAITING_PAYMENT' && r.paymentDueAt && new Date(r.paymentDueAt).getTime() > Date.now())
+      .map((r) => ({ r, p: ctx.getPost(r.postId) }))
+      .filter(({ r, p }) => r.responderId === me || p.authorId === me)
+      .sort((a, b) => String(a.r.paymentDueAt).localeCompare(String(b.r.paymentDueAt)));
+    return ctx.delay(rows.map(({ r, p }) => {
+      const learnerId = learnerOf(p, r);
+      const tutorId = learnerId === p.authorId ? r.responderId : p.authorId;
+      return {
+        id: r.id, myRole: learnerId === me ? 'LEARNER' as const : 'TUTOR' as const,
+        status: r.status, price: p.price, currency: 'COP', paymentDueAt: r.paymentDueAt!,
+        post: ctx.viewPost(p), learnerName: ctx.account(learnerId).fullName, tutorName: ctx.account(tutorId).fullName,
+        myStatus: learnerId === me ? 'NOT_PAID' as const : null,
+      };
+    }));
+  };
+
   return {
     async checkout() {
       throw new DomainError('PAYMENTS_DISABLED', 'Los pagos en línea no están disponibles por ahora.');
     },
     forSession,
     confirm: (sessionId) => forSession(sessionId),
+    checkoutReservation,
+    confirmReservation,
+    myReservations,
   };
 }
 

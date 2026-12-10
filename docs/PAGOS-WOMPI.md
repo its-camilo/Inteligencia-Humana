@@ -22,13 +22,17 @@ En el panel también hay que registrar la URL de eventos de cada ambiente: `http
 
 ## Flujo
 
-1. El aprendiz de una tutoría programada llama `POST payments/checkout/ {session_id}`. El monto es el precio publicado (`Post.price`, en pesos; Wompi lo recibe en centavos).
+1. Con precio, el cupo se paga antes de confirmarse. Tomar un cupo de una oferta, elegir a un tutor en una solicitud abierta o aceptar una solicitud directa deja el cupo **reservado 30 minutos** (`AWAITING_PAYMENT`, `payment_due_at`). Mientras tanto no hay tutoría, participante, correo ni aviso de confirmación.
+   El aprendiz llama `POST payments/checkout/ {response_id}` con la reserva. (Con `{session_id}` sigue funcionando para una tutoría ya agendada.) El monto es el precio publicado (`Post.price`, en pesos; Wompi lo recibe en centavos).
    Responde `checkout_url`: la dirección del checkout de Wompi con la firma de integridad `SHA256(referencia + monto + moneda + secreto de integridad)`.
+   Sin llaves de Wompi, una tutoría con precio responde 503 `PAYMENTS_DISABLED` y no se confirma gratis.
 2. La persona paga en Wompi. Cada intento lleva su propia referencia (Wompi no deja repetirlas).
 3. Wompi avisa a `POST payments/wompi/webhook/`. Se acepta solo si el checksum coincide: `SHA256(valores de signature.properties en ese orden + timestamp + secreto de eventos)`,
    comparado en tiempo constante y, si viene, igual al encabezado `X-Event-Checksum`. Se ignoran eventos con monto o moneda distintos al pago.
    Responde 403 si la firma no cuadra y 503 si falta el secreto (Wompi reintenta).
-4. `GET payments/sessions/<id>/` da el estado: para el aprendiz `NOT_PAID`, `PENDING`, `PAID`, `DECLINED`, `REFUND_PENDING` o `REFUNDED`; el tutor ve los pagos de sus aprendices.
+   Un pago aprobado confirma el cupo: se agenda la tutoría y se disparan los avisos una sola vez. Si la reserva ya venció o el cupo se perdió, el pago se reembolsa completo.
+   Un pago rechazado libera el cupo de inmediato.
+4. `GET payments/reservations/mine/` lista las reservas que esperan pago (aprendiz con su estado de pago; tutor solo como aviso). `GET payments/sessions/<id>/` da el estado: para el aprendiz `NOT_PAID`, `PENDING`, `PAID`, `DECLINED`, `REFUND_PENDING` o `REFUNDED`; el tutor ve los pagos de sus aprendices.
    `GET payments/mine/` lista mis pagos.
 
 ## Reembolso por cancelación
@@ -36,6 +40,15 @@ En el panel también hay que registrar la URL de eventos de cada ambiente: `http
 Si se cancela la tutoría (o se retira la publicación, o un aprendiz entrega su cupo), los pagos aprobados quedan "por reembolsar" y se pide el reembolso total a Wompi (`POST /v1/refunds`).
 Si Wompi no responde o no lo acepta, el pago queda `PENDING` con el motivo y aparece en `GET admin/payments/refunds/`: la administración lo reintenta o lo marca como hecho a mano
 (queda en el registro de auditoría). Un reembolso nunca se pide dos veces.
+
+## Vencimiento de reservas
+
+Una reserva sin pago vence a los 30 minutos (o al empezar la clase, lo que pase antes). Al vencer:
+- Oferta: el cupo vuelve a estar libre y la persona puede tomarlo otra vez; quien venía de la lista de espera pierde su turno.
+- Solicitud abierta: el tutor vuelve a la lista de postulaciones y el aprendiz puede elegirlo de nuevo.
+- Solicitud directa: la solicitud vuelve a estar pendiente para el tutor, que puede aceptarla otra vez.
+
+Se libera de forma perezosa al leer o escribir, y en el comando `python manage.py sync_pending_payments` (timer cada 5 min, ver [DESPLIEGUE-VPS.md](DESPLIEGUE-VPS.md)).
 
 ## Pendientes y avisos
 

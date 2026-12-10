@@ -18,12 +18,12 @@ from .models import (Post, PostResponse, RescheduleProposal, TutoringSession, Wa
                      completed_as_tutor)
 from .serializers import (
     DirectRequestInputSerializer, MessageViewSerializer, MyResponseSerializer, PostInputSerializer,
-    PostResponseViewSerializer, PostViewSerializer, RescheduleInputSerializer, RescheduleViewSerializer,
-    SessionViewSerializer, WaitlistViewSerializer,
+    PostResponseViewSerializer, PostViewSerializer, ReservationResultSerializer, RescheduleInputSerializer,
+    RescheduleViewSerializer, SessionViewSerializer, WaitlistViewSerializer,
 )
 
-ACTIVE = Q(responses__status__in=[PostResponse.Status.PENDING, PostResponse.Status.ACCEPTED,
-                                  PostResponse.Status.REJECTED])
+ACTIVE = Q(responses__status__in=[PostResponse.Status.PENDING, PostResponse.Status.AWAITING_PAYMENT,
+                                  PostResponse.Status.ACCEPTED, PostResponse.Status.REJECTED])
 POST_SEARCH_FIELDS = ('title', 'description', 'subject__name', 'subject__category__name', 'author__full_name')
 
 
@@ -119,8 +119,8 @@ class PostResponses(APIView):
         return Response(PostResponseViewSerializer(qs, many=True).data)
 
     def post(self, request, pk):
-        services.respond(request.user, pk, request.data.get('message', ''))
-        return Response(status=status.HTTP_201_CREATED)
+        response = services.respond(request.user, pk, request.data.get('message', ''))
+        return Response(ReservationResultSerializer(response).data, status=status.HTTP_201_CREATED)
 
 
 class ResponseWithdraw(APIView):
@@ -130,6 +130,8 @@ class ResponseWithdraw(APIView):
 
 
 class ResponseAccept(APIView):
+    """POST /responses/<id>/accept/ — elijo a esta persona. Con precio, queda reservada hasta que pague."""
+
     def post(self, request, pk):
         services.accept(request.user, pk)
         return Response(status=status.HTTP_204_NO_CONTENT)
@@ -163,7 +165,11 @@ class IncomingRequests(APIView):
 
     def get(self, request):
         services.expire_old_posts()
-        qs = post_queryset().filter(target_tutor=request.user, status=Post.Status.OPEN).order_by('starts_at')
+        # Una solicitud con tutoría reservada (esperando pago) ya no está pendiente para el tutor.
+        reserved = PostResponse.objects.filter(status=PostResponse.Status.AWAITING_PAYMENT,
+                                               payment_due_at__gt=timezone.now()).values('post_id')
+        qs = (post_queryset().filter(target_tutor=request.user, status=Post.Status.OPEN)
+              .exclude(pk__in=reserved).order_by('starts_at'))
         return Response(PostViewSerializer(qs, many=True).data)
 
 

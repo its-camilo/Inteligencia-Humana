@@ -5,6 +5,7 @@ import type {
   Account, AdminMetrics, AdminReview, MyReview, NotificationList, TutorReviews, AssistantResult, AuditPage, Category, ChatMessage, CheckoutLink, PostFilters,
   PostResponseView, PostView, Reschedule, SessionPayments, SessionView, Subject, SyntheticDataStatus,
   TutorCard, TutorReview, PublicAccountDetail, WaitlistEntry, AdminPayout, LearnerPayoutView, TutorPayoutView,
+  PaidReservation, ReservationPayment, ReservationResult,
 } from '@/domain/types';
 import type { DataRepositories, PayoutRequestInput, SignInResult } from '@/domain/ports';
 import { toDate, type AccountDetailsDraft, type DirectRequestDraft } from '@/domain/rules';
@@ -103,7 +104,7 @@ export function createHttpRepositories(baseUrl: string, options: { emailLogin?: 
       })),
       cancel: (_a, id) => changes(http.post(`/posts/${id}/cancel/`)),
       responses: (_a, id) => http.get<PostResponseView[]>(`/posts/${id}/responses/`),
-      respond: (_a, id, message) => changes(http.post(`/posts/${id}/responses/`, { message })),
+      respond: (_a, id, message) => changes(http.post<ReservationResult>(`/posts/${id}/responses/`, { message })),
       withdraw: (_a, rid) => changes(http.post(`/responses/${rid}/withdraw/`)),
       accept: (_a, rid) => changes(http.post(`/responses/${rid}/accept/`)),
       myResponses: () => http.get<(PostResponseView & { post: PostView })[]>('/responses/mine/'),
@@ -180,6 +181,10 @@ export function createHttpRepositories(baseUrl: string, options: { emailLogin?: 
       checkout: (sessionId) => http.post<CheckoutLink>('/payments/checkout/', { sessionId }),
       forSession: (sessionId) => http.get<SessionPayments>(`/payments/sessions/${sessionId}/`),
       confirm: (sessionId, transactionId) => http.post<SessionPayments>('/payments/confirm/', { sessionId, transactionId }),
+      checkoutReservation: (responseId) => http.post<CheckoutLink>('/payments/checkout/', { responseId }),
+      confirmReservation: (responseId, transactionId) => http.post<ReservationPayment>(
+        '/payments/confirm/', { responseId, transactionId }),
+      myReservations: () => http.get<PaidReservation[]>('/payments/reservations/mine/'),
     },
     assistant: {
       search: (query) => http.post<AssistantResult>('/ai/search/', { query }),

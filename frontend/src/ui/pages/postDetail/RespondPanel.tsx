@@ -5,7 +5,8 @@ import { useAction } from '@/application/useAsync';
 import { canRespond, isApprovedTutor } from '@/domain/rules';
 import type { PostView } from '@/domain/types';
 import { Button, ButtonLink, Notice, TextArea } from '@/ui/components/controls';
-import { firstName } from '@/ui/lib/format';
+import { useReservationCheckout } from '@/ui/hooks/useReservationCheckout';
+import { firstName, formatCOP } from '@/ui/lib/format';
 import { Conditions } from './Conditions';
 import s from '../PostDetailPage.module.css';
 
@@ -15,6 +16,7 @@ export function RespondPanel({ post, onResponded }: { post: PostView; onResponde
   const [message, setMessage] = useState('');
   const [agree, setAgree] = useState(false);
   const respond = useAction(posts.respond);
+  const payment = useReservationCheckout();
   const check = canRespond(account, post);
   const isOffer = post.type === 'OFFER';
 
@@ -22,7 +24,10 @@ export function RespondPanel({ post, onResponded }: { post: PostView; onResponde
     e.preventDefault();
     if (!account) return;
     const result = await respond.run(account.id, post.id, message);
-    if (result.ok) onResponded();
+    if (!result.ok) return;
+    // Con precio, el cupo queda apartado: se lleva directo al pago. Si no se puede pagar, se muestra por qué.
+    if (result.value.status === 'AWAITING_PAYMENT' && (await payment.go(result.value.id))) return;
+    onResponded();
   };
 
   if (!check.ok) {
@@ -46,7 +51,9 @@ export function RespondPanel({ post, onResponded }: { post: PostView; onResponde
       <h2 className={s.panelTitle}>{isOffer ? 'Tomar un cupo' : 'Postularme'}</h2>
       <p className={s.muted}>
         {isOffer
-          ? 'Tu cupo queda confirmado al instante si no tienes otra tutoría a esa hora.'
+          ? post.price > 0
+            ? `Tu cupo queda apartado mientras pagas ${formatCOP(post.price)} (30 minutos). Se confirma cuando el pago se aprueba.`
+            : 'Tu cupo queda confirmado al instante si no tienes otra tutoría a esa hora.'
           : `${firstName(post.author.fullName)} verá tu mensaje junto al de los demás tutores y elegirá a uno.`}
       </p>
       <Conditions post={post} />
@@ -61,8 +68,9 @@ export function RespondPanel({ post, onResponded }: { post: PostView; onResponde
         <span>Acepto la fecha, el lugar y el valor tal como están publicados.</span>
       </label>
       {respond.error ? <Notice tone="error">{respond.error}</Notice> : null}
-      <Button type="submit" tone="primary" block disabled={respond.pending || !agree}>
-        {respond.pending ? 'Enviando…' : isOffer ? 'Tomar el cupo' : 'Enviar postulación'}
+      {payment.error ? <Notice tone="error">{payment.error}</Notice> : null}
+      <Button type="submit" tone="primary" block disabled={respond.pending || payment.pending || !agree}>
+        {respond.pending ? 'Enviando…' : payment.pending ? 'Abriendo el pago…' : isOffer ? (post.price > 0 ? 'Tomar el cupo y pagar' : 'Tomar el cupo') : 'Enviar postulación'}
       </Button>
     </form>
   );

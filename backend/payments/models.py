@@ -45,7 +45,12 @@ class Payment(models.Model):
         PROCESSING = 'PROCESSING', 'Reembolso en curso'
         REFUNDED = 'REFUNDED', 'Reembolsado'
 
-    session = models.ForeignKey(TutoringSession, on_delete=models.CASCADE, related_name='payments')
+    # Pago de una reserva (cupo apartado mientras se paga). La tutoría se llena al aprobarse el pago.
+    response = models.ForeignKey('tutoring.PostResponse', on_delete=models.CASCADE, null=True, blank=True,
+                                 related_name='payments')
+    # Tutoría a la que pertenece. Vacía mientras el pago de una reserva no se ha aprobado.
+    session = models.ForeignKey(TutoringSession, on_delete=models.CASCADE, null=True, blank=True,
+                                related_name='payments')
     payer = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='payments')
     reference = models.CharField(max_length=60, unique=True)  # la que se envía a Wompi
     amount_in_cents = models.BigIntegerField()
@@ -63,7 +68,7 @@ class Payment(models.Model):
     class Meta:
         verbose_name = 'pago'
         ordering = ['-id']
-        indexes = [models.Index(fields=['session', 'payer'])]
+        indexes = [models.Index(fields=['session', 'payer']), models.Index(fields=['response', 'payer'])]
         constraints = [
             models.CheckConstraint(condition=models.Q(amount_in_cents__gt=0), name='payment_positive_amount'),
             # Un solo cobro vigente por persona y tutoría. Un segundo APPROVED nace ya "por reembolsar".

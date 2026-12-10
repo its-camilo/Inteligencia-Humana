@@ -52,7 +52,7 @@ class CacheTestCase(APITestCase):
     def make_post(self, **extra):
         start = self.start + timedelta(hours=extra.pop('hours', 0))
         data = {'author': self.learner, 'type': Post.Type.REQUEST, 'subject': self.calculo,
-                'title': 'Integrales por partes', 'modality': Post.Modality.VIRTUAL, 'price': 20000,
+                'title': 'Integrales por partes', 'modality': Post.Modality.VIRTUAL, 'price': 0,
                 'starts_at': start, 'ends_at': start + timedelta(hours=1), **extra}
         return Post.objects.create(**data)
 
@@ -115,7 +115,7 @@ class InvalidationTests(CacheTestCase):
     def test_creating_a_post_invalidates_the_board(self):
         self.assertEqual(self.anonymous().get('/api/posts/').data, [])
         body = {'type': 'REQUEST', 'subject_id': self.calculo.pk, 'title': 'Derivadas implícitas',
-                'modality': 'VIRTUAL', 'price': 20000, 'capacity': 1,
+                'modality': 'VIRTUAL', 'price': 0, 'capacity': 1,
                 'starts_at': self.start.isoformat(), 'ends_at': (self.start + timedelta(hours=1)).isoformat()}
         self.as_user(self.learner).post('/api/posts/', body, format='json')
         self.assertEqual(len(self.anonymous().get('/api/posts/').data), 1)
