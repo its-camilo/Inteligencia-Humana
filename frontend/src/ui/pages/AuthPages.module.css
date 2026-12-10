@@ -28,15 +28,14 @@
 .check { display: flex; gap: var(--s-2); align-items: flex-start; font-size: var(--t-14); line-height: 1.45; }
 .check input { width: 20px; height: 20px; margin: 0; flex: none; accent-color: var(--pen); }
 
-.demo {
-  display: grid;
-  gap: var(--s-2);
-  justify-items: stretch;
-  padding: var(--s-3);
-  background: var(--wall);
+.admin {
+  padding-top: var(--s-4);
+  border-top: 1px solid var(--line);
   font-size: var(--t-14);
   color: var(--ink-soft);
 }
+.admin summary { cursor: pointer; padding: var(--s-2) 0; }
+.admin form { display: grid; gap: var(--s-3); padding-top: var(--s-2); }
 
 .status { text-align: center; font-size: var(--t-14); color: var(--ink-soft); }
 .fine { font-size: var(--t-14); color: var(--ink-soft); line-height: 1.45; }

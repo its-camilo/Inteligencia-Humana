@@ -17,7 +17,7 @@ def make_account(user: str, tutor_of: list[Subject] | None = None) -> Account:
     email = f'{user}@unal.edu.co'
     a = Account.objects.create(username=email, email=email, full_name=user.title())
     if tutor_of is not None:
-        tp = TutorProfile.objects.create(account=a, active=True)
+        tp = TutorProfile.objects.create(approval_status='APPROVED', account=a, active=True)
         tp.subjects.set(tutor_of)
     return a
 

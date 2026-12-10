@@ -14,8 +14,8 @@ interface SessionState {
   /** Solo si el adaptador lo ofrece (desarrollo). */
   emailSignIn: ((email: string) => Promise<SignInResult>) | null;
   completeSignUp(input: Omit<SignUpInput, 'signUpToken'>): Promise<Account>;
-  /** Solo con datos de ejemplo. */
-  demoSignIn: (() => Promise<Account>) | null;
+  /** Solo con el servidor real: ingreso de administración con usuario y contraseña. */
+  adminSignIn: ((username: string, password: string) => Promise<SignInResult>) | null;
   logout(): Promise<void>;
   /** Reemplaza la cuenta en memoria tras editar perfil o rol. */
   setAccount(a: Account): void;
@@ -55,16 +55,16 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     return a;
   }, [auth, pendingSignUp]);
 
-  const demoSignIn = useMemo(() => {
-    const fn = auth.demoSignIn?.bind(auth);
-    return fn ? async () => { const a = await fn(); setAccount(a); return a; } : null;
-  }, [auth]);
+  const adminSignIn = useMemo(() => {
+    const fn = auth.adminSignIn?.bind(auth);
+    return fn ? async (username: string, password: string) => applySignIn(await fn(username, password)) : null;
+  }, [auth, applySignIn]);
 
   const logout = useCallback(async () => { await auth.logout(); setAccount(null); setPending(null); }, [auth]);
 
   const value = useMemo(() => ({
-    account, loading, pendingSignUp, signInWithGoogle, emailSignIn, completeSignUp, demoSignIn, logout, setAccount,
-  }), [account, loading, pendingSignUp, signInWithGoogle, emailSignIn, completeSignUp, demoSignIn, logout]);
+    account, loading, pendingSignUp, signInWithGoogle, emailSignIn, completeSignUp, adminSignIn, logout, setAccount,
+  }), [account, loading, pendingSignUp, signInWithGoogle, emailSignIn, completeSignUp, adminSignIn, logout]);
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
 

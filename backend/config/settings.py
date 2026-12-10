@@ -29,6 +29,8 @@ INSTALLED_APPS = [
     'accounts',
     'catalog',
     'tutoring',
+    'payments',
+    'ai',
 ]
 
 MIDDLEWARE = [
@@ -109,6 +111,11 @@ REST_FRAMEWORK = {
     'DEFAULT_AUTHENTICATION_CLASSES': ['rest_framework_simplejwt.authentication.JWTAuthentication'],
     'DEFAULT_PERMISSION_CLASSES': ['rest_framework.permissions.IsAuthenticatedOrReadOnly'],
     'EXCEPTION_HANDLER': 'config.errors.exception_handler',
+    # Límites por IP. Usan la caché del proceso (config/cache.py), igual que las listas públicas.
+    'DEFAULT_THROTTLE_RATES': {
+        'admin_login': os.getenv('ADMIN_LOGIN_RATE', '10/min'),
+        'wompi_webhook': '120/min',
+    },
 }
 
 SIMPLE_JWT = {
@@ -129,3 +136,22 @@ if not DEBUG:
     SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
     SESSION_COOKIE_SECURE = True
     CSRF_COOKIE_SECURE = True
+
+# Wompi (pagos). Las llaves solo vienen del entorno; sin ellas los pagos quedan apagados (503 PAYMENTS_DISABLED).
+# WOMPI_ENV=sandbox usa las llaves de pruebas (pub_test_..., prv_test_...); production, las reales.
+WOMPI_ENV = os.getenv('WOMPI_ENV', 'sandbox')
+WOMPI_PUBLIC_KEY = os.getenv('WOMPI_PUBLIC_KEY', '')
+WOMPI_PRIVATE_KEY = os.getenv('WOMPI_PRIVATE_KEY', '')
+WOMPI_EVENTS_SECRET = os.getenv('WOMPI_EVENTS_SECRET', '')
+WOMPI_INTEGRITY_SECRET = os.getenv('WOMPI_INTEGRITY_SECRET', '')
+# Página del front a la que Wompi devuelve a la persona después de pagar (opcional).
+WOMPI_REDIRECT_URL = os.getenv('WOMPI_REDIRECT_URL', '')
+
+# Asistente de IA. Con AI_API_KEY vacío funciona solo con reglas. Compatible con la API de chat de OpenAI:
+# cambia AI_BASE_URL y AI_MODEL para usar otro proveedor.
+AI_API_KEY = os.getenv('AI_API_KEY', '')
+AI_BASE_URL = os.getenv('AI_BASE_URL', 'https://api.openai.com/v1')
+AI_MODEL = os.getenv('AI_MODEL', 'gpt-4o-mini')
+AI_TIMEOUT_SECONDS = int(os.getenv('AI_TIMEOUT_SECONDS', '8'))
+# Consultas al modelo externo por persona y día. Pasado el límite, responde con reglas (cuida el costo).
+AI_DAILY_LIMIT = int(os.getenv('AI_DAILY_LIMIT', '30'))

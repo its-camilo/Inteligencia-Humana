@@ -5,6 +5,7 @@ from django.db import transaction
 from django.utils import timezone
 from rest_framework import generics, permissions, status
 from rest_framework.response import Response
+from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
 
 from config.cache import invalidate_public, cached_public_list
@@ -13,7 +14,7 @@ from config.search import match_words
 from tutoring.models import completed_as_tutor
 
 from . import services
-from .models import Account, AvailabilitySlot, TutorProfile
+from .models import Account, AvailabilitySlot, FavoriteTutor, TutorProfile
 from .serializers import (
     AccountSerializer, SignUpSerializer, TutorCardSerializer, TutorProfileSerializer,
 )
@@ -38,16 +39,17 @@ class EmailSignIn(APIView):
         return Response(services.start_sign_in(request.data.get('email', '')))
 
 
-class DemoSignIn(APIView):
-    """POST /auth/demo/ → tokens de la cuenta demo de Valeria. Sin parámetros: no elige cuenta.
+class LocalAdminSignIn(APIView):
+    """POST /auth/admin/ {username, password} → tokens del administrador local.
 
-    Solo responde si los datos sintéticos están activos; si no, 404 con código DEMO_DISABLED
-    o DEMO_NOT_FOUND. Nunca entrega una cuenta real.
+    No usa Google ni cuentas @unal.edu.co. Limitado por intentos para frenar adivinación de contraseñas.
     """
     permission_classes = [permissions.AllowAny]
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = 'admin_login'
 
     def post(self, request):
-        return Response(services.demo_sign_in())
+        return Response(services.local_admin_sign_in(request.data.get('username', ''), request.data.get('password', '')))
 
 
 class Register(APIView):
@@ -93,6 +95,10 @@ class MyTutorProfile(APIView):
         profile, _ = TutorProfile.objects.get_or_create(account=request.user)
         profile.bio = data.get('bio', '')
         profile.active = data['active']
+        if profile.active and profile.approval_status == TutorProfile.Approval.REJECTED:
+            # Quien corrige su perfil y lo vuelve a activar lo manda otra vez a revisión.
+            profile.approval_status = TutorProfile.Approval.PENDING
+            profile.review_note = ''
         profile.save()
         profile.subjects.set(data['subjects'])
         profile.availability.all().delete()
@@ -131,7 +137,8 @@ class TutorSearch(generics.ListAPIView):
         return Response(data)
 
     def get_queryset(self):
-        qs = (Account.objects.filter(is_active=True, tutor_profile__active=True)
+        qs = (Account.objects.filter(is_active=True, tutor_profile__active=True,
+                                     tutor_profile__approval_status=TutorProfile.Approval.APPROVED)
               .select_related('tutor_profile')
               .prefetch_related('tutor_profile__subjects', 'tutor_profile__availability')
               .annotate(completed_tutorings=completed_as_tutor()))
@@ -147,3 +154,35 @@ class TutorSearch(generics.ListAPIView):
             qs = qs.filter(tutor_profile__availability__starts_at__lte=end,
                            tutor_profile__availability__ends_at__gte=start)
         return qs.distinct().order_by('full_name')
+
+
+class FavoriteTutorToggle(APIView):
+    """PUT /tutors/<id>/favorite/ sigue al tutor (repetirlo no hace nada). DELETE deja de seguirlo."""
+    permission_classes = [permissions.IsAuthenticated]
+
+    def put(self, request, pk):
+        tutor = services.get_tutor(pk)
+        if tutor.pk == request.user.pk:
+            raise DomainError('OWN_PROFILE', 'No puedes agregarte a tus propios favoritos.')
+        FavoriteTutor.objects.get_or_create(account=request.user, tutor=tutor)
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+    def delete(self, request, pk):
+        FavoriteTutor.objects.filter(account=request.user, tutor_id=pk).delete()
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class FavoriteTutorList(generics.ListAPIView):
+    """GET /favorites/ — mis tutores favoritos. Si alguno deja de ser tutor aprobado, ya no aparece."""
+    serializer_class = TutorCardSerializer
+    permission_classes = [permissions.IsAuthenticated]
+    pagination_class = None
+
+    def get_queryset(self):
+        return (Account.objects.filter(
+                    is_active=True, followers__account=self.request.user, tutor_profile__active=True,
+                    tutor_profile__approval_status=TutorProfile.Approval.APPROVED)
+                .select_related('tutor_profile')
+                .prefetch_related('tutor_profile__subjects', 'tutor_profile__availability')
+                .annotate(completed_tutorings=completed_as_tutor())
+                .order_by('-followers__created_at'))

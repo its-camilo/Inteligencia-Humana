@@ -39,10 +39,11 @@ class TutorProfileSerializer(serializers.ModelSerializer):
     subject_ids = serializers.PrimaryKeyRelatedField(
         source='subjects', queryset=Subject.objects.all(), many=True)
     availability = SlotSerializer(many=True)
+    approval_status = serializers.CharField(read_only=True)
 
     class Meta:
         model = TutorProfile
-        fields = ['id', 'account_id', 'bio', 'active', 'subject_ids', 'availability']
+        fields = ['id', 'account_id', 'bio', 'active', 'approval_status', 'subject_ids', 'availability']
 
     def to_representation(self, instance):
         data = super().to_representation(instance)
@@ -53,6 +54,13 @@ class TutorProfileSerializer(serializers.ModelSerializer):
         if data.get('active') and not data.get('subjects'):
             raise serializers.ValidationError('Elige al menos una materia que puedas enseñar.')
         return data
+
+
+class OwnTutorProfileSerializer(TutorProfileSerializer):
+    """Mi perfil de tutor: además del estado de revisión, el motivo si me lo rechazaron."""
+
+    class Meta(TutorProfileSerializer.Meta):
+        fields = TutorProfileSerializer.Meta.fields + ['review_note']
 
 
 class PublicAccountSerializer(serializers.ModelSerializer):
@@ -98,7 +106,7 @@ class AccountSerializer(serializers.ModelSerializer):
 
     def get_tutor_profile(self, obj):
         profile = getattr(obj, 'tutor_profile', None)
-        return TutorProfileSerializer(profile).data if profile else None
+        return OwnTutorProfileSerializer(profile).data if profile else None
 
     def to_representation(self, instance):
         data = super().to_representation(instance)
@@ -107,6 +115,11 @@ class AccountSerializer(serializers.ModelSerializer):
 
     def validate_active_role(self, role):
         if role == Account.Role.TUTOR and not self.instance.is_active_tutor:
+            profile = getattr(self.instance, 'tutor_profile', None)
+            if profile and profile.active and profile.approval_status == TutorProfile.Approval.PENDING:
+                raise serializers.ValidationError('Tu perfil de tutor está en revisión. Te dejamos enseñar apenas lo aprueben.')
+            if profile and profile.active and profile.approval_status == TutorProfile.Approval.REJECTED:
+                raise serializers.ValidationError('Tu perfil de tutor no fue aprobado. Corrígelo y envíalo de nuevo.')
             raise serializers.ValidationError('Primero activa tu perfil de tutor.')
         return role
 

@@ -33,8 +33,8 @@ export interface AuthRepository {
   completeSignUp(input: SignUpInput): Promise<Account>;
   /** Ingreso escribiendo el correo, sin Google. Solo en desarrollo. */
   emailSignIn?(email: string): Promise<SignInResult>;
-  /** Solo existe con los datos de ejemplo. */
-  demoSignIn?(): Promise<Account>;
+  /** Ingreso de administración con usuario y contraseña (no usa Google). Solo con el servidor real. */
+  adminSignIn?(username: string, password: string): Promise<SignInResult>;
   logout(): Promise<void>;
 }
 

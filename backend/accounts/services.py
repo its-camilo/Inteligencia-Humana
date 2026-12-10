@@ -8,6 +8,8 @@ Flujo (igual para Google y para el ingreso por correo de desarrollo):
 Los correos de `ADMIN_EMAILS` quedan con `is_admin=True` al ingresar o registrarse.
 """
 from django.conf import settings
+from django.contrib.auth import authenticate
+from django.core.cache import cache
 from django.core import signing
 from django.db import transaction
 from django.shortcuts import get_object_or_404
@@ -17,7 +19,8 @@ from rest_framework_simplejwt.tokens import RefreshToken
 
 from config.errors import DomainError
 
-from .models import Account
+from . import audit
+from .models import Account, AdminAuditLog
 
 SIGN_UP_SALT = 'ih.sign-up'
 SIGN_UP_MAX_AGE = 30 * 60
@@ -96,26 +99,57 @@ def verify_google_credential(credential: str) -> tuple[str, str]:
     return claims['email'], claims.get('name', '')
 
 
-# Cuenta de demostración que el botón "Entrar como Valeria" usa. Fija: el cliente no elige el correo.
-DEMO_SIGN_IN_EMAIL = 'demo.vrojas@unal.edu.co'
+LOCAL_ADMIN_EMAIL_DOMAIN = 'admin.local'
+LOCAL_ADMIN_MIN_PASSWORD = 12
+# Tope de fallos por usuario, sin importar la IP: el límite por IP de la vista se puede esquivar
+# cambiando encabezados, y aquí hay una sola cuenta que proteger.
+LOGIN_MAX_FAILURES = 10
+LOGIN_LOCK_SECONDS = 15 * 60
 
 
-def demo_sign_in() -> dict:
-    """Tokens de la cuenta demo de Valeria, solo si los datos sintéticos están activos.
+def local_admin_sign_in(username: str, password: str) -> dict:
+    """Ingreso del administrador local con usuario y contraseña (sin Google).
 
-    Nunca toca cuentas reales: el correo es fijo, la cuenta debe empezar con `demo.` y el
-    servidor no acepta ningún correo como parámetro.
+    Solo entran cuentas marcadas `is_local_admin`. El error es el mismo si el usuario no existe,
+    si la contraseña es incorrecta o si la cuenta no es de administración, para no dar pistas.
     """
-    from tutoring import synthetic  # import local: accounts no depende de tutoring al cargar
-
-    if not synthetic.is_enabled():
-        raise DomainError('DEMO_DISABLED', 'Los datos de demostración no están activos en este servidor.',
-                          status.HTTP_404_NOT_FOUND)
-    account = Account.objects.filter(email=DEMO_SIGN_IN_EMAIL, is_active=True).first()
-    if account is None or not account.email.startswith(synthetic.DEMO_EMAIL_PREFIX):
-        raise DomainError('DEMO_NOT_FOUND', 'La cuenta de demostración no existe. Activa los datos de prueba.',
-                          status.HTTP_404_NOT_FOUND)
+    username = (username or '').strip().lower()[:150]
+    key = f'admin-login-failures:{username}'
+    if cache.get(key, 0) >= LOGIN_MAX_FAILURES:
+        raise DomainError('TOO_MANY_ATTEMPTS', 'Demasiados intentos. Espera unos minutos y vuelve a intentar.',
+                          status.HTTP_429_TOO_MANY_REQUESTS)
+    account = authenticate(username=username, password=password or '')
+    if account is None or not (account.is_local_admin and account.is_admin and account.is_active):
+        cache.add(key, 0, LOGIN_LOCK_SECONDS)
+        try:
+            cache.incr(key)
+        except ValueError:  # la clave venció entre add e incr
+            cache.set(key, 1, LOGIN_LOCK_SECONDS)
+        raise DomainError('BAD_CREDENTIALS', 'Usuario o contraseña incorrectos.', status.HTTP_401_UNAUTHORIZED)
+    cache.delete(key)
+    audit.record(account, AdminAuditLog.Action.LOCAL_LOGIN)
     return tokens_for(account)
+
+
+@transaction.atomic
+def create_local_admin(username: str, password: str) -> tuple[Account, bool]:
+    """Crea (o actualiza la contraseña de) un administrador local. Devuelve (cuenta, creada)."""
+    username = username.strip().lower()
+    if not username or not username.replace('_', '').replace('-', '').replace('.', '').isalnum():
+        raise DomainError('INVALID', 'El usuario solo puede tener letras, números, punto, guion y guion bajo.')
+    if len(password) < LOCAL_ADMIN_MIN_PASSWORD:
+        raise DomainError('WEAK_PASSWORD', f'La contraseña debe tener al menos {LOCAL_ADMIN_MIN_PASSWORD} caracteres.')
+    existing = Account.objects.filter(username=username).first()
+    if existing is not None and not existing.is_local_admin:
+        raise DomainError('USERNAME_TAKEN', f'El usuario {username} ya pertenece a una cuenta que no es de administración.',
+                          status.HTTP_409_CONFLICT)
+    account = existing or Account(username=username, email=f'{username}@{LOCAL_ADMIN_EMAIL_DOMAIN}',
+                                  full_name='Administración')
+    account.is_local_admin = account.is_admin = account.is_staff = account.is_superuser = True
+    account.is_active = True
+    account.set_password(password)
+    account.save()
+    return account, existing is None
 
 
 def get_tutor(account_id) -> Account:

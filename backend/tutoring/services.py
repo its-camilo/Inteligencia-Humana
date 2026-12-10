@@ -12,6 +12,7 @@ from accounts.models import Account
 from config.cache import invalidates_public
 from config.errors import DomainError
 
+from . import lifecycle, signals
 from .models import Post, PostResponse, SessionParticipant, TutoringSession
 
 MAX_OFFER_CAPACITY = 30
@@ -139,12 +140,20 @@ def respond(actor: Account, post_id: int, message: str) -> PostResponse:
     # Oferta: la inscripción se confirma al instante mientras haya cupo.
     # El tutor autor también debe estar libre; exclude_post evita chocar con la sesión de esta oferta.
     assert_free(post.author, post.starts_at, post.ends_at, _first_name(post.author), exclude_post=post)
-    response = PostResponse.objects.create(post=post, responder=actor, message=message.strip(),
+    return enroll_learner(post, actor, message.strip())
+
+
+def enroll_learner(post: Post, learner: Account, message: str = '') -> PostResponse:
+    """Toma un cupo de una oferta: respuesta aceptada, tutoría programada y, si se llenó, FULL.
+
+    Quien llama ya validó el cruce de horarios y bloqueó las cuentas (ver `respond` y la lista de espera).
+    """
+    response = PostResponse.objects.create(post=post, responder=learner, message=message,
                                            status=PostResponse.Status.ACCEPTED, responded_at=timezone.now())
     session = _scheduled_session(post)
     SessionParticipant.objects.get_or_create(session=session, account=post.author,
                                              defaults={'role': SessionParticipant.Role.TUTOR})
-    SessionParticipant.objects.create(session=session, account=actor, role=SessionParticipant.Role.LEARNER)
+    SessionParticipant.objects.create(session=session, account=learner, role=SessionParticipant.Role.LEARNER)
     learners = session.participants.filter(role=SessionParticipant.Role.LEARNER).count()
     if learners >= post.capacity:
         post.status = Post.Status.FULL
@@ -230,14 +239,26 @@ def cancel_post(actor: Account, post_id: int) -> None:
         raise DomainError('FORBIDDEN', 'Solo quien publicó puede retirarla.', status.HTTP_403_FORBIDDEN)
     post.status = Post.Status.CANCELLED
     post.save(update_fields=['status'])
-    post.sessions.update(status=TutoringSession.Status.CANCELLED)
+    # Una tutoría ya realizada no se cancela: el historial y la reputación quedan como estaban.
+    scheduled = post.sessions.filter(status=TutoringSession.Status.SCHEDULED)
+    ids = list(scheduled.values_list('pk', flat=True))
+    scheduled.update(status=TutoringSession.Status.CANCELLED)
+    if ids:
+        signals.sessions_cancelled.send(sender=TutoringSession, session_ids=ids)
 
 
 @invalidates_public
+@lifecycle.closes_due_sessions  # una tutoría que ya terminó no se cancela
+@transaction.atomic
 def cancel_session(actor: Account, session_id: int) -> None:
     """HU-13 (Release 2, ya disponible): cancelar libera el horario de todos."""
-    session = TutoringSession.objects.get(pk=session_id)
+    session = TutoringSession.objects.select_for_update().get(pk=session_id)
     if not session.participants.filter(account=actor).exists():
         raise DomainError('FORBIDDEN', 'No participas en esta tutoría.', status.HTTP_403_FORBIDDEN)
+    if session.status == TutoringSession.Status.COMPLETED:
+        raise DomainError('STATE', 'Esta tutoría ya se realizó y no se puede cancelar.')
+    if session.status == TutoringSession.Status.CANCELLED:
+        return
     session.status = TutoringSession.Status.CANCELLED
     session.save(update_fields=['status'])
+    signals.sessions_cancelled.send(sender=TutoringSession, session_ids=[session.pk])

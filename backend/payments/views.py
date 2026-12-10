@@ -1,0 +1,130 @@
+import logging
+
+from django.conf import settings
+from rest_framework import permissions, serializers, status
+from rest_framework.response import Response
+from rest_framework.throttling import ScopedRateThrottle
+from rest_framework.views import APIView
+
+from accounts.permissions import IsPlatformAdmin
+from config.errors import DomainError
+from tutoring.models import SessionParticipant, TutoringSession
+
+from . import services, wompi
+from .models import Payment
+
+log = logging.getLogger(__name__)
+
+
+class PaymentSerializer(serializers.ModelSerializer):
+    id = serializers.CharField(read_only=True)
+    session_id = serializers.CharField()
+    payer_id = serializers.CharField()
+    amount = serializers.IntegerField(read_only=True)
+
+    class Meta:
+        model = Payment
+        fields = ['id', 'session_id', 'payer_id', 'amount', 'currency', 'status', 'refund_status',
+                  'created_at', 'paid_at', 'refunded_at']
+
+
+class Checkout(APIView):
+    """POST /payments/checkout/ {session_id} → URL del checkout de Wompi para pagar mi tutoría."""
+    permission_classes = [permissions.IsAuthenticated]
+
+    def post(self, request):
+        try:
+            session_id = int(request.data.get('session_id'))
+        except (TypeError, ValueError):
+            raise DomainError('INVALID', 'Falta indicar la tutoría.')
+        return Response(services.create_checkout(request.user, session_id), status=status.HTTP_201_CREATED)
+
+
+class SessionPayments(APIView):
+    """GET /payments/sessions/<id>/ — estado de pago de una tutoría.
+
+    El aprendiz ve su estado y sus pagos. El tutor ve los pagos de sus aprendices (sin datos de contacto).
+    """
+    permission_classes = [permissions.IsAuthenticated]
+
+    def get(self, request, pk):
+        session = TutoringSession.objects.select_related('post').get(pk=pk)
+        me = session.participants.filter(account=request.user).first()
+        if me is None:
+            raise DomainError('FORBIDDEN', 'No participas en esta tutoría.', status.HTTP_403_FORBIDDEN)
+        payments = Payment.objects.filter(session=session)
+        if me.role == SessionParticipant.Role.LEARNER:
+            payments = payments.filter(payer=request.user)
+        data = {'session_id': str(session.pk), 'price': session.post.price, 'currency': 'COP',
+                'payments': PaymentSerializer(payments, many=True).data}
+        if me.role == SessionParticipant.Role.LEARNER:
+            data['my_status'] = services.my_status(session, request.user)
+        return Response(data)
+
+
+class MyPayments(APIView):
+    """GET /payments/mine/ — mis pagos."""
+    permission_classes = [permissions.IsAuthenticated]
+
+    def get(self, request):
+        return Response(PaymentSerializer(Payment.objects.filter(payer=request.user), many=True).data)
+
+
+class WompiWebhook(APIView):
+    """POST /payments/wompi/webhook/ — eventos de Wompi. Sin sesión: la autenticidad la da la firma.
+
+    Responde 200 cuando el evento es auténtico (aunque no haga falta hacer nada) para que Wompi no lo
+    reintente. Responde 403 si la firma no cuadra y 503 si falta el secreto de eventos (Wompi reintenta).
+    """
+    permission_classes = [permissions.AllowAny]
+    authentication_classes = []
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = 'wompi_webhook'
+
+    def post(self, request):
+        if not settings.WOMPI_EVENTS_SECRET:
+            return Response({'code': 'PAYMENTS_DISABLED', 'detail': 'Eventos de pago no configurados.'},
+                            status=status.HTTP_503_SERVICE_UNAVAILABLE)
+        event = request.data if isinstance(request.data, dict) else {}
+        if not wompi.verify_event(event, settings.WOMPI_EVENTS_SECRET, request.headers.get('X-Event-Checksum', '')):
+            log.warning('Wompi: evento con firma inválida')
+            return Response({'code': 'BAD_SIGNATURE', 'detail': 'Firma inválida.'}, status=status.HTTP_403_FORBIDDEN)
+        if event.get('event') == 'transaction.updated':
+            services.apply_transaction_event(event.get('data', {}).get('transaction', {}))
+        return Response({'ok': True})
+
+
+class RefundSerializer(PaymentSerializer):
+    payer_name = serializers.CharField(source='payer.full_name')
+    reference = serializers.CharField()
+    refund_error = serializers.CharField()
+
+    class Meta(PaymentSerializer.Meta):
+        fields = PaymentSerializer.Meta.fields + ['payer_name', 'reference', 'refund_error']
+
+
+class AdminRefunds(APIView):
+    """GET /admin/payments/refunds/ — reembolsos por hacer o en curso."""
+    permission_classes = [IsPlatformAdmin]
+
+    def get(self, request):
+        qs = (Payment.objects.filter(refund_status__in=[Payment.Refund.PENDING, Payment.Refund.PROCESSING])
+              .select_related('payer').order_by('id'))
+        return Response(RefundSerializer(qs, many=True).data)
+
+
+class AdminRefundRetry(APIView):
+    """POST /admin/payments/<id>/refund/ — reintenta el reembolso con Wompi."""
+    permission_classes = [IsPlatformAdmin]
+
+    def post(self, request, pk):
+        payment = services.attempt_refund(pk)
+        return Response(RefundSerializer(payment).data)
+
+
+class AdminRefundMarkDone(APIView):
+    """POST /admin/payments/<id>/mark-refunded/ — ya se devolvió el dinero por fuera de la plataforma."""
+    permission_classes = [IsPlatformAdmin]
+
+    def post(self, request, pk):
+        return Response(RefundSerializer(services.mark_refunded_manually(request.user, pk)).data)

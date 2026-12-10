@@ -12,7 +12,7 @@ npm run build      # chequeo de tipos + build de producción
 ```
 
 Sin `VITE_API_URL` el front usa un **repositorio en memoria** con datos de ejemplo (persisten en
-`localStorage`). En la pantalla de ingreso hay un botón "Entrar como Valeria (demo)".
+`localStorage`). En la pantalla de ingreso escribe un correo `@unal.edu.co` (por ejemplo `vrojas@unal.edu.co`, la cuenta de ejemplo).
 Para reiniciar los datos: borra la clave `ih-mock-db-v1` del localStorage.
 
 Para el ingreso con Google y Google Calendar define también `VITE_GOOGLE_CLIENT_ID`

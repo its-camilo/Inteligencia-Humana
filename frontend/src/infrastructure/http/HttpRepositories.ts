@@ -79,12 +79,9 @@ export function createHttpRepositories(baseUrl: string, options: { emailLogin?: 
       ...(options.emailLogin
         ? { emailSignIn: async (email: string) => toSignInResult(await http.post<SignInResponse>('/auth/email/', { email })) }
         : {}),
-      /** Cuenta demo de Valeria. El servidor responde 404 si los datos de prueba están apagados. */
-      demoSignIn: async () => {
-        const t = await http.post<{ access: string; refresh: string }>('/auth/demo/');
-        tokens.set(t.access, t.refresh);
-        return http.get<Account>('/accounts/me/');
-      },
+      /** Administrador local: usuario y contraseña propios, sin Google. */
+      adminSignIn: async (username: string, password: string) =>
+        toSignInResult(await http.post<SignInResponse>('/auth/admin/', { username, password })),
       completeSignUp: async (input) => {
         const t = await http.post<{ access: string; refresh: string }>('/accounts/register/', input);
         tokens.set(t.access, t.refresh);
