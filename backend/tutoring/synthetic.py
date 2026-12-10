@@ -17,22 +17,11 @@ from django.db.models import Q
 
 from accounts.models import Account
 from config.cache import invalidate_public
+from tutoring.demo_data import CAMILO_SEED_TITLES
 from tutoring.models import Post, TutoringSession
 
 DEMO_EMAIL_PREFIX = 'demo.'
-DEMO_TUTOR_EMAIL = 'demo.vrojas@unal.edu.co'
 CAMILO_EMAIL = 'clagosm@unal.edu.co'
-
-# Publicaciones que seed_demo crea a nombre de Camilo, en este orden: oferta abierta, solicitud abierta
-# y cuatro tutorías realizadas. Al desactivar, solo se borran estas (por título).
-CAMILO_SEED_TITLES = (
-    'Programación en Python: taller de ciclos y condicionales',
-    'Cálculo integral: sustitución e integración por partes',
-    'Álgebra lineal: determinantes paso a paso',
-    'Álgebra lineal: espacios vectoriales antes del parcial',
-    'Diccionarios y listas: ejercicios del taller 3',
-    'Cálculo diferencial: límites laterales y continuidad',
-)
 
 
 def demo_accounts():

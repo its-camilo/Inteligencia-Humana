@@ -52,7 +52,9 @@ npm run dev
 
 Sin backend, `npm run dev` funciona con datos de ejemplo en el navegador (es lo que se publica en GitHub Pages).
 
-## Estado (Release 1)
+## Estado
+
+Las filas indican la release de cada historia.
 
 | Historia | Estado |
 |---|---|

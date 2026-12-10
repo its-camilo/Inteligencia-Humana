@@ -10,6 +10,7 @@ Los correos de `ADMIN_EMAILS` quedan con `is_admin=True` al ingresar o registrar
 from django.conf import settings
 from django.core import signing
 from django.db import transaction
+from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework import status
 from rest_framework_simplejwt.tokens import RefreshToken
@@ -115,3 +116,10 @@ def demo_sign_in() -> dict:
         raise DomainError('DEMO_NOT_FOUND', 'La cuenta de demostración no existe. Activa los datos de prueba.',
                           status.HTTP_404_NOT_FOUND)
     return tokens_for(account)
+
+
+def get_tutor(account_id) -> Account:
+    tutor = get_object_or_404(Account, pk=account_id, is_active=True)
+    if not tutor.is_active_tutor:
+        raise DomainError('NOT_TUTOR', 'Esa persona no tiene un perfil de tutor activo.')
+    return tutor

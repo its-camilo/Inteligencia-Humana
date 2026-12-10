@@ -1,0 +1,5 @@
+# Archivos de sistema y de editor. Los de Python y Node están en backend/.gitignore y frontend/.gitignore.
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/

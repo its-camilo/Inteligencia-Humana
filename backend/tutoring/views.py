@@ -6,7 +6,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from accounts.models import Account
-from accounts.views import get_tutor
+from accounts.services import get_tutor
 from config.cache import cached_public_list
 from config.search import match_words
 
@@ -34,6 +34,11 @@ def responder_prefetch() -> Prefetch:
     """Quien se postuló, con su perfil de tutor y sus tutorías realizadas, en una sola consulta."""
     return Prefetch('responder', queryset=Account.objects.select_related('tutor_profile')
                     .annotate(completed_tutorings=completed_as_tutor()))
+
+
+def created_post_view(post: Post) -> dict:
+    """Vista de una publicación recién creada, con sus conteos (la misma forma que la cartelera)."""
+    return PostViewSerializer(post_queryset().get(pk=post.pk)).data
 
 
 def posts_by_id(ids):
@@ -80,7 +85,7 @@ class PostList(APIView):
         s = PostInputSerializer(data=request.data)
         s.is_valid(raise_exception=True)
         post = services.create_post(request.user, dict(s.validated_data))
-        return Response(PostViewSerializer(post_queryset().get(pk=post.pk)).data, status=status.HTTP_201_CREATED)
+        return Response(created_post_view(post), status=status.HTTP_201_CREATED)
 
 
 class PostDetail(APIView):
@@ -144,7 +149,7 @@ class DirectRequestCreate(APIView):
         s = DirectRequestInputSerializer(data=request.data)
         s.is_valid(raise_exception=True)
         post = services.create_direct_request(request.user, tutor, dict(s.validated_data))
-        return Response(PostViewSerializer(post_queryset().get(pk=post.pk)).data, status=status.HTTP_201_CREATED)
+        return Response(created_post_view(post), status=status.HTTP_201_CREATED)
 
 
 class IncomingRequests(APIView):

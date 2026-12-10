@@ -9,7 +9,7 @@ const ACCESS = 'ih-access';
 const REFRESH = 'ih-refresh';
 
 const camel = (s: string) => s.replace(/_([a-z])/g, (_, c: string) => c.toUpperCase());
-const snake = (s: string) => s.replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`);
+export const snake = (s: string) => s.replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`);
 
 function mapKeys(value: unknown, fn: (k: string) => string): unknown {
   if (Array.isArray(value)) return value.map((v) => mapKeys(v, fn));
@@ -66,7 +66,6 @@ export function createHttpClient(baseUrl: string) {
     post: <T,>(p: string, b?: unknown) => request<T>('POST', p, b),
     patch: <T,>(p: string, b?: unknown) => request<T>('PATCH', p, b),
     put: <T,>(p: string, b?: unknown) => request<T>('PUT', p, b),
-    del: <T,>(p: string) => request<T>('DELETE', p),
   };
 }
 

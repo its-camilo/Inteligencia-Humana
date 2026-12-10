@@ -128,7 +128,3 @@ export function overlaps(
 ): boolean {
   return new Date(a.startsAt) < new Date(b.endsAt) && new Date(b.startsAt) < new Date(a.endsAt);
 }
-
-export function durationMinutes(p: { startsAt: ISODateTime; endsAt: ISODateTime }): number {
-  return Math.round((new Date(p.endsAt).getTime() - new Date(p.startsAt).getTime()) / 60000);
-}

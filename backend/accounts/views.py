@@ -2,7 +2,6 @@ from datetime import datetime, time
 
 from django.conf import settings
 from django.db import transaction
-from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework import generics, permissions, status
 from rest_framework.response import Response
@@ -148,11 +147,3 @@ class TutorSearch(generics.ListAPIView):
             qs = qs.filter(tutor_profile__availability__starts_at__lte=end,
                            tutor_profile__availability__ends_at__gte=start)
         return qs.distinct().order_by('full_name')
-
-
-
-def get_tutor(account_id) -> Account:
-    tutor = get_object_or_404(Account, pk=account_id, is_active=True)
-    if not tutor.is_active_tutor:
-        raise DomainError('NOT_TUTOR', 'Esa persona no tiene un perfil de tutor activo.')
-    return tutor

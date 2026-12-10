@@ -311,6 +311,7 @@ backend/
   tutoring/    Publicaciones, postulaciones, tutorías
                services.py → las reglas de negocio (BR-03 a BR-10)
                tests.py    → pruebas de esas reglas
+               demo_data.py, management/commands/seed_demo.py y _demo_scenarios.py → datos de ejemplo
 ```
 
 Rutas principales (todas bajo `/api/`):

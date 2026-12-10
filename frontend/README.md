@@ -85,6 +85,7 @@ src/
 ├── domain/            Reglas puras. No conoce React ni HTTP.
 │   ├── types.ts       Entidades (espejo del modelo relacional, en camelCase)
 │   ├── rules.ts       BR-03/04/05 (validación), BR-06/08 (canRespond), BR-10 (overlaps), franjas del tutor
+│   ├── search.ts      Búsqueda sin tildes ni mayúsculas, palabra por palabra
 │   ├── calendar.ts    Cómo se ve una tutoría como evento de calendario
 │   └── ports.ts       Interfaces de repositorios y servicios (Google) que la UI consume
 ├── application/       Casos de uso para React: contextos e hooks
@@ -92,15 +93,16 @@ src/
 │   ├── SessionContext.tsx        Cuenta actual, login, registro
 │   └── useAsync.ts / useCatalog.ts / usePendingCount.ts (aviso de pendientes, HU-09)
 ├── infrastructure/    Implementaciones de los puertos
-│   ├── mock/          En memoria + datos semilla (desarrollo sin backend)
+│   ├── mock/          En memoria + datos semilla (desarrollo sin backend). mockContext.ts guarda el estado; un archivo por puerto
 │   ├── http/          Cliente REST para Django (JWT, snake_case ↔ camelCase)
 │   ├── google/        Google Identity Services (ingreso) y Calendar API
+│   ├── calendar/      Calendario apagado (datos de ejemplo: no se toca Google)
 │   └── container.ts   Raíz de composición: elige mock o http
 └── ui/                Presentación
     ├── styles/        tokens.css (color, tipo, espacio) + global.css
     ├── components/    Flyer, TearTabs, controles de formulario
     ├── layout/        AppLayout, RequireAuth
-    └── pages/         Una carpeta lógica por pantalla
+    └── pages/         Una pantalla por archivo; PostDetailPage tiene sus paneles en pages/postDetail/
 ```
 
 Regla de dependencias: `ui → application → domain ← infrastructure`.

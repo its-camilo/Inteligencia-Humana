@@ -7,7 +7,7 @@ import type {
 } from '@/domain/types';
 import type { DataRepositories, SignInResult } from '@/domain/ports';
 import { toDate, type AccountDetailsDraft, type DirectRequestDraft } from '@/domain/rules';
-import { createHttpClient, tokens } from './httpClient';
+import { createHttpClient, snake, tokens } from './httpClient';
 
 type SignInResponse =
   | { access: string; refresh: string }
@@ -22,7 +22,7 @@ export function createHttpRepositories(baseUrl: string, options: { emailLogin?: 
   const http = createHttpClient(baseUrl);
   const qs = (o: object) => {
     const p = new URLSearchParams();
-    Object.entries(o).forEach(([k, v]) => { if (v) p.set(k.replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`), String(v)); });
+    Object.entries(o).forEach(([k, v]) => { if (v) p.set(snake(k), String(v)); });
     const s = p.toString();
     return s ? `?${s}` : '';
   };
@@ -108,7 +108,7 @@ export function createHttpRepositories(baseUrl: string, options: { emailLogin?: 
       respond: (_a, id, message) => changes(http.post(`/posts/${id}/responses/`, { message })),
       withdraw: (_a, rid) => changes(http.post(`/responses/${rid}/withdraw/`)),
       accept: (_a, rid) => changes(http.post(`/responses/${rid}/accept/`)),
-      myResponses: () => http.get('/responses/mine/'),
+      myResponses: () => http.get<(PostResponseView & { post: PostView })[]>('/responses/mine/'),
       requestTutor: (_a, tutorId, d) => changes(http.post<PostView>(`/tutors/${tutorId}/requests/`, {
         subjectId: d.subjectId, title: d.title, description: d.description,
         modality: d.modality, place: d.place, price: d.price, ...schedule(d),
