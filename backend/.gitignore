@@ -1,6 +1,12 @@
 .venv/
 __pycache__/
 *.pyc
+
+# Secretos y bases de datos locales. Solo se versiona .env.example.
 .env
-db.sqlite3
+.env.*
+!.env.example
+*.sqlite3
+
+# Archivos generados por collectstatic.
 staticfiles/

@@ -1,5 +1,21 @@
-# Archivos de sistema y de editor. Los de Python y Node están en backend/.gitignore y frontend/.gitignore.
+# Archivos de sistema y de editor.
 .DS_Store
 Thumbs.db
 .idea/
 .vscode/
+
+# Secretos y credenciales. Solo se versionan las plantillas *.example.
+.env
+.env.*
+!.env.example
+*.jks
+*.keystore
+*.p12
+
+# Bases de datos locales.
+*.sqlite3
+
+# Dependencias y builds (Python y Node).
+.venv/
+node_modules/
+dist/

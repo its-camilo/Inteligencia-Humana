@@ -52,6 +52,12 @@ npm run dev
 
 Sin backend, `npm run dev` funciona con datos de ejemplo en el navegador (es lo que se publica en GitHub Pages).
 
+## Ramas y CI/CD
+
+- Ramas (`production`, `main`, `develop`, `feature/<integrante>-<tema>`) y reglas de PR: [CONTRIBUTING.md](CONTRIBUTING.md).
+- CI (`.github/workflows/ci.yml`): tests y migraciones del backend, build del frontend, en push y PR a `main`, `develop`, `production` y `feature/*`.
+- CD (`.github/workflows/cd.yml`): deploy en Render al hacer push a `production`, si el secret `RENDER_DEPLOY_HOOK_URL` existe.
+
 ## Estado
 
 Las filas indican la release de cada historia.

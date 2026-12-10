@@ -1,6 +1,12 @@
-node_modules
-dist
+node_modules/
+dist/
+
+# Secretos y variables locales. Solo se versiona .env.example.
 .env
-.env.local
+.env.*
+!.env.example
 *.local
+
+# Archivos generados por TypeScript y logs.
 *.tsbuildinfo
+*.log
