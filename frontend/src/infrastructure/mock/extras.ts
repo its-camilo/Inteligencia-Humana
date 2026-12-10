@@ -104,15 +104,17 @@ export function createReschedulesMock(): ReschedulesRepository {
 }
 
 export function createPaymentsMock(ctx: MockContext): PaymentsRepository {
+  const forSession: PaymentsRepository['forSession'] = async (sessionId) => {
+    const s = ctx.db.sessions.find((x) => x.id === sessionId);
+    const price = s ? ctx.getPost(s.postId).price : 0;
+    return ctx.delay({ sessionId, price, currency: 'COP', payments: [], myStatus: 'NOT_PAID' as const });
+  };
   return {
     async checkout() {
       throw new DomainError('PAYMENTS_DISABLED', 'Los pagos en línea no están disponibles por ahora.');
     },
-    async forSession(sessionId) {
-      const s = ctx.db.sessions.find((x) => x.id === sessionId);
-      const price = s ? ctx.getPost(s.postId).price : 0;
-      return ctx.delay({ sessionId, price, currency: 'COP', payments: [], myStatus: 'NOT_PAID' as const });
-    },
+    forSession,
+    confirm: (sessionId) => forSession(sessionId),
   };
 }
 

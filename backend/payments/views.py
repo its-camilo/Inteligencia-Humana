@@ -40,6 +40,21 @@ class Checkout(APIView):
         return Response(services.create_checkout(request.user, session_id), status=status.HTTP_201_CREATED)
 
 
+def session_payments_data(session: TutoringSession, user) -> dict:
+    """Estado de pago de una tutoría visto por `user` (aprendiz: el suyo; tutor: el de sus aprendices)."""
+    me = session.participants.filter(account=user).first()
+    if me is None:
+        raise DomainError('FORBIDDEN', 'No participas en esta tutoría.', status.HTTP_403_FORBIDDEN)
+    payments = Payment.objects.filter(session=session)
+    if me.role == SessionParticipant.Role.LEARNER:
+        payments = payments.filter(payer=user)
+    data = {'session_id': str(session.pk), 'price': session.post.price, 'currency': 'COP',
+            'payments': PaymentSerializer(payments, many=True).data}
+    if me.role == SessionParticipant.Role.LEARNER:
+        data['my_status'] = services.my_status(session, user)
+    return data
+
+
 class SessionPayments(APIView):
     """GET /payments/sessions/<id>/ — estado de pago de una tutoría.
 
@@ -49,17 +64,29 @@ class SessionPayments(APIView):
 
     def get(self, request, pk):
         session = TutoringSession.objects.select_related('post').get(pk=pk)
-        me = session.participants.filter(account=request.user).first()
-        if me is None:
-            raise DomainError('FORBIDDEN', 'No participas en esta tutoría.', status.HTTP_403_FORBIDDEN)
-        payments = Payment.objects.filter(session=session)
-        if me.role == SessionParticipant.Role.LEARNER:
-            payments = payments.filter(payer=request.user)
-        data = {'session_id': str(session.pk), 'price': session.post.price, 'currency': 'COP',
-                'payments': PaymentSerializer(payments, many=True).data}
-        if me.role == SessionParticipant.Role.LEARNER:
-            data['my_status'] = services.my_status(session, request.user)
-        return Response(data)
+        return Response(session_payments_data(session, request.user))
+
+
+class ConfirmReturn(APIView):
+    """POST /payments/confirm/ {session_id, transaction_id?} — al volver del checkout, confirma con Wompi.
+
+    Devuelve lo mismo que GET /payments/sessions/<id>/. Es la "segunda confirmación": no depende de que
+    el webhook haya llegado ni de lo que diga la URL de regreso.
+    """
+    permission_classes = [permissions.IsAuthenticated]
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = 'payments_confirm'
+
+    def post(self, request):
+        try:
+            session_id = int(request.data.get('session_id'))
+        except (TypeError, ValueError):
+            raise DomainError('INVALID', 'Falta indicar la tutoría.')
+        transaction_id = request.data.get('transaction_id') or ''
+        if not isinstance(transaction_id, str) or (transaction_id and not wompi.TRANSACTION_ID.match(transaction_id)):
+            raise DomainError('INVALID', 'Identificador de transacción no válido.')
+        session = services.confirm_return(request.user, session_id, transaction_id)
+        return Response(session_payments_data(session, request.user))
 
 
 class MyPayments(APIView):

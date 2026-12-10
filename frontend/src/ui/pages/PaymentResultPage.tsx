@@ -37,9 +37,12 @@ export function PaymentResultPage() {
   const { payments } = useRepositories();
   const [params] = useSearchParams();
   const [sessionId] = useState(() => params.get('sesion') ?? recallPaying());
+  // Wompi agrega `?id=<transacción>` a la dirección de regreso. Solo sirve para que el servidor la consulte a Wompi.
+  const [transactionId] = useState(() => params.get('id') ?? undefined);
+  // Cada consulta es también una confirmación: el servidor le pregunta a Wompi y no espera solo al webhook.
   const info = useAsync(
-    () => (sessionId ? payments.forSession(sessionId) : Promise.resolve(undefined)),
-    [payments, sessionId],
+    () => (sessionId ? payments.confirm(sessionId, transactionId) : Promise.resolve(undefined)),
+    [payments, sessionId, transactionId],
   );
   const polls = useRef(0);
   const state = info.data?.myStatus;

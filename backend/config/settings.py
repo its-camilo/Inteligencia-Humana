@@ -30,6 +30,7 @@ INSTALLED_APPS = [
     'catalog',
     'tutoring',
     'payments',
+    'notifications',
     'ai',
 ]
 
@@ -115,6 +116,7 @@ REST_FRAMEWORK = {
     'DEFAULT_THROTTLE_RATES': {
         'admin_login': os.getenv('ADMIN_LOGIN_RATE', '10/min'),
         'wompi_webhook': '120/min',
+        'payments_confirm': '30/min',
     },
 }
 
@@ -160,3 +162,13 @@ OPENROUTER_API_KEY = os.getenv('OPENROUTER_API_KEY', '')
 OPENROUTER_BASE_URL = os.getenv('OPENROUTER_BASE_URL', 'https://openrouter.ai/api/v1')
 OPENROUTER_MODEL = os.getenv('OPENROUTER_MODEL', 'openrouter/free')
 OPENROUTER_TIMEOUT_SECONDS = int(os.getenv('OPENROUTER_TIMEOUT_SECONDS', '20'))
+
+# Correos de recordatorio por Gmail API (app notifications). Sin estas cuatro variables los correos quedan
+# en cola y no se envía nada. El refresh token es un secreto: solo por entorno, nunca en el repo ni en logs.
+# Ver docs/NOTIFICACIONES.md para sacarlo.
+GMAIL_SENDER = os.getenv('GMAIL_SENDER', '')  # cuenta remitente dedicada, p. ej. tutorias.ih@gmail.com
+GMAIL_CLIENT_ID = os.getenv('GMAIL_CLIENT_ID', '')
+GMAIL_CLIENT_SECRET = os.getenv('GMAIL_CLIENT_SECRET', '')
+GMAIL_REFRESH_TOKEN = os.getenv('GMAIL_REFRESH_TOKEN', '')
+# Dirección pública del front, para el enlace "Ver mi tutoría" de los correos (opcional).
+APP_URL = os.getenv('APP_URL', '').rstrip('/')

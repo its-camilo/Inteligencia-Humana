@@ -38,7 +38,12 @@ class Payment(models.Model):
         verbose_name = 'pago'
         ordering = ['-id']
         indexes = [models.Index(fields=['session', 'payer'])]
-        constraints = [models.CheckConstraint(condition=models.Q(amount_in_cents__gt=0), name='payment_positive_amount')]
+        constraints = [
+            models.CheckConstraint(condition=models.Q(amount_in_cents__gt=0), name='payment_positive_amount'),
+            # Un solo cobro vigente por persona y tutoría. Un segundo APPROVED nace ya "por reembolsar".
+            models.UniqueConstraint(fields=['session', 'payer'], name='one_live_approved_payment',
+                                    condition=models.Q(status='APPROVED', refund_status='NONE')),
+        ]
 
     def __str__(self):
         return f'{self.reference} {self.status}'

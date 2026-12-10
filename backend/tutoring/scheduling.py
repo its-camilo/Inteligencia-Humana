@@ -67,8 +67,11 @@ def answer_reschedule(actor: Account, proposal_id: int, accepted: bool) -> Resch
         for person in people:  # cada quien debe estar libre en el nuevo horario (BR-10)
             services.assert_free(person, proposal.new_starts_at, proposal.new_ends_at,
                                  'Tú' if person.pk == actor.pk else services._first_name(person), exclude_post=post)
+        old_starts_at, old_ends_at = post.starts_at, post.ends_at
         post.starts_at, post.ends_at = proposal.new_starts_at, proposal.new_ends_at
         post.save(update_fields=['starts_at', 'ends_at'])
+        signals.session_rescheduled.send(sender=TutoringSession, session_id=session.pk,
+                                         old_starts_at=old_starts_at, old_ends_at=old_ends_at)
     proposal.status = RescheduleProposal.Status.ACCEPTED if accepted else RescheduleProposal.Status.REJECTED
     proposal.responded_at = now
     proposal.save(update_fields=['status', 'responded_at'])

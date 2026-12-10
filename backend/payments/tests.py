@@ -4,12 +4,15 @@ Los valores de prueba de la firma salen de los ejemplos de la documentación ofi
 Los secretos de aquí son inventados para las pruebas. Corre con: python manage.py test payments
 """
 import json
+from datetime import timedelta
 from unittest import mock
 from urllib.parse import parse_qs, urlparse
 
 import requests
 from django.core.cache import cache
+from django.db import IntegrityError, transaction
 from django.test import override_settings
+from django.utils import timezone
 from rest_framework.test import APITestCase
 
 from accounts import services as account_services
@@ -88,10 +91,17 @@ class VerifyEventTests(APITestCase):
         self.assertFalse(wompi.verify_event(self.signed(), 'secreto', header_checksum='deadbeef'))
 
 
+def wompi_data(data, status_code=200):
+    return mock.Mock(status_code=status_code, json=lambda: {'data': data})
+
+
 @override_settings(**KEYS)
 class PaymentBase(APITestCase):
     def setUp(self):
         cache.clear()
+        # Ninguna prueba toca la red: por defecto Wompi "no conoce" ninguna transacción.
+        self.wompi_get = mock.patch('payments.wompi.requests.get', return_value=wompi_data([])).start()
+        self.addCleanup(mock.patch.stopall)
         self.tutor = testing.tutor('tutor@unal.edu.co', name='Tutora Uno')
         self.learner = testing.account('aprendiz@unal.edu.co', 'Aprendiz Uno')
         self.session = testing.scheduled_session(self.tutor, self.learner, price=25000)
@@ -139,13 +149,22 @@ class CheckoutTests(PaymentBase):
         self.assertNotIn('prv_test_FAKE', json.dumps(r.data))
 
     def test_payment_row_is_created_pending_with_a_unique_reference(self):
-        first, second = self.checkout().data, self.checkout().data
+        first = self.checkout().data
+        Payment.objects.update(created_at=timezone.now() - timedelta(hours=2))  # el primer intento caducó
+        second = self.checkout().data
         self.assertNotEqual(first['reference'], second['reference'])
         self.assertEqual(Payment.objects.filter(status='PENDING').count(), 2)
         self.assertRegex(first['reference'], r'^[A-Za-z0-9_-]+$')
 
     def test_without_keys_payments_are_off(self):
         with override_settings(WOMPI_PUBLIC_KEY='', WOMPI_INTEGRITY_SECRET=''):
+            r = self.checkout()
+        self.assertEqual((r.status_code, r.data['code']), (503, 'PAYMENTS_DISABLED'))
+        self.assertFalse(Payment.objects.exists())
+
+    def test_checkout_is_off_when_the_private_key_is_missing(self):
+        # Antes bastaban la llave pública y el secreto de integridad: se cobraba y luego no se podía reembolsar.
+        with override_settings(WOMPI_PRIVATE_KEY=''):
             r = self.checkout()
         self.assertEqual((r.status_code, r.data['code']), (503, 'PAYMENTS_DISABLED'))
         self.assertFalse(Payment.objects.exists())
@@ -532,3 +551,264 @@ class NoSecretsInRepoTests(APITestCase):
         pattern = re.compile(r'(?:pub|prv)_(?:test|prod)_[A-Za-z0-9]{10,}|(?:prod|test)_(?:events|integrity)_[A-Za-z0-9]{10,}')
         for path in (p for p in Path(settings.BASE_DIR).glob('payments/**/*.py') if p.name != 'tests.py'):
             self.assertIsNone(pattern.search(path.read_text()), path)
+
+
+class ConfigurationTests(APITestCase):
+    def configured(self, **changes):
+        with override_settings(**{**KEYS, **changes}):
+            return wompi.is_configured()
+
+    def test_all_four_keys_of_the_same_environment_are_required(self):
+        self.assertTrue(self.configured())
+        for name in ('WOMPI_PUBLIC_KEY', 'WOMPI_PRIVATE_KEY', 'WOMPI_EVENTS_SECRET', 'WOMPI_INTEGRITY_SECRET'):
+            self.assertFalse(self.configured(**{name: ''}), name)
+
+    def test_a_key_from_the_other_environment_disables_payments(self):
+        self.assertFalse(self.configured(WOMPI_PUBLIC_KEY='pub_prod_FAKE'))
+        self.assertFalse(self.configured(WOMPI_PRIVATE_KEY='prv_prod_FAKE'))
+        self.assertFalse(self.configured(WOMPI_INTEGRITY_SECRET='prod_integrity_FAKE'))
+        self.assertFalse(self.configured(WOMPI_EVENTS_SECRET='prod_events_FAKE'))
+        self.assertFalse(self.configured(WOMPI_ENV='production'))  # llaves de pruebas con entorno de producción
+
+    def test_production_needs_production_keys(self):
+        prod = dict(WOMPI_ENV='production', WOMPI_PUBLIC_KEY='pub_prod_X', WOMPI_PRIVATE_KEY='prv_prod_X',
+                    WOMPI_EVENTS_SECRET='prod_events_X', WOMPI_INTEGRITY_SECRET='prod_integrity_X')
+        self.assertTrue(self.configured(**prod))
+        self.assertFalse(self.configured(**{**prod, 'WOMPI_PUBLIC_KEY': 'pub_test_X'}))
+
+    def test_unknown_environment_is_not_treated_as_sandbox(self):
+        self.assertFalse(self.configured(WOMPI_ENV='prod'))
+
+    def test_issues_name_the_setting_but_never_print_its_value(self):
+        with override_settings(**{**KEYS, 'WOMPI_PRIVATE_KEY': 'prv_prod_SECRETO'}):
+            issues = ' '.join(wompi.configuration_issues())
+        self.assertIn('WOMPI_PRIVATE_KEY', issues)
+        self.assertNotIn('SECRETO', issues)
+
+
+@override_settings(**KEYS)
+class SingleCheckoutTests(PaymentBase):
+    def age(self, **kw):
+        Payment.objects.update(created_at=timezone.now() - timedelta(**kw))
+
+    def test_an_open_checkout_is_reused_instead_of_creating_another(self):
+        first, second = self.checkout().data, self.checkout().data
+        self.assertEqual(first['reference'], second['reference'])
+        self.assertEqual(first['checkout_url'], second['checkout_url'])
+        self.assertEqual(Payment.objects.count(), 1)
+
+    def test_an_expired_checkout_gets_a_new_reference(self):
+        first = self.checkout().data
+        self.age(minutes=services.CHECKOUT_TTL.seconds // 60 + 1)
+        second = self.checkout().data
+        self.assertNotEqual(first['reference'], second['reference'])
+
+    def test_a_declined_attempt_is_not_reused(self):
+        first = self.checkout().data
+        self.webhook(self.event(Payment.objects.get(), 'DECLINED'))
+        self.assertNotEqual(self.checkout().data['reference'], first['reference'])
+
+    def test_another_learner_does_not_share_my_checkout(self):
+        post = testing.offer(self.tutor, days=9, capacity=2, price=8000)
+        other = testing.account('otra@unal.edu.co')
+        for who in (self.learner, other):
+            tutoring_services.respond(who, post.pk, '')
+        group = post.sessions.get()
+        self.assertNotEqual(self.checkout(self.learner, group).data['reference'], self.checkout(other, group).data['reference'])
+
+    def test_a_late_approval_wompi_already_knows_blocks_a_new_checkout(self):
+        """El webhook se perdió: Wompi aprobó, pero aquí seguía pendiente y vencido. No se abre otro cobro."""
+        self.checkout()
+        payment = Payment.objects.get()
+        self.age(hours=2)
+        self.wompi_get.return_value = wompi_data([{'id': 'TX-9', 'status': 'APPROVED', 'reference': payment.reference,
+                                                   'amount_in_cents': payment.amount_in_cents, 'currency': 'COP',
+                                                   'payment_method_type': 'CARD', 'created_at': '2026-12-09T10:00:00Z'}])
+        r = self.checkout()
+        self.assertEqual((r.status_code, r.data['code']), (409, 'ALREADY_PAID'))
+        self.assertEqual(Payment.objects.count(), 1)
+        payment.refresh_from_db()
+        self.assertEqual(payment.status, 'APPROVED')
+
+    def test_wompi_being_down_does_not_block_a_checkout(self):
+        self.checkout()
+        self.age(hours=2)
+        self.wompi_get.side_effect = requests.ConnectionError()
+        self.assertEqual(self.checkout().status_code, 201)
+
+
+@override_settings(**KEYS)
+class DoublePaymentTests(PaymentBase):
+    def two_attempts(self):
+        self.checkout()
+        Payment.objects.update(created_at=timezone.now() - timedelta(hours=2))
+        self.checkout()
+        return list(Payment.objects.order_by('id'))
+
+    def test_the_second_approved_payment_goes_to_refund(self):
+        first, second = self.two_attempts()
+        self.webhook(self.event(first))
+        with mock.patch('payments.wompi.requests.post', return_value=ok_refund()) as post, \
+                self.captureOnCommitCallbacks(execute=True):
+            self.assertEqual(self.webhook(self.event(second)).status_code, 200)
+        first.refresh_from_db()
+        second.refresh_from_db()
+        self.assertEqual((first.status, first.refund_status), ('APPROVED', 'NONE'))
+        self.assertEqual((second.status, second.refund_status), ('APPROVED', 'REFUNDED'))
+        self.assertEqual(post.call_count, 1)
+        self.assertEqual(post.call_args.kwargs['json']['transaction_id'], f'TX-{second.pk}')
+
+    def test_learner_still_sees_the_live_payment_as_paid(self):
+        first, second = self.two_attempts()
+        self.webhook(self.event(first))
+        with mock.patch('payments.wompi.requests.post', return_value=ok_refund('PENDING')), \
+                self.captureOnCommitCallbacks(execute=True):
+            self.webhook(self.event(second))
+        self.assertEqual(services.my_status(self.session, self.learner), 'PAID')
+
+    def test_a_failed_refund_of_the_duplicate_stays_pending_for_the_admin(self):
+        first, second = self.two_attempts()
+        self.webhook(self.event(first))
+        with mock.patch('payments.wompi.requests.post', side_effect=requests.ConnectionError()), \
+                self.captureOnCommitCallbacks(execute=True):
+            self.webhook(self.event(second))
+        second.refresh_from_db()
+        self.assertEqual(second.refund_status, 'PENDING')
+        self.assertTrue(second.refund_error)
+
+    def test_repeated_delivery_of_the_duplicate_does_not_refund_twice(self):
+        first, second = self.two_attempts()
+        self.webhook(self.event(first))
+        event = self.event(second)
+        with mock.patch('payments.wompi.requests.post', return_value=ok_refund()) as post, \
+                self.captureOnCommitCallbacks(execute=True):
+            self.webhook(event)
+            self.webhook(event)
+        self.assertEqual(post.call_count, 1)
+
+    def test_database_refuses_two_live_approved_payments(self):
+        first, second = self.two_attempts()
+        Payment.objects.filter(pk=first.pk).update(status='APPROVED')
+        with self.assertRaises(IntegrityError), transaction.atomic():
+            Payment.objects.filter(pk=second.pk).update(status='APPROVED')
+
+    def test_paying_again_after_a_refund_is_allowed(self):
+        first, second = self.two_attempts()
+        self.webhook(self.event(first))
+        Payment.objects.filter(pk=first.pk).update(refund_status='REFUNDED')  # p. ej. entregó el cupo y lo recuperó
+        self.assertEqual(self.webhook(self.event(second)).status_code, 200)
+        second.refresh_from_db()
+        self.assertEqual((second.status, second.refund_status), ('APPROVED', 'NONE'))
+
+
+def wompi_tx(payment, status='APPROVED', **extra):
+    return {'id': f'TX-{payment.pk}', 'status': status, 'reference': payment.reference, 'currency': 'COP',
+            'amount_in_cents': payment.amount_in_cents, 'payment_method_type': 'PSE',
+            'created_at': '2026-12-09T10:00:00Z', **extra}
+
+
+@override_settings(**KEYS)
+class ConfirmReturnTests(PaymentBase):
+    def setUp(self):
+        super().setUp()
+        self.checkout()
+        self.payment = Payment.objects.get()
+
+    def confirm(self, user=None, **body):
+        self.client.force_authenticate(user or self.learner)
+        return self.client.post('/api/payments/confirm/', {'session_id': self.session.pk, **body}, format='json')
+
+    def test_transaction_id_from_the_redirect_is_verified_with_wompi_not_trusted(self):
+        self.wompi_get.return_value = wompi_data(wompi_tx(self.payment))
+        r = self.confirm(transaction_id='TX-1')
+        self.assertEqual((r.status_code, r.data['my_status']), (200, 'PAID'))
+        url = self.wompi_get.call_args.args[0]
+        self.assertEqual(url, 'https://sandbox.wompi.co/v1/transactions/TX-1')
+        self.payment.refresh_from_db()
+        self.assertEqual((self.payment.status, self.payment.payment_method), ('APPROVED', 'PSE'))
+
+    def test_without_transaction_id_it_looks_the_payment_up_by_reference(self):
+        self.wompi_get.return_value = wompi_data([wompi_tx(self.payment, 'DECLINED', created_at='2026-12-09T09:00:00Z'),
+                                                  wompi_tx(self.payment, 'APPROVED')])
+        self.assertEqual(self.confirm().data['my_status'], 'PAID')  # gana la transacción más reciente
+        self.assertEqual(self.wompi_get.call_args.kwargs['params'], {'reference': self.payment.reference})
+
+    def test_a_transaction_of_someone_elses_payment_is_ignored(self):
+        other = testing.account('otro@unal.edu.co')
+        other_session = testing.scheduled_session(self.tutor, other, days=8, price=5000)
+        self.client.force_authenticate(other)
+        self.client.post('/api/payments/checkout/', {'session_id': other_session.pk}, format='json')
+        theirs = Payment.objects.get(payer=other)
+        self.wompi_get.return_value = wompi_data(wompi_tx(theirs))
+        r = self.confirm(transaction_id='TX-ajena')  # el aprendiz de otra tutoría intenta aplicar un pago ajeno
+        self.assertEqual(r.data['my_status'], 'PENDING')
+        theirs.refresh_from_db()
+        self.assertEqual(theirs.status, 'PENDING')
+
+    def test_amount_that_does_not_match_is_not_applied(self):
+        self.wompi_get.return_value = wompi_data(wompi_tx(self.payment, amount_in_cents=100))
+        self.assertEqual(self.confirm(transaction_id='TX-1').data['my_status'], 'PENDING')
+
+    def test_wompi_failure_leaves_the_payment_pending_without_an_error(self):
+        self.wompi_get.side_effect = requests.ConnectionError()
+        r = self.confirm(transaction_id='TX-1')
+        self.assertEqual((r.status_code, r.data['my_status']), (200, 'PENDING'))
+
+    def test_confirming_twice_is_harmless(self):
+        self.wompi_get.return_value = wompi_data(wompi_tx(self.payment))
+        self.confirm(transaction_id='TX-1')
+        paid_at = Payment.objects.get().paid_at
+        self.assertEqual(self.confirm(transaction_id='TX-1').data['my_status'], 'PAID')
+        self.assertEqual(Payment.objects.get().paid_at, paid_at)
+
+    def test_a_transaction_id_cannot_smuggle_path_segments(self):
+        for bad in ('../refunds', 'a/b', 'x y', 'a' * 61, 5):
+            self.assertEqual(self.confirm(transaction_id=bad).status_code, 400, bad)
+        self.wompi_get.assert_not_called()
+
+    def test_only_the_learner_can_confirm_and_login_is_required(self):
+        self.assertEqual(self.confirm(self.tutor).status_code, 403)
+        self.client.force_authenticate(None)
+        self.assertEqual(self.client.post('/api/payments/confirm/', {'session_id': 1}, format='json').status_code, 401)
+        self.client.force_authenticate(self.learner)
+        self.assertEqual(self.client.post('/api/payments/confirm/', {}, format='json').status_code, 400)
+
+    def test_it_does_not_call_wompi_when_payments_are_off(self):
+        with override_settings(WOMPI_PRIVATE_KEY=''):
+            r = self.confirm(transaction_id='TX-1')
+        self.assertEqual(r.status_code, 200)
+        self.wompi_get.assert_not_called()
+
+
+@override_settings(**KEYS)
+class SyncPendingCommandTests(PaymentBase):
+    def run_command(self, *args):
+        from io import StringIO
+
+        from django.core.management import call_command
+        out = StringIO()
+        call_command('sync_pending_payments', *args, stdout=out)
+        return out.getvalue()
+
+    def test_it_resolves_old_pending_payments_and_skips_fresh_ones(self):
+        self.checkout()
+        payment = Payment.objects.get()
+        self.wompi_get.return_value = wompi_data([wompi_tx(payment)])
+        self.run_command()  # recién creado: aún no se consulta
+        self.wompi_get.assert_not_called()
+        Payment.objects.update(created_at=timezone.now() - timedelta(minutes=10))
+        self.assertIn('Resueltos: 1', self.run_command())
+        payment.refresh_from_db()
+        self.assertEqual(payment.status, 'APPROVED')
+        self.run_command()  # segunda corrida: nada pendiente, no repite nada
+        self.assertEqual(self.wompi_get.call_count, 1)
+
+    def test_it_ignores_payments_older_than_the_limit(self):
+        self.checkout()
+        Payment.objects.update(created_at=timezone.now() - timedelta(days=10))
+        self.run_command()
+        self.wompi_get.assert_not_called()
+
+    def test_without_wompi_keys_it_finishes_without_failing(self):
+        with override_settings(WOMPI_PUBLIC_KEY=''):
+            self.assertIn('sin configurar', self.run_command())

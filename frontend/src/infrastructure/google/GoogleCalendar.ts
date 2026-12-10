@@ -1,7 +1,8 @@
 /**
- * Google Calendar desde el navegador con el permiso mínimo (calendar.events).
- * Crea el evento en el calendario de quien hace clic e invita a los demás participantes;
- * el id es el mismo para todos, así que si el otro ya lo tiene no se duplica.
+ * Google Calendar desde el navegador.
+ * Pone las tutorías en un calendario secundario llamado "Tutorias" en la cuenta de quien hace clic (se busca por
+ * nombre y solo se crea si no existe; ver tutoriasCalendar.ts) e invita a los demás participantes. El id del
+ * evento es estable, así que volver a sincronizar no lo duplica.
  *
  * En producción conviene que el backend lo haga solo al agendar (ver README):
  * este adaptador es lo que funciona hoy sin servidor.
@@ -11,13 +12,18 @@ import type { CalendarPort, CalendarSyncResult } from '@/domain/ports';
 import { DomainError } from '@/domain/rules';
 import { createOffCalendar } from '../calendar/offCalendar';
 import { UNAL_DOMAIN, loadGis, type TokenResponse } from './gis';
+import {
+  CalendarApiError, deleteEvent, ensureTutoriasCalendar, findTutoriasCalendar, syncEvent,
+  type CalendarIdStore, type Http,
+} from './tutoriasCalendar';
 
-const SCOPE = 'https://www.googleapis.com/auth/calendar.events';
-const API = 'https://www.googleapis.com/calendar/v3/calendars/primary/events';
-const SYNCED_KEY = 'ih-calendar-synced-v1';
+// Mínimo necesario: eventos, crear el calendario secundario y buscarlo por nombre en la lista.
+const SCOPE = ['calendar.events', 'calendar.app.created', 'calendar.calendarlist.readonly']
+  .map((s) => `https://www.googleapis.com/auth/${s}`).join(' ');
+// v2: las tutorías sincronizadas con la versión anterior (calendario principal) se vuelven a revisar y se mueven a Tutorias.
+const SYNCED_KEY = 'ih-calendar-synced-v2';
+const CALENDAR_ID_KEY = 'ih-calendar-tutorias-v1';
 const TZ = 'America/Bogota';
-
-interface GEvent { id: string; status?: string; htmlLink?: string; hangoutLink?: string; organizer?: { self?: boolean } }
 
 function readSynced(): Record<string, string> {
   try { return JSON.parse(localStorage.getItem(SYNCED_KEY) ?? '{}') as Record<string, string>; } catch { return {}; }
@@ -25,6 +31,20 @@ function readSynced(): Record<string, string> {
 function writeSynced(m: Record<string, string>) {
   try { localStorage.setItem(SYNCED_KEY, JSON.stringify(m)); } catch { /* noop */ }
 }
+
+function readCalendarIds(): Record<string, string> {
+  try { return JSON.parse(localStorage.getItem(CALENDAR_ID_KEY) ?? '{}') as Record<string, string>; } catch { return {}; }
+}
+/** El id del calendario Tutorias de cada cuenta. Si se pierde, se vuelve a encontrar por nombre. */
+const calendarIds: CalendarIdStore = {
+  get: (account) => readCalendarIds()[account] ?? null,
+  set: (account, id) => { try { localStorage.setItem(CALENDAR_ID_KEY, JSON.stringify({ ...readCalendarIds(), [account]: id })); } catch { /* noop */ } },
+  clear: (account) => {
+    const ids = readCalendarIds();
+    delete ids[account];
+    try { localStorage.setItem(CALENDAR_ID_KEY, JSON.stringify(ids)); } catch { /* noop */ }
+  },
+};
 
 export function createGoogleCalendar(clientId: string | undefined): CalendarPort {
   if (!clientId) return createOffCalendar();
@@ -102,6 +122,12 @@ export function createGoogleCalendar(clientId: string | undefined): CalendarPort
     throw new DomainError('CALENDAR_ERROR', 'Google Calendar no respondió. Intenta de nuevo en un momento.');
   };
 
+  const http: Http = (method, url, body) => call(method, url, body);
+  /** Traduce los errores de Google a los del dominio. */
+  const guard = async <T,>(work: () => Promise<T>): Promise<T> => {
+    try { return await work(); } catch (e) { return e instanceof CalendarApiError ? failed(e.status) : Promise.reject(e); }
+  };
+
   return {
     enabled: true,
 
@@ -113,27 +139,12 @@ export function createGoogleCalendar(clientId: string | undefined): CalendarPort
 
     async addEvent(e, loginHint, opts): Promise<CalendarSyncResult> {
       await requestToken(loginHint, opts?.silent);
-      const q = '?sendUpdates=all&conferenceDataVersion=1';
-      const created = await call<GEvent>('POST', API + q, toBody(e));
-      if (created.status === 200 && created.data) {
-        remember(e.sessionId, created.data.htmlLink);
-        return { status: 'created', link: created.data.htmlLink, meetLink: created.data.hangoutLink };
-      }
-      if (created.status !== 409) return failed(created.status);
-
-      // Ya existe ese id en tu calendario: te invitaron, o lo creaste antes.
-      const existing = await call<GEvent>('GET', `${API}/${e.id}`);
-      if (existing.status !== 200 || !existing.data) return failed(existing.status);
-      const ev = existing.data;
-      if (ev.organizer?.self) {
-        // Eres quien lo creó: se actualiza (nuevos inscritos, o revivir uno borrado).
-        const updated = await call<GEvent>('PUT', `${API}/${e.id}${q}`, toBody(e));
-        if (updated.status !== 200 || !updated.data) return failed(updated.status);
-        remember(e.sessionId, updated.data.htmlLink);
-        return { status: 'updated', link: updated.data.htmlLink, meetLink: updated.data.hangoutLink };
-      }
-      remember(e.sessionId, ev.htmlLink);
-      return { status: 'already-there', link: ev.htmlLink, meetLink: ev.hangoutLink };
+      return guard(async () => {
+        const calendarId = await ensureTutoriasCalendar(http, calendarIds, loginHint);
+        const { status, event } = await syncEvent(http, calendarId, e.id, toBody(e));
+        remember(e.sessionId, event.htmlLink);
+        return { status, link: event.htmlLink, meetLink: event.hangoutLink };
+      });
     },
 
     async removeEvent(e, loginHint, opts) {
@@ -141,12 +152,13 @@ export function createGoogleCalendar(clientId: string | undefined): CalendarPort
       if (!synced[e.sessionId]) return false;
       if (opts?.silent && !hasToken()) return false;
       await requestToken(loginHint, opts?.silent);
-      const r = await call('DELETE', `${API}/${e.id}?sendUpdates=all`);
-      if (r.status === 204 || r.status === 410 || r.status === 404) {
-        delete synced[e.sessionId]; writeSynced(synced);
-        return true;
-      }
-      return false;
+      return guard(async () => {
+        const calendarId = await findTutoriasCalendar(http, calendarIds, loginHint);
+        // Sin calendario Tutorias no hay evento que quitar.
+        const gone = calendarId === null || await deleteEvent(http, calendarId, e.id);
+        if (gone) { delete synced[e.sessionId]; writeSynced(synced); }
+        return gone;
+      });
     },
 
     syncedLink: (sessionId) => readSynced()[sessionId] ?? null,

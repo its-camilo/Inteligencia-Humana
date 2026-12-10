@@ -151,9 +151,11 @@ def enroll_learner(post: Post, learner: Account, message: str = '') -> PostRespo
     response = PostResponse.objects.create(post=post, responder=learner, message=message,
                                            status=PostResponse.Status.ACCEPTED, responded_at=timezone.now())
     session = _scheduled_session(post)
-    SessionParticipant.objects.get_or_create(session=session, account=post.author,
-                                             defaults={'role': SessionParticipant.Role.TUTOR})
+    _, tutor_is_new = SessionParticipant.objects.get_or_create(session=session, account=post.author,
+                                                               defaults={'role': SessionParticipant.Role.TUTOR})
     SessionParticipant.objects.create(session=session, account=learner, role=SessionParticipant.Role.LEARNER)
+    signals.session_scheduled.send(sender=TutoringSession, session_id=session.pk,
+                                   account_ids=[learner.pk] + ([post.author_id] if tutor_is_new else []))
     learners = session.participants.filter(role=SessionParticipant.Role.LEARNER).count()
     if learners >= post.capacity:
         post.status = Post.Status.FULL
@@ -215,6 +217,7 @@ def _schedule_pair(post: Post, *, tutor: Account, learner: Account) -> TutoringS
         SessionParticipant(session=session, account=tutor, role=SessionParticipant.Role.TUTOR),
         SessionParticipant(session=session, account=learner, role=SessionParticipant.Role.LEARNER),
     ])
+    signals.session_scheduled.send(sender=TutoringSession, session_id=session.pk, account_ids=[tutor.pk, learner.pk])
     post.status = Post.Status.FULL
     post.save(update_fields=['status'])
     return session

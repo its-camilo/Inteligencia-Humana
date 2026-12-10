@@ -5,6 +5,7 @@ entrega su cupo, el pago aprobado se reembolsa completo. Wompi es quien confirma
 """
 import logging
 import uuid
+from datetime import timedelta
 
 from django.conf import settings
 from django.db import transaction
@@ -23,6 +24,8 @@ log = logging.getLogger(__name__)
 P = Payment.Status
 R = Payment.Refund
 FINAL = {P.APPROVED, P.DECLINED, P.VOIDED, P.ERROR}
+# Cuánto se reutiliza un checkout abierto y sin resultado antes de crear otro intento.
+CHECKOUT_TTL = timedelta(minutes=30)
 
 
 def _learner_session(payer: Account, session_id: int) -> TutoringSession:
@@ -38,13 +41,31 @@ def paid_payment(session: TutoringSession, payer: Account) -> Payment | None:
     return Payment.objects.filter(session=session, payer=payer, status=P.APPROVED, refund_status=R.NONE).first()
 
 
-@transaction.atomic
 def create_checkout(payer: Account, session_id: int) -> dict:
-    """Prepara el pago: crea el registro y devuelve la URL del checkout de Wompi."""
+    """Prepara el pago: devuelve la URL del checkout de Wompi, reutilizando el que siga vigente."""
     if not wompi.is_configured():
         raise DomainError('PAYMENTS_DISABLED', 'Los pagos en línea no están disponibles por ahora.',
                           status.HTTP_503_SERVICE_UNAVAILABLE)
     session = _learner_session(payer, session_id)
+    # Antes de abrir otro checkout, se le pregunta a Wompi por los intentos pendientes: si uno ya se
+    # aprobó y el webhook no llegó, no se cobra dos veces. Va fuera de la transacción (es una llamada HTTP).
+    sync_pending(Payment.objects.filter(session=session, payer=payer, status=P.PENDING))
+    return _open_checkout(payer, session_id)
+
+
+def _checkout_payload(payment: Payment) -> dict:
+    return {
+        'payment_id': str(payment.pk), 'reference': payment.reference, 'amount': payment.amount,
+        'currency': payment.currency,
+        'checkout_url': wompi.checkout_url(reference=payment.reference, amount_in_cents=payment.amount_in_cents,
+                                           redirect_url=settings.WOMPI_REDIRECT_URL),
+    }
+
+
+@transaction.atomic
+def _open_checkout(payer: Account, session_id: int) -> dict:
+    # Se bloquea la tutoría: dos clics simultáneos esperan aquí y el segundo reutiliza el pago del primero.
+    session = TutoringSession.objects.select_for_update().select_related('post').get(pk=session_id)
     if session.status != TutoringSession.Status.SCHEDULED:
         raise DomainError('STATE', 'Solo se pagan tutorías programadas.')
     price = session.post.price
@@ -52,22 +73,21 @@ def create_checkout(payer: Account, session_id: int) -> dict:
         raise DomainError('FREE', 'Esta tutoría no tiene costo.')
     if paid_payment(session, payer):
         raise DomainError('ALREADY_PAID', 'Ya pagaste esta tutoría.', status.HTTP_409_CONFLICT)
-    amount_in_cents = price * 100
-    # Wompi no deja reutilizar una referencia: cada intento lleva la suya.
-    reference = f'IH{session.pk}-{payer.pk}-{uuid.uuid4().hex[:10]}'
-    payment = Payment.objects.create(session=session, payer=payer, reference=reference,
-                                     amount_in_cents=amount_in_cents)
-    return {
-        'payment_id': str(payment.pk), 'reference': reference, 'amount': price, 'currency': payment.currency,
-        'checkout_url': wompi.checkout_url(reference=reference, amount_in_cents=amount_in_cents,
-                                           redirect_url=settings.WOMPI_REDIRECT_URL),
-    }
+    fresh = timezone.now() - CHECKOUT_TTL
+    payment = Payment.objects.filter(session=session, payer=payer, status=P.PENDING, created_at__gte=fresh).first()
+    if payment is None:
+        # Wompi no deja reutilizar una referencia ya usada: cada intento nuevo lleva la suya.
+        reference = f'IH{session.pk}-{payer.pk}-{uuid.uuid4().hex[:10]}'
+        payment = Payment.objects.create(session=session, payer=payer, reference=reference,
+                                         amount_in_cents=price * 100)
+    return _checkout_payload(payment)
 
 
 def my_status(session: TutoringSession, payer: Account) -> str:
     """Estado para el aprendiz: NOT_PAID, PENDING, PAID, DECLINED, REFUND_PENDING o REFUNDED."""
     latest = Payment.objects.filter(session=session, payer=payer).order_by('-id')
-    paid = latest.filter(status=P.APPROVED).first() or latest.filter(status=P.VOIDED).first()
+    paid = (latest.filter(status=P.APPROVED, refund_status=R.NONE).first()  # el cobro vigente manda sobre un duplicado
+            or latest.filter(status=P.APPROVED).first() or latest.filter(status=P.VOIDED).first())
     if paid:
         if paid.refund_status == R.REFUNDED or paid.status == P.VOIDED:
             return 'REFUNDED'
@@ -101,15 +121,77 @@ def apply_transaction_event(transaction_data: dict) -> Payment | None:
     payment.status = new
     payment.wompi_transaction_id = str(transaction_data.get('id', payment.wompi_transaction_id))
     payment.payment_method = str(transaction_data.get('payment_method_type', payment.payment_method))[:30]
+    refund_now = False
     if new == P.APPROVED:
         payment.paid_at = timezone.now()
+        # Se bloquean los pagos de esta persona en esta tutoría para que dos aprobaciones simultáneas no pasen ambas.
+        siblings = list(Payment.objects.select_for_update().filter(session_id=payment.session_id, payer_id=payment.payer_id))
+        duplicate = any(o.pk != payment.pk and o.status == P.APPROVED and o.refund_status == R.NONE for o in siblings)
+        if duplicate or payment.session.status == TutoringSession.Status.CANCELLED:
+            # Segundo cobro (o pagó mientras cancelaban): queda aprobado pero ya "por reembolsar".
+            payment.refund_status, refund_now = R.PENDING, True
     if new == P.VOIDED and payment.refund_status != R.REFUNDED:
         payment.refund_status, payment.refunded_at = R.REFUNDED, timezone.now()  # Wompi anuló el cobro
     payment.save()
-    if new == P.APPROVED and payment.session.status == TutoringSession.Status.CANCELLED:
-        # Pagó justo mientras cancelaban: se devuelve de inmediato.
-        mark_for_refund(Payment.objects.filter(pk=payment.pk))
+    if refund_now:
+        transaction.on_commit(lambda pk=payment.pk: attempt_refund(pk))
     return payment
+
+
+# ---------- Confirmación contra Wompi ----------
+
+def sync_payment(payment_id: int) -> Payment | None:
+    """Le pregunta a Wompi cómo quedó un pago pendiente y aplica la respuesta (la misma ruta que el webhook).
+
+    Sirve cuando el webhook se perdió o tardó. Si Wompi no responde, el pago queda como estaba.
+    """
+    payment = Payment.objects.filter(pk=payment_id).first()
+    if payment is None or payment.status != P.PENDING:
+        return payment
+    try:
+        if payment.wompi_transaction_id:
+            tx = wompi.fetch_transaction(payment.wompi_transaction_id)
+        else:
+            found = wompi.find_transactions(payment.reference)
+            tx = found[0] if found else None
+    except wompi.WompiError as e:
+        log.warning('Wompi: no se pudo consultar el pago %s (%s)', payment.pk, e)
+        return payment
+    if tx is None or tx.get('reference') != payment.reference:
+        return payment
+    return apply_transaction_event(tx) or payment
+
+
+def sync_pending(payments) -> int:
+    """Sincroniza pagos pendientes. Devuelve cuántos dejaron de estar pendientes."""
+    if not wompi.is_configured():
+        return 0
+    changed = 0
+    for pk in list(payments.filter(status=P.PENDING).values_list('pk', flat=True)):
+        result = sync_payment(pk)
+        changed += bool(result and result.status != P.PENDING)
+    return changed
+
+
+def confirm_return(payer: Account, session_id: int, transaction_id: str = '') -> TutoringSession:
+    """Al volver del checkout: se confirma con Wompi, sin confiar en lo que diga el navegador.
+
+    `transaction_id` es el `id` que Wompi agrega a la URL de regreso. Solo se usa para consultar a Wompi
+    y solo vale si esa transacción pertenece a un pago de esta misma persona y tutoría.
+    """
+    session = _learner_session(payer, session_id)
+    if wompi.is_configured():
+        mine = Payment.objects.filter(session=session, payer=payer)
+        if transaction_id:
+            try:
+                tx = wompi.fetch_transaction(transaction_id)
+            except wompi.WompiError as e:
+                log.warning('Wompi: no se pudo consultar la transacción de regreso (%s)', e)
+            else:
+                if mine.filter(reference=tx.get('reference', '')).exists():
+                    apply_transaction_event(tx)
+        sync_pending(mine)
+    return session
 
 
 # ---------- Reembolsos ----------

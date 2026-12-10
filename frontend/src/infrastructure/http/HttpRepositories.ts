@@ -161,6 +161,7 @@ export function createHttpRepositories(baseUrl: string, options: { emailLogin?: 
     payments: {
       checkout: (sessionId) => http.post<CheckoutLink>('/payments/checkout/', { sessionId }),
       forSession: (sessionId) => http.get<SessionPayments>(`/payments/sessions/${sessionId}/`),
+      confirm: (sessionId, transactionId) => http.post<SessionPayments>('/payments/confirm/', { sessionId, transactionId }),
     },
     assistant: {
       search: (query) => http.post<AssistantResult>('/ai/search/', { query }),

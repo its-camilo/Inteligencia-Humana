@@ -160,6 +160,11 @@ export interface PaymentsRepository {
   /** Prepara el pago. Falla con PAYMENTS_DISABLED si el comercio no configuró Wompi. */
   checkout(sessionId: ID): Promise<CheckoutLink>;
   forSession(sessionId: ID): Promise<SessionPayments>;
+  /**
+   * Al volver del checkout: el servidor le pregunta a Wompi cómo quedó el pago (no depende del webhook) y devuelve
+   * lo mismo que `forSession`. `transactionId` es el `id` que Wompi agrega a la dirección de regreso.
+   */
+  confirm(sessionId: ID, transactionId?: string): Promise<SessionPayments>;
 }
 
 export interface AssistantRepository {

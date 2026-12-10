@@ -49,6 +49,17 @@ services:
         sync: false
       - key: WOMPI_REDIRECT_URL
         sync: false
+      # Correos de recordatorio por Gmail (opcionales: sin ellas los correos quedan en cola). Ver docs/NOTIFICACIONES.md.
+      - key: GMAIL_SENDER
+        sync: false
+      - key: GMAIL_CLIENT_ID
+        sync: false
+      - key: GMAIL_CLIENT_SECRET
+        sync: false
+      - key: GMAIL_REFRESH_TOKEN
+        sync: false
+      - key: APP_URL
+        sync: false
       - key: AI_API_KEY
         sync: false
       # Cadena de conexión de Neon (con sslmode=require). Se escribe en el panel de Render.

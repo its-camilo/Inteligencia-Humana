@@ -11,6 +11,7 @@ Las llaves salen de variables de entorno (config/settings.py). Sin ellas, los pa
 """
 import hashlib
 import hmac
+import re
 from urllib.parse import urlencode
 
 import requests
@@ -25,9 +26,34 @@ class WompiError(Exception):
     """Wompi no aceptó la operación o no respondió."""
 
 
+# Cada llave de Wompi lleva el entorno en el prefijo. Mezclar entornos (p. ej. llave pública de pruebas
+# con secreto de producción) produce firmas que Wompi rechaza o, peor, cobros en el entorno equivocado.
+KEY_PREFIXES = {
+    'sandbox': {'WOMPI_PUBLIC_KEY': 'pub_test_', 'WOMPI_PRIVATE_KEY': 'prv_test_',
+                'WOMPI_EVENTS_SECRET': 'test_events_', 'WOMPI_INTEGRITY_SECRET': 'test_integrity_'},
+    'production': {'WOMPI_PUBLIC_KEY': 'pub_prod_', 'WOMPI_PRIVATE_KEY': 'prv_prod_',
+                   'WOMPI_EVENTS_SECRET': 'prod_events_', 'WOMPI_INTEGRITY_SECRET': 'prod_integrity_'},
+}
+
+
+def configuration_issues() -> list[str]:
+    """Qué impide activar los pagos. Solo nombres de ajustes, nunca valores."""
+    prefixes = KEY_PREFIXES.get(settings.WOMPI_ENV)
+    if prefixes is None:
+        return [f'WOMPI_ENV debe ser sandbox o production (es "{settings.WOMPI_ENV}")']
+    issues = []
+    for name, prefix in prefixes.items():
+        value = getattr(settings, name, '')
+        if not value:
+            issues.append(f'{name} está vacío')
+        elif not value.startswith(prefix):
+            issues.append(f'{name} no es de {settings.WOMPI_ENV} (debe empezar por {prefix})')
+    return issues
+
+
 def is_configured() -> bool:
-    """Checkout posible: llave pública y secreto de integridad definidos."""
-    return bool(settings.WOMPI_PUBLIC_KEY and settings.WOMPI_INTEGRITY_SECRET)
+    """Pagos activos solo con las cuatro llaves y todas del mismo entorno que WOMPI_ENV."""
+    return not configuration_issues()
 
 
 def api_base() -> str:
@@ -108,3 +134,40 @@ def create_refund(*, transaction_id: str, amount_in_cents: int, reason: str, ref
         return r.json()['data']
     except (ValueError, KeyError):
         raise WompiError('Respuesta de Wompi no válida.')
+
+
+TRANSACTION_ID = re.compile(r'^[A-Za-z0-9_-]{1,60}$')
+
+
+def _get(path: str, params: dict | None = None):
+    if not settings.WOMPI_PRIVATE_KEY:
+        raise WompiError('Falta la llave privada de Wompi.')
+    try:
+        r = requests.get(f'{api_base()}{path}', params=params, timeout=TIMEOUT_SECONDS,
+                         headers={'Authorization': f'Bearer {settings.WOMPI_PRIVATE_KEY}'})
+    except requests.RequestException as e:
+        raise WompiError(f'Wompi no respondió: {type(e).__name__}')
+    if r.status_code != 200:
+        raise WompiError(f'Wompi respondió {r.status_code}.')
+    try:
+        return r.json()['data']
+    except (ValueError, KeyError, TypeError):
+        raise WompiError('Respuesta de Wompi no válida.')
+
+
+def fetch_transaction(transaction_id: str) -> dict:
+    """Consulta una transacción a Wompi. Es la fuente de verdad, no lo que traiga el navegador."""
+    if not TRANSACTION_ID.match(transaction_id or ''):
+        raise WompiError('Identificador de transacción no válido.')
+    data = _get(f'/transactions/{transaction_id}')
+    if not isinstance(data, dict):
+        raise WompiError('Respuesta de Wompi no válida.')
+    return data
+
+
+def find_transactions(reference: str) -> list[dict]:
+    """Transacciones de una referencia, la más reciente primero (Wompi permite varios intentos)."""
+    data = _get('/transactions', {'reference': reference})
+    if not isinstance(data, list):
+        raise WompiError('Respuesta de Wompi no válida.')
+    return sorted((t for t in data if isinstance(t, dict)), key=lambda t: str(t.get('created_at', '')), reverse=True)
