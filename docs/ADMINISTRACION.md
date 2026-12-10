@@ -64,8 +64,8 @@ Las tutorías se ubican en el periodo por su fecha de inicio.
 
 ## Reembolsos pendientes
 
-`GET admin/payments/refunds/` lista los reembolsos por hacer. `POST admin/payments/<id>/refund/` reintenta con Wompi y
-`POST admin/payments/<id>/mark-refunded/` marca uno que se devolvió por fuera. Ver [PAGOS-WOMPI.md](PAGOS-WOMPI.md).
+`GET admin/payments/refunds/` lista los reembolsos por hacer (en la pestaña Reembolsos del panel). `POST admin/payments/<id>/refund/` ejecuta la devolución con Wompi, solo cuando el administrador lo pide, y
+`POST admin/payments/<id>/mark-refunded/` marca uno que se devolvió por fuera. Nada se devuelve automáticamente. Ver [PAGOS-WOMPI.md](PAGOS-WOMPI.md).
 
 ## Datos de prueba
 

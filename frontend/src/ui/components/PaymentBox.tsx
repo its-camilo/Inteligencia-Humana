@@ -42,7 +42,7 @@ export function PaymentBox({ session }: { session: SessionView }) {
         {state === 'NOT_PAID' || state === 'DECLINED' ? ` · ${formatCOP(price)}` : ''}
       </p>
       {state === 'PENDING' ? <p className={s.hint}>Si ya pagaste, el banco puede tardar unos minutos en confirmar.</p> : null}
-      {state === 'REFUND_PENDING' ? <p className={s.hint}>No tienes que hacer nada. Si tarda, la administración lo hace a mano.</p> : null}
+      {state === 'REFUND_PENDING' ? <p className={s.hint}>La administración revisará la devolución. No es automática y no tienes que hacer nada.</p> : null}
       {checkout.error ? <Notice tone="error">{checkout.error}</Notice> : null}
       <div className={s.row}>
         {canPay ? (

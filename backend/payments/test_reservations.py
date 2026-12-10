@@ -15,7 +15,7 @@ from rest_framework.test import APITestCase
 from config import testing
 from payments import wompi
 from payments.models import Payment
-from payments.tests import KEYS, ok_refund, wompi_data
+from payments.tests import KEYS, wompi_data
 from tutoring import services as tutoring_services
 from tutoring.models import PostResponse, SessionParticipant, TutoringSession
 
@@ -127,18 +127,18 @@ class ApprovalTests(ReservationPaymentBase):
         self.assertEqual(tutoring_services.respond(self.learner, self.post.pk, '').status,
                          PostResponse.Status.AWAITING_PAYMENT)
 
-    def test_late_approval_after_the_seat_was_taken_is_refunded(self):
+    def test_late_approval_after_the_seat_was_taken_waits_for_the_admin(self):
         self.checkout()
         payment = Payment.objects.get()
         self.expire_reservation()
         tutoring_services.release_expired_reservations()
         tutoring_services.respond(self.other, self.post.pk, '')  # otra persona toma el cupo liberado
-        with mock.patch('payments.wompi.requests.post', return_value=ok_refund()) as refund, \
+        with mock.patch('payments.wompi.requests.post') as refund, \
                 self.captureOnCommitCallbacks(execute=True):
             self.webhook(self.event(payment))
         payment.refresh_from_db()
-        self.assertEqual((payment.status, payment.refund_status), ('APPROVED', 'REFUNDED'))
-        self.assertEqual(refund.call_count, 1)
+        self.assertEqual((payment.status, payment.refund_status), ('APPROVED', 'PENDING'))
+        refund.assert_not_called()
         self.assertFalse(TutoringSession.objects.exists())
 
     def test_late_approval_is_confirmed_when_the_seat_is_still_free(self):
@@ -151,15 +151,16 @@ class ApprovalTests(ReservationPaymentBase):
         self.assertEqual(self.response.status, PostResponse.Status.ACCEPTED)
         self.assertEqual(TutoringSession.objects.count(), 1)
 
-    def test_payment_for_a_cancelled_class_is_refunded(self):
+    def test_payment_for_a_cancelled_class_waits_for_the_admin(self):
         self.checkout()
         payment = Payment.objects.get()
         tutoring_services.cancel_post(self.tutor, self.post.pk)
-        with mock.patch('payments.wompi.requests.post', return_value=ok_refund()), \
+        with mock.patch('payments.wompi.requests.post') as refund, \
                 self.captureOnCommitCallbacks(execute=True):
             self.webhook(self.event(payment))
+        refund.assert_not_called()
         payment.refresh_from_db()
-        self.assertEqual(payment.refund_status, 'REFUNDED')
+        self.assertEqual(payment.refund_status, 'PENDING')
         self.assertFalse(TutoringSession.objects.exists())
 
     def test_open_request_is_confirmed_only_when_paid(self):
