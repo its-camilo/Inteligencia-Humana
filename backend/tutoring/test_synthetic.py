@@ -23,7 +23,7 @@ class SyntheticDataTests(APITestCase):
     def setUp(self):
         cache.clear()
         self.admin = Account.objects.create(username='admin@unal.edu.co', email='admin@unal.edu.co',
-                                            full_name='Admin', is_admin=True)
+                                            full_name='Admin', is_admin=True, is_local_admin=True)
         self.real = Account.objects.create(username='real@unal.edu.co', email='real@unal.edu.co',
                                            full_name='Persona Real')
 

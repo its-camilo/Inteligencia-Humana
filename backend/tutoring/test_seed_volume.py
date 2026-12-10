@@ -20,7 +20,7 @@ class SeedVolumeTests(TestCase):
     @classmethod
     def setUpTestData(cls):
         # Con Camilo presente, el seed lo enriquece; así se prueban todas las cifras de la meta.
-        Account.objects.create(username=CAMILO, email=CAMILO, full_name='Camilo', is_admin=True)
+        Account.objects.create(username=CAMILO, email=CAMILO, full_name='Camilo', is_admin=True, is_local_admin=True)
         synthetic.enable()
 
     def setUp(self):

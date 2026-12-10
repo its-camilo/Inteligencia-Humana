@@ -5,7 +5,8 @@ Flujo (igual para Google y para el ingreso por correo de desarrollo):
 2. Si ya existe la cuenta, se entregan los tokens JWT.
 3. Si no, se devuelve un `sign_up_token` firmado (válido 30 min) para que la
    persona acepte el tratamiento de datos y complete su perfil en /accounts/register/.
-Los correos de `ADMIN_EMAILS` quedan con `is_admin=True` al ingresar o registrarse.
+Ninguna cuenta de Google es administradora. Solo el administrador local (`is_local_admin`,
+creado con `create_local_admin`) tiene `is_admin=True`.
 """
 from django.conf import settings
 from django.contrib.auth import authenticate
@@ -39,18 +40,15 @@ def assert_institutional(email: str) -> str:
     return email
 
 
-def is_admin_email(email: str) -> bool:
-    return email.strip().lower() in settings.ADMIN_EMAILS
-
-
 def start_sign_in(email: str, full_name: str = '') -> dict:
     email = assert_institutional(email)
     account = Account.objects.filter(email=email).first()
     if account:
         if not account.is_active:
             raise DomainError('INACTIVE', 'Tu cuenta está desactivada. Escribe a la administración.', status.HTTP_403_FORBIDDEN)
-        if is_admin_email(email) and not account.is_admin:
-            account.is_admin = True
+        # Solo el administrador local puede tener is_admin. Quita el permiso si una cuenta de correo lo tenía.
+        if account.is_admin and not account.is_local_admin:
+            account.is_admin = False
             account.save(update_fields=['is_admin'])
         return tokens_for(account)
     token = signing.dumps({'email': email, 'name': full_name}, salt=SIGN_UP_SALT)
@@ -71,7 +69,7 @@ def complete_sign_up(*, sign_up_token: str, full_name: str, faculty: str | None,
 
     account = Account(
         username=data['email'], email=data['email'], full_name=full_name.strip(),
-        faculty=faculty or '', data_consent_at=timezone.now(), is_admin=is_admin_email(data['email']),
+        faculty=faculty or '', data_consent_at=timezone.now(),
     )
     account.set_unusable_password()
     account.save()
