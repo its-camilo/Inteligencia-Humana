@@ -60,8 +60,11 @@ export interface Account {
   createdAt: ISODateTime;
   /** Puede administrar la plataforma (sección /admin). Solo lectura desde el front. */
   isAdmin: boolean;
-  /** Tutorías realizadas como tutor (sesiones realizadas). Dato real, sin calificaciones. */
+  /** Tutorías realizadas como tutor (sesiones realizadas). Dato real. */
   completedTutorings: number;
+  /** Promedio real de calificaciones visibles (null si aún no tiene reseñas) y cuántas son. */
+  ratingAvg: number | null;
+  ratingCount: number;
 }
 
 /** Estado de los datos sintéticos de prueba (cuentas demo.* y sus publicaciones). */
@@ -79,9 +82,11 @@ export interface PublicAccount {
   hasTutorProfile: boolean;
 }
 
-/** Reputación real: cuántas tutorías ha realizado la persona como tutor. */
+/** Reputación real: tutorías realizadas como tutor y promedio de reseñas (null si no hay, nunca 0). */
 export interface TutorReputation {
   completedTutorings: number;
+  ratingAvg: number | null;
+  ratingCount: number;
 }
 
 /** Perfil público completo de una cuenta (GET /accounts/<id>/). */
@@ -176,6 +181,73 @@ export interface SessionView extends TutoringSession {
   myRole: ParticipantRole;
   /** Propuesta de nuevo horario que espera respuesta (solo tutorías de dos personas). */
   pendingReschedule?: Reschedule | null;
+  /** Mi reseña de esta tutoría, si ya la escribí. */
+  myReview?: MyReview | null;
+}
+
+export type ReviewStatus = 'VISIBLE' | 'HIDDEN';
+
+/** La reseña tal como la ve quien la escribió. */
+export interface MyReview {
+  id: ID;
+  rating: number;
+  comment: string;
+  status: ReviewStatus;
+  createdAt: ISODateTime;
+}
+
+/** Reseña pública de un tutor: el nombre sale abreviado ("Laura G."). */
+export interface PublicReview {
+  id: ID;
+  sessionId: ID;
+  rating: number;
+  comment: string;
+  reviewerName: string;
+  createdAt: ISODateTime;
+}
+
+export interface TutorReviews {
+  average: number | null;
+  count: number;
+  results: PublicReview[];
+}
+
+/** Reseña vista por la administración, para moderar. */
+export interface AdminReview {
+  id: ID;
+  sessionId: ID;
+  postTitle: string;
+  reviewer: string;
+  tutor: string;
+  tutorId: ID;
+  rating: number;
+  comment: string;
+  status: ReviewStatus;
+  moderationReason: string;
+  moderatedBy?: string | null;
+  moderatedAt?: ISODateTime | null;
+  createdAt: ISODateTime;
+}
+
+export type NotificationKind =
+  | 'REQUEST_RECEIVED' | 'APPLICATION_RECEIVED' | 'SEAT_TAKEN' | 'REQUEST_ACCEPTED' | 'REQUEST_DECLINED'
+  | 'APPLICATION_ACCEPTED' | 'APPLICATION_NOT_CHOSEN' | 'WAITLIST_PROMOTED' | 'SESSION_CANCELLED' | 'LEARNER_LEFT'
+  | 'SESSION_RESCHEDULED' | 'REMINDER_24H' | 'REMINDER_1H';
+
+/** Aviso dentro de la app (centro de notificaciones). `link` es una ruta del front. */
+export interface AppNotification {
+  id: ID;
+  kind: NotificationKind;
+  title: string;
+  body: string;
+  link: string;
+  read: boolean;
+  createdAt: ISODateTime;
+}
+
+export interface NotificationList {
+  unreadCount: number;
+  results: AppNotification[];
 }
 
 /** Mensaje del chat de una tutoría. El servidor ya ocultó teléfonos, correos y números largos. */

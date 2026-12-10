@@ -9,6 +9,7 @@ import { useCalendarAutoSync } from '@/application/useCalendarAutoSync';
 import { CalendarActions, appUrl } from '@/ui/components/CalendarActions';
 import { CalendarAutoSync } from '@/ui/components/CalendarAutoSync';
 import { markPromotionSeen, unseenPromotions } from '@/application/promotions';
+import { ReviewBox } from '@/ui/components/Rating';
 import { PaymentBox } from '@/ui/components/PaymentBox';
 import { ReschedulePanel, canReschedule } from '@/ui/components/ReschedulePanel';
 import { SessionChat } from '@/ui/components/SessionChat';
@@ -168,7 +169,7 @@ export function MySessionsPage() {
         <section className={s.section} aria-labelledby="historial">
           <h2 id="historial" className={s.h2}>Historial</h2>
           <ul className={s.list}>
-            {past.map((x) => <PastItem key={x.id} session={x} />)}
+            {past.map((x) => <PastItem key={x.id} session={x} onChange={agenda.reload} />)}
           </ul>
         </section>
       ) : null}
@@ -176,7 +177,7 @@ export function MySessionsPage() {
   );
 }
 
-function PastItem({ session: x }: { session: SessionView }) {
+function PastItem({ session: x, onChange }: { session: SessionView; onChange(): void }) {
   const { calendar } = useRepositories();
   const [open, setOpen] = useState(false);
   return (
@@ -186,6 +187,7 @@ function PastItem({ session: x }: { session: SessionView }) {
         {x.status === 'CANCELLED' ? 'Cancelada' : 'Finalizada'}
         {x.status === 'CANCELLED' && calendar.syncedLink(x.id) ? ' · Sigue en tu Google Calendar; se quitará al reconectar' : ''}
       </span>
+      <ReviewBox session={x} onDone={onChange} />
       <button type="button" className={s.linkButton} aria-expanded={open} onClick={() => setOpen((o) => !o)}>
         {open ? 'Ocultar mensajes' : 'Ver mensajes'}
       </button>

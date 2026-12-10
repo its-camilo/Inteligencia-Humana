@@ -4,7 +4,7 @@
  */
 import type { Account, ID, Post, PostView, PublicAccount, TutorReputation } from '@/domain/types';
 import { DomainError } from '@/domain/rules';
-import { buildSeed, type MockDb, type StoredAccount } from './seed';
+import { buildSeed, type MockDb, type StoredAccount, type StoredReview } from './seed';
 
 const STORAGE_KEY = 'ih-mock-db-v1';
 const LATENCY_MS = 220;
@@ -25,6 +25,8 @@ export interface MockContext {
   delay<T>(value: T): Promise<T>;
   nextId(prefix: string): string;
   now(): string;
+  /** Reseñas guardadas (se crea la lista si la base venía de una versión anterior). */
+  reviews(): StoredReview[];
   /** Cuenta guardada (para escribir). */
   stored(id: ID): StoredAccount;
   account(id: ID): Account;
@@ -55,13 +57,20 @@ export function createMockContext(): MockContext {
   /** Tutorías realizadas como tutor: sesiones realizadas en las que la persona es TUTOR (igual que el backend). */
   const completedAsTutor = (id: ID): number => db.sessions.filter((s) =>
     s.status === 'COMPLETED' && s.participants.some((p) => p.accountId === id && p.role === 'TUTOR')).length;
-  const withReputation = (a: StoredAccount): Account => ({ ...a, completedTutorings: completedAsTutor(a.id) });
+  const reviews = (): StoredReview[] => (db.reviews ??= []);
+  /** Promedio y cantidad de reseñas visibles; sin reseñas el promedio es null, nunca 0 (igual que el backend). */
+  const ratingOf = (id: ID): { ratingAvg: number | null; ratingCount: number } => {
+    const rows = reviews().filter((r) => r.tutorId === id && r.status === 'VISIBLE');
+    const avg = rows.length ? rows.reduce((sum, r) => sum + r.rating, 0) / rows.length : null;
+    return { ratingAvg: avg === null ? null : Math.round(avg * 10) / 10, ratingCount: rows.length };
+  };
+  const withReputation = (a: StoredAccount): Account => ({ ...a, completedTutorings: completedAsTutor(a.id), ...ratingOf(a.id) });
   const account = (id: ID): Account => withReputation(stored(id));
   const toPublic = (a: StoredAccount): PublicAccount => ({
     id: a.id, fullName: a.fullName, faculty: a.faculty, hasTutorProfile: !!a.tutorProfile?.active,
   });
   const toReputed = (a: StoredAccount): PublicAccount & TutorReputation => ({
-    ...toPublic(a), completedTutorings: completedAsTutor(a.id),
+    ...toPublic(a), completedTutorings: completedAsTutor(a.id), ...ratingOf(a.id),
   });
 
   const viewPost = (p: Post): PostView => {
@@ -85,7 +94,7 @@ export function createMockContext(): MockContext {
   };
 
   return {
-    db, seedAccountIds, save, delay, nextId, now, stored, account, withReputation, toPublic, toReputed,
+    db, seedAccountIds, save, delay, nextId, now, reviews, stored, account, withReputation, toPublic, toReputed,
     viewPost, getPost,
   };
 }

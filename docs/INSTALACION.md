@@ -14,7 +14,7 @@ Si un comando es distinto en Windows, aparece aparte.
 |---|---|---|
 | Git | Descargar y subir el código | https://git-scm.com/downloads |
 | Python 3.12 o superior | Correr Django | https://www.python.org/downloads/ (en Windows marca "Add python.exe to PATH") |
-| Node.js 20 o superior | Correr React | https://nodejs.org (versión LTS) |
+| Node.js 20.19 o superior (o 22.12+) | Correr React | https://nodejs.org (versión LTS) |
 | Docker Desktop | Levantar MySQL sin instalarlo a mano | https://www.docker.com/products/docker-desktop/ |
 
 Comprueba que quedaron instalados:

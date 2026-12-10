@@ -3,6 +3,7 @@ import { NavLink, Outlet, Link, useNavigate } from 'react-router-dom';
 import { useSession } from '@/application/SessionContext';
 import { useRepositories } from '@/application/RepositoriesContext';
 import { usePendingCount } from '@/application/usePendingCount';
+import { useUnreadNotifications } from '@/application/useUnreadNotifications';
 import { ButtonLink, Segmented } from '@/ui/components/controls';
 import { firstName } from '@/ui/lib/format';
 import { isApprovedTutor } from '@/domain/rules';
@@ -14,6 +15,7 @@ export function AppLayout() {
   const { profiles } = useRepositories();
   const navigate = useNavigate();
   const pending = usePendingCount();
+  const unread = useUnreadNotifications();
 
   const switchRole = async (role: ActiveRole) => {
     if (!account || role === account.activeRole) return;
@@ -45,6 +47,16 @@ export function AppLayout() {
                 {pending ? (
                   <span className={s.badge}>
                     {pending}<span className="visually-hidden"> {pending === 1 ? 'pendiente' : 'pendientes'}</span>
+                  </span>
+                ) : null}
+              </NavLink>
+            ) : null}
+            {account ? (
+              <NavLink to="/avisos">
+                Avisos
+                {unread ? (
+                  <span className={s.badge}>
+                    {unread}<span className="visually-hidden"> {unread === 1 ? 'aviso sin leer' : 'avisos sin leer'}</span>
                   </span>
                 ) : null}
               </NavLink>

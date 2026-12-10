@@ -112,7 +112,7 @@ def leave_offer(actor: Account, post_id: int) -> None:
     if not session.participants.filter(role=SessionParticipant.Role.LEARNER).exists():
         session.status = TutoringSession.Status.CANCELLED  # sin aprendices no queda tutoría que agendar
         session.save(update_fields=['status'])
-        signals.sessions_cancelled.send(sender=TutoringSession, session_ids=[session.pk])
+        signals.sessions_cancelled.send(sender=TutoringSession, session_ids=[session.pk], actor_id=actor.pk)
     else:
         signals.learner_left.send(sender=TutoringSession, session_id=session.pk, account_id=actor.pk)
     if post.status == Post.Status.FULL:
@@ -142,6 +142,7 @@ def promote_waitlist(post: Post) -> list[WaitlistEntry]:
             entry.status = WaitlistEntry.Status.SKIPPED
         else:
             services.enroll_learner(post, entry.account)
+            signals.waitlist_promoted.send(sender=WaitlistEntry, post_id=post.pk, account_id=entry.account_id)
             entry.status = WaitlistEntry.Status.PROMOTED
             promoted.append(entry)
         entry.resolved_at = timezone.now()

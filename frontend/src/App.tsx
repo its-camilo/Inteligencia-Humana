@@ -23,6 +23,7 @@ const PaymentResultPage = lazy(() => import('@/ui/pages/PaymentResultPage').then
 const HelpPage = lazy(() => import('@/ui/pages/LegalPages').then((m) => ({ default: m.HelpPage })));
 const PrivacyPage = lazy(() => import('@/ui/pages/LegalPages').then((m) => ({ default: m.PrivacyPage })));
 const TermsPage = lazy(() => import('@/ui/pages/LegalPages').then((m) => ({ default: m.TermsPage })));
+const NotificationsPage = lazy(() => import('@/ui/pages/NotificationsPage').then((m) => ({ default: m.NotificationsPage })));
 const TutorsPage = lazy(() => import('@/ui/pages/TutorsPage').then((m) => ({ default: m.TutorsPage })));
 const TutorProfilePage = lazy(() => import('@/ui/pages/TutorProfilePage').then((m) => ({ default: m.TutorProfilePage })));
 
@@ -37,6 +38,7 @@ const router = createBrowserRouter([
       { path: '/tutores/:id', element: <TutorProfilePage /> },
       { path: '/publicar', element: <RequireAuth><PublishPage /></RequireAuth> },
       { path: '/mis-tutorias', element: <RequireAuth><MySessionsPage /></RequireAuth> },
+      { path: '/avisos', element: <RequireAuth><NotificationsPage /></RequireAuth> },
       { path: '/favoritos', element: <RequireAuth><FavoritesPage /></RequireAuth> },
       { path: '/pago/resultado', element: <RequireAuth><PaymentResultPage /></RequireAuth> },
       { path: '/ayuda', element: <HelpPage /> },

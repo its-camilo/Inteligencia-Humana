@@ -10,6 +10,8 @@ from accounts.models import Account
 from accounts.services import get_tutor
 from config.cache import cached_public_list
 from config.search import match_words
+from reviews.models import Review
+from reviews.stats import rating_annotations
 
 from . import chat, lifecycle, scheduling, services
 from .models import (Post, PostResponse, RescheduleProposal, TutoringSession, WaitlistEntry,
@@ -36,7 +38,7 @@ def post_queryset():
 def responder_prefetch() -> Prefetch:
     """Quien se postuló, con su perfil de tutor y sus tutorías realizadas, en una sola consulta."""
     return Prefetch('responder', queryset=Account.objects.select_related('tutor_profile')
-                    .annotate(completed_tutorings=completed_as_tutor()))
+                    .annotate(completed_tutorings=completed_as_tutor(), **rating_annotations()))
 
 
 def created_post_view(post: Post) -> dict:
@@ -181,8 +183,9 @@ class MySessions(APIView):
         lifecycle.complete_due_sessions()  # las que ya terminaron pasan a "realizada" antes de listar
         pending = Prefetch('reschedules', queryset=RescheduleProposal.objects.filter(
             status=RescheduleProposal.Status.PENDING), to_attr='pending_reschedules')
+        mine = Prefetch('reviews', queryset=Review.objects.filter(reviewer=request.user), to_attr='my_reviews')
         qs = (TutoringSession.objects.filter(participants__account=request.user)
-              .prefetch_related('participants__account__tutor_profile', pending).distinct())
+              .prefetch_related('participants__account__tutor_profile', pending, mine).distinct())
         posts = posts_by_id(s.post_id for s in qs)
         sessions = sorted(qs, key=lambda s: posts[s.post_id].starts_at)
         return Response(SessionViewSerializer(sessions, many=True, context={'request': request, 'posts': posts}).data)

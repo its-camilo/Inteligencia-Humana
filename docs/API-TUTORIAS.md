@@ -45,3 +45,15 @@ Solo para tutorías de dos personas que no han empezado.
 ## Búsqueda y recomendación con IA
 
 Ver [ASISTENTE-IA.md](ASISTENTE-IA.md).
+
+## Reseñas y moderación
+
+- `POST /api/sessions/<id>/review/ {rating: 1-5, comment?}`: el aprendiz califica al tutor de una tutoría **realizada**. Una vez por tutoría.
+  Errores: 403 `NOT_LEARNER` (el tutor no se reseña), 409 `NOT_COMPLETED`, 409 `ALREADY_REVIEWED`, 400 calificación inválida.
+  El comentario se guarda sin teléfonos, correos ni enlaces de contacto (mismo filtro del chat).
+- `GET /api/tutors/<id>/reviews/` (público): `{average, count, results[]}` con las reseñas visibles (las 50 más recientes). El nombre sale abreviado ("Laura G.").
+- Promedio real: `rating_avg` (null si no hay reseñas, no 0) y `rating_count` en `/api/tutors/`, `/api/accounts/<id>/`, `/api/accounts/me/` y en quien se postula. Solo cuentan las reseñas visibles.
+- `GET /api/sessions/mine/` trae `my_review` (o null) para saber si ya reseñé.
+- Moderación (solo administradores): `GET /api/admin/reviews/?status=VISIBLE|HIDDEN`, `POST /api/admin/reviews/<id>/hide/ {reason}` (motivo obligatorio, mínimo 5 caracteres)
+  y `POST /api/admin/reviews/<id>/restore/`. Cada acción queda en el registro de auditoría. Una reseña oculta no cuenta en el promedio ni se muestra, y quien la escribió no puede escribir otra.
+  También se puede moderar desde el admin de Django (acciones "Ocultar" y "Restaurar").

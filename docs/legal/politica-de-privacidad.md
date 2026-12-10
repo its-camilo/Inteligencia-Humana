@@ -1,13 +1,13 @@
 # Política de tratamiento de datos personales
 
-> **Borrador para revisión.** Texto de partida escrito para el proyecto según la Ley 1581 de 2012 y sus decretos reglamentarios.
-> Antes de publicarlo, el equipo y quien asesore en lo jurídico deben revisarlo y completar los datos entre corchetes. No es asesoría legal.
+Esta política sigue la Ley 1581 de 2012 y sus decretos reglamentarios.
 
-Última actualización: [fecha]
+Última actualización: 9 de diciembre de 2026
 
 ## Quién es el responsable
 
-[Nombre del responsable: el equipo del proyecto o la entidad que lo respalde]. Contacto para temas de datos: [correo de contacto].
+El responsable del tratamiento es el equipo de Inteligencia Humana, un proyecto académico de estudiantes de la Universidad Nacional de Colombia para el curso de Ingeniería de Software II (semestre 2026-II).
+Contacto para temas de datos: clagosm@unal.edu.co.
 
 ## Qué datos recogemos y para qué
 
@@ -19,21 +19,25 @@
 | Intereses | Mostrarte materias que te sirvan. |
 | Perfil de tutor: presentación, materias y horarios | Que te encuentren y poder aprobar tu perfil. |
 | Publicaciones, postulaciones, tutorías y mensajes del chat | Hacer funcionar las tutorías. Los mensajes se guardan sin teléfonos, correos, claves ni números largos. |
+| Reseñas: calificación de 1 a 5 y comentario opcional | Mostrar la reputación de cada tutor. Quien reseña aparece con su nombre abreviado (por ejemplo, "Laura G."). El comentario se guarda sin teléfonos, correos ni enlaces de contacto. |
+| Avisos dentro de la plataforma | Informarte de solicitudes, aceptaciones, cancelaciones, cambios de horario y recordatorios de tus tutorías. |
+| Correos de la plataforma | Enviarte la confirmación, los recordatorios (24 horas y 1 hora antes), las cancelaciones y los cambios de horario de tus tutorías. Llevan tu nombre, el título, la materia, el horario y el lugar o la modalidad. No llevan el teléfono ni el correo de la otra persona. |
 | Pagos: referencia, monto, estado y medio de pago | Cobrar y reembolsar. **No guardamos datos de tarjetas**: los recibe Wompi. |
 | Registro de acciones de administración | Seguridad y rendición de cuentas. |
 | Número de consultas al asistente de búsqueda | Controlar el uso y el costo. No guardamos lo que escribes. |
 
 ## Qué ve cada persona
 
-- **Cualquiera:** tu nombre, facultad y, si eres tutor, tu perfil de tutor.
+- **Cualquiera:** tu nombre, facultad y, si eres tutor, tu perfil de tutor con su promedio de calificaciones y las reseñas visibles. Quien te reseñó aparece con nombre abreviado.
 - **Quien tiene una tutoría programada contigo:** además tu correo institucional y, si lo agregaste, tu teléfono (solo mientras la tutoría esté programada).
 - **La administración:** lo necesario para revisar tutores, atender reclamos y mantener la plataforma.
 
 ## Con quién compartimos datos
 
-- **Wompi**, para procesar pagos.
-- **Google**, para el ingreso con tu cuenta institucional y, si tú lo pides, para agregar eventos a tu calendario.
-- **Un proveedor de inteligencia artificial** [nombre, si se activa], solo con la frase que escribes en el buscador y sin datos de tu cuenta.
+- **Wompi**, para procesar pagos. Recibe el monto, la referencia del pago y los datos que tú escribas en su página de pago. Los trata bajo sus propios términos.
+- **Google**, para tres usos: el ingreso con tu cuenta institucional; el envío de correos con la API de Gmail desde una cuenta remitente del proyecto (Google recibe tu correo, el asunto y el texto del mensaje); y, solo si tú lo pides, agregar eventos a tu Google Calendar.
+- **OpenRouter** (proveedor de modelos de inteligencia artificial), cuando el asistente de búsqueda está activo: recibe solo la frase que escribes en el buscador y datos públicos de tutores y clases, sin datos de tu cuenta. Si el asistente no está activo, responde con reglas propias y no se envía nada.
+- **Los proveedores de infraestructura** donde corre la plataforma (servidor, base de datos y alojamiento del sitio web), que guardan los datos por encargo nuestro.
 - Autoridades, cuando la ley lo exija.
 
 No vendemos datos.
@@ -42,7 +46,7 @@ No vendemos datos.
 
 Como titular puedes conocer, actualizar y rectificar tus datos, pedir prueba de la autorización, saber cómo se usan, revocar la autorización y pedir que se supriman tus datos
 (salvo que debamos conservarlos por ley o por un deber con otra persona, como el historial de una tutoría), y presentar quejas ante la Superintendencia de Industria y Comercio.
-Escribe a [correo de contacto]. Respondemos las consultas en máximo 10 días hábiles y los reclamos en máximo 15 días hábiles, como indica la ley.
+Escribe a clagosm@unal.edu.co. Respondemos las consultas en máximo 10 días hábiles y los reclamos en máximo 15 días hábiles, como indica la ley.
 
 ## Autorización
 
@@ -50,11 +54,11 @@ Al crear tu cuenta marcas la casilla de autorización. Puedes revocarla escribie
 
 ## Seguridad y conservación
 
-Usamos conexiones cifradas, acceso por roles y registro de acciones de administración. Guardamos tus datos mientras tu cuenta esté activa y [plazo] después, salvo obligación legal.
+Usamos conexiones cifradas, acceso por roles y registro de acciones de administración. Guardamos tus datos mientras tu cuenta esté activa y 12 meses después de que se cierre, salvo obligación legal. Los registros de pagos y de administración pueden conservarse más tiempo si la ley o una auditoría lo exigen.
 
 ## Menores de edad
 
-La plataforma es para estudiantes universitarios. [Indicar qué pasa si alguien menor de 18 años se registra.]
+La plataforma es para estudiantes universitarios. Solo se entra con un correo @unal.edu.co y no se permite el registro de menores de 18 años. Si nos enteramos de que una cuenta pertenece a una persona menor de edad, la cerramos y suprimimos sus datos, salvo lo que la ley nos obligue a conservar.
 
 ## Cambios
 

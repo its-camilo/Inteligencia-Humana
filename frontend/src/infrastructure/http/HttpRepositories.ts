@@ -2,7 +2,7 @@
  * Adaptador HTTP de los puertos contra la API de Django (rutas en backend/accounts, catalog y tutoring: urls.py).
  */
 import type {
-  Account, AdminMetrics, AssistantResult, AuditPage, Category, ChatMessage, CheckoutLink, PostFilters,
+  Account, AdminMetrics, AdminReview, MyReview, NotificationList, TutorReviews, AssistantResult, AuditPage, Category, ChatMessage, CheckoutLink, PostFilters,
   PostResponseView, PostView, Reschedule, SessionPayments, SessionView, Subject, SyntheticDataStatus,
   TutorCard, TutorReview, PublicAccountDetail, WaitlistEntry,
 } from '@/domain/types';
@@ -135,6 +135,8 @@ export function createHttpRepositories(baseUrl: string, options: { emailLogin?: 
         `/admin/tutors/${id}/${d.approve ? 'approve' : 'reject'}/`, { reason: d.reason.trim() })),
       audit: (f = {}) => http.get<AuditPage>(`/admin/audit/${qs(f)}`),
       metrics: (f = {}) => http.get<AdminMetrics>(`/admin/metrics/${qs(f)}`),
+      reviews: (status) => http.get<AdminReview[]>(`/admin/reviews/${qs({ status })}`),
+      moderateReview: (id, d) => http.post<AdminReview>(`/admin/reviews/${id}/${d.hide ? 'hide' : 'restore'}/`, { reason: (d.reason ?? '').trim() }),
     },
     chat: {
       list: (sessionId, afterId) => http.get<ChatMessage[]>(`/sessions/${sessionId}/messages/${qs({ after: afterId })}`),
@@ -165,6 +167,16 @@ export function createHttpRepositories(baseUrl: string, options: { emailLogin?: 
     },
     assistant: {
       search: (query) => http.post<AssistantResult>('/ai/search/', { query }),
+    },
+    reviews: {
+      forTutor: (tutorId) => http.get<TutorReviews>(`/tutors/${tutorId}/reviews/`),
+      create: (sessionId, rating, comment) => http.post<MyReview>(`/sessions/${sessionId}/review/`, { rating, comment }),
+    },
+    notifications: {
+      list: () => http.get<NotificationList>('/notifications/'),
+      unreadCount: async () => (await http.get<{ count: number }>('/notifications/unread-count/')).count,
+      markRead: async (id) => { await http.post(`/notifications/${id}/read/`); },
+      markAllRead: () => http.post<void>('/notifications/read-all/'),
     },
   };
 }

@@ -1,6 +1,7 @@
 """python manage.py send_due_notifications — envía los correos de tutorías que ya vencieron.
 
 Pensado para cron o un systemd timer cada 5 a 10 minutos (ver docs/NOTIFICACIONES.md). Cada corrida:
+0. crea los recordatorios dentro de la app (centro de notificaciones),
 1. pone recordatorios a tutorías ya agendadas que no los tengan,
 2. envía por Gmail lo que ya venció, con reintentos escalonados y sin repetir lo ya enviado.
 
@@ -9,7 +10,7 @@ termina con error (código 1) para que el programador de tareas lo marque como f
 """
 from django.core.management.base import BaseCommand, CommandError
 
-from notifications import gmail, services
+from notifications import gmail, inbox, services
 
 
 class Command(BaseCommand):
@@ -19,6 +20,8 @@ class Command(BaseCommand):
         parser.add_argument('--limit', type=int, default=200, help='Máximo de correos por corrida (por defecto 200).')
 
     def handle(self, *args, **options):
+        reminders = inbox.send_due_reminders()  # avisos dentro de la app: no dependen de Gmail
+        self.stdout.write(f'Recordatorios dentro de la app: {reminders}.')
         backfilled = services.backfill_reminders()
         report = services.deliver_due(limit=options['limit'])
         if not report.configured:

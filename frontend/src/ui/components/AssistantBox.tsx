@@ -5,7 +5,7 @@ import { useSession } from '@/application/SessionContext';
 import { useAction } from '@/application/useAsync';
 import type { AssistantResult } from '@/domain/types';
 import { Avatar, Button, ButtonLink, Notice } from './controls';
-import { formatCOP, formatDay, formatRange, tutoringsDone } from '@/ui/lib/format';
+import { formatCOP, formatDay, formatRange, reputationLine } from '@/ui/lib/format';
 import s from './AssistantBox.module.css';
 
 const MAX = 300;
@@ -71,7 +71,7 @@ function Results({ result, onClear }: { result: AssistantResult; onClear(): void
                 <Avatar name={t.fullName} />
                 <div className={s.itemBody}>
                   <p className={s.name}><Link to={`/tutores/${t.id}`}>{t.fullName}</Link></p>
-                  <p className={s.muted}>{tutoringsDone(t.completedTutorings)}</p>
+                  <p className={s.muted}>{reputationLine(t)}</p>
                   {t.reasons.length ? <p className={s.reasons}>{t.reasons.join(' · ')}</p> : null}
                 </div>
                 <ButtonLink to={`/tutores/${t.id}`} tone="ghost" size="small">

@@ -70,6 +70,10 @@ Las filas indican la release de cada historia.
 | HU-08 Solicitud, HU-09 Aviso de pendientes, HU-10 Aceptar/rechazar | Hecho (aviso dentro de la app, sin push) |
 | HU-11, HU-12 Estado y agenda | Hecho |
 | HU-13 Cancelación (Release 2) | Hecho |
-| HU-14 a HU-16 Reseñas, HU-17 IA, HU-18 a HU-20 Administración | Pendiente (se usa el admin de Django) |
+| HU-14 a HU-16 Reseñas (calificar tras una tutoría realizada, promedio real, moderación por administración) | Hecho |
+| Centro de notificaciones dentro de la app (solicitudes, aceptaciones, cancelaciones, recordatorios) | Hecho |
+| HU-17 IA, HU-18 a HU-20 Administración | Pendiente (se usa el admin de Django) |
+
+Despliegue en un VPS arm64 con Docker, Postgres y Caddy (HTTPS): [docs/DESPLIEGUE-VPS.md](docs/DESPLIEGUE-VPS.md).
 
 Decisiones y diferencias entre entregas: [REVISION-REPOSITORIO.md](REVISION-REPOSITORIO.md).

@@ -4,7 +4,7 @@
  * contenedor (infrastructure/container.ts) elige uno.
  */
 import type {
-  Account, AdminMetrics, AssistantResult, AuditPage, Category, ChatMessage, CheckoutLink, ID, PostFilters,
+  Account, AdminMetrics, AdminReview, MyReview, NotificationList, ReviewStatus, TutorReviews, AssistantResult, AuditPage, Category, ChatMessage, CheckoutLink, ID, PostFilters,
   PostResponseView, PostView, Reschedule, SessionPayments, SessionView, Subject, SyntheticDataStatus,
   TutorApproval, TutorCard, TutorFilters, TutorProfile, TutorReview, PublicAccountDetail, WaitlistEntry,
   ISODateTime,
@@ -123,6 +123,25 @@ export interface AdminRepository {
   reviewTutor(accountId: ID, decision: { approve: boolean; reason: string }): Promise<TutorReview>;
   audit(filters?: { action?: string; page?: number }): Promise<AuditPage>;
   metrics(filters?: { from?: string; to?: string; includeDemo?: boolean }): Promise<AdminMetrics>;
+  /** Reseñas para moderar, con filtro opcional por estado. */
+  reviews(status?: ReviewStatus): Promise<AdminReview[]>;
+  /** Oculta (motivo de al menos 5 caracteres) o restaura una reseña. Ocultas no cuentan en el promedio. */
+  moderateReview(id: ID, decision: { hide: boolean; reason?: string }): Promise<AdminReview>;
+}
+
+export interface ReviewsRepository {
+  /** Promedio y reseñas visibles de un tutor (público). */
+  forTutor(tutorId: ID): Promise<TutorReviews>;
+  /** El aprendiz califica al tutor de una tutoría realizada (1 a 5). Una sola vez por tutoría. */
+  create(sessionId: ID, rating: number, comment: string): Promise<MyReview>;
+}
+
+export interface NotificationsRepository {
+  list(): Promise<NotificationList>;
+  /** Solo el contador, para el menú. */
+  unreadCount(): Promise<number>;
+  markRead(id: ID): Promise<void>;
+  markAllRead(): Promise<void>;
 }
 
 export interface ChatRepository {
@@ -185,6 +204,8 @@ export interface Repositories {
   reschedules: ReschedulesRepository;
   payments: PaymentsRepository;
   assistant: AssistantRepository;
+  reviews: ReviewsRepository;
+  notifications: NotificationsRepository;
   /** Servicios externos: viven aquí para inyectarlos igual que los repositorios. */
   identity: IdentityProvider;
   calendar: CalendarPort;

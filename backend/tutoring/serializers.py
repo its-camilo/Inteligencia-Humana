@@ -3,6 +3,7 @@ from rest_framework import serializers
 from accounts.serializers import PublicAccountSerializer, TutorReputationSerializer
 from catalog.models import Subject
 from catalog.serializers import CategorySerializer, SubjectSerializer
+from reviews.serializers import MyReviewSerializer
 
 from .models import (Post, PostResponse, RescheduleProposal, SessionMessage, SessionParticipant,
                      TutoringSession, WaitlistEntry)
@@ -83,12 +84,18 @@ class SessionViewSerializer(serializers.ModelSerializer):
     my_role = serializers.SerializerMethodField()
     i_confirmed = serializers.SerializerMethodField()
     pending_reschedule = serializers.SerializerMethodField()
+    my_review = serializers.SerializerMethodField()
 
     class Meta:
         model = TutoringSession
         fields = ['id', 'post_id', 'participants', 'place_or_link', 'status', 'created_at',
                   'completed_at', 'completion', 'post', 'counterparts', 'my_role', 'i_confirmed',
-                  'pending_reschedule']
+                  'pending_reschedule', 'my_review']
+
+    def get_my_review(self, obj):
+        """Mi reseña de esta tutoría, si ya la escribí (se precarga en la vista, sin consulta extra)."""
+        mine = getattr(obj, 'my_reviews', None)
+        return MyReviewSerializer(mine[0]).data if mine else None
 
     def get_i_confirmed(self, obj) -> bool:
         return self._me(obj).confirmed_at is not None

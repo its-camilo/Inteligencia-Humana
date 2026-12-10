@@ -14,6 +14,7 @@ import { createPostsMock } from './posts';
 import { createSessionsMock } from './sessions';
 import { createProfilesMock } from './profiles';
 import { createAdminMock } from './admin';
+import { createNotificationsMock, createReviewsMock } from './reviews';
 import {
   createAssistantMock, createChatMock, createFavoritesMock, createPaymentsMock, createReschedulesMock, createWaitlistMock,
 } from './extras';
@@ -36,5 +37,7 @@ export function createMockRepositories(): DataRepositories {
     reschedules: createReschedulesMock(),
     payments: createPaymentsMock(ctx),
     assistant: createAssistantMock(ctx),
+    reviews: createReviewsMock(ctx),
+    notifications: createNotificationsMock(ctx),
   };
 }

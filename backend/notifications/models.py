@@ -54,3 +54,47 @@ class Notification(models.Model):
 
     def __str__(self):
         return f'{self.kind} → {self.to_email} ({self.status})'
+
+
+class InAppNotification(models.Model):
+    """Aviso dentro de la app (centro de notificaciones). Distinto de `Notification`, que es el correo en cola.
+
+    Se crea en la misma transacción que el hecho que lo causa. `dedupe_key` hace idempotente cada aviso:
+    repetir el hecho (o el barrido de recordatorios) no crea un segundo aviso para la misma persona.
+    """
+
+    class Kind(models.TextChoices):
+        REQUEST_RECEIVED = 'REQUEST_RECEIVED', 'Solicitud directa recibida'
+        APPLICATION_RECEIVED = 'APPLICATION_RECEIVED', 'Postulación recibida'
+        SEAT_TAKEN = 'SEAT_TAKEN', 'Cupo tomado en tu clase'
+        REQUEST_ACCEPTED = 'REQUEST_ACCEPTED', 'Solicitud aceptada'
+        REQUEST_DECLINED = 'REQUEST_DECLINED', 'Solicitud rechazada'
+        APPLICATION_ACCEPTED = 'APPLICATION_ACCEPTED', 'Postulación aceptada'
+        APPLICATION_NOT_CHOSEN = 'APPLICATION_NOT_CHOSEN', 'Postulación no elegida'
+        WAITLIST_PROMOTED = 'WAITLIST_PROMOTED', 'Cupo obtenido desde la lista de espera'
+        SESSION_CANCELLED = 'SESSION_CANCELLED', 'Tutoría cancelada'
+        LEARNER_LEFT = 'LEARNER_LEFT', 'Un aprendiz entregó su cupo'
+        SESSION_RESCHEDULED = 'SESSION_RESCHEDULED', 'Nuevo horario'
+        REMINDER_24H = 'REMINDER_24H', 'Recordatorio 24 horas antes'
+        REMINDER_1H = 'REMINDER_1H', 'Recordatorio 1 hora antes'
+
+    recipient = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='inbox')
+    kind = models.CharField(max_length=24, choices=Kind.choices)
+    title = models.CharField(max_length=120)
+    body = models.CharField(max_length=300, blank=True)
+    link = models.CharField(max_length=120, blank=True, help_text='Ruta del front a la que lleva el aviso.')
+    dedupe_key = models.CharField(max_length=80)
+    read_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name = 'aviso en la app'
+        verbose_name_plural = 'avisos en la app'
+        ordering = ['-id']
+        indexes = [models.Index(fields=['recipient', 'read_at'])]
+        constraints = [
+            models.UniqueConstraint(fields=['recipient', 'dedupe_key'], name='one_inbox_item_per_key'),
+        ]
+
+    def __str__(self):
+        return f'{self.kind} → {self.recipient_id} ({"leído" if self.read_at else "sin leer"})'

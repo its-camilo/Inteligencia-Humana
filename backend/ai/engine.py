@@ -13,6 +13,7 @@ from accounts.models import Account, TutorProfile
 from accounts.serializers import TutorCardSerializer
 from catalog.models import Subject
 from config.search import match_words
+from reviews.stats import rating_annotations
 from tutoring.models import Post, completed_as_tutor
 from tutoring.serializers import PostViewSerializer
 
@@ -71,7 +72,7 @@ def _tutor_queryset(f: Filters):
                                  tutor_profile__approval_status=TutorProfile.Approval.APPROVED)
           .select_related('tutor_profile')
           .prefetch_related('tutor_profile__subjects', 'tutor_profile__availability')
-          .annotate(completed_tutorings=completed_as_tutor()))
+          .annotate(completed_tutorings=completed_as_tutor(), **rating_annotations()))
     if f.subject_ids:
         qs = qs.filter(tutor_profile__subjects__id__in=f.subject_ids)
     elif f.text:

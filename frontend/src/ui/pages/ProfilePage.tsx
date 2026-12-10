@@ -7,7 +7,7 @@ import { useCatalog } from '@/application/useCatalog';
 import { approvalOf, toDate, validateAccountDetails } from '@/domain/rules';
 import type { AvailabilitySlot } from '@/domain/types';
 import { Avatar, Button, Notice, TextArea, TextField } from '@/ui/components/controls';
-import { formatDay, formatRange, tutoringsDone } from '@/ui/lib/format';
+import { formatDay, formatRange, reputationLine } from '@/ui/lib/format';
 import s from './ProfilePage.module.css';
 
 export function ProfilePage() {
@@ -75,7 +75,7 @@ export function ProfilePage() {
         <div>
           <h1 className={s.title}>{a.fullName}</h1>
           <p className={s.muted}>{a.institutionalEmail}{a.faculty ? `, Facultad de ${a.faculty}` : ''}</p>
-          <p className={s.muted}>{tutoringsDone(a.completedTutorings)}</p>
+          <p className={s.muted}>{reputationLine(a)}</p>
         </div>
       </header>
 

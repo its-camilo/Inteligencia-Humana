@@ -28,6 +28,10 @@ Respuestas cortas a lo que más se pregunta en Inteligencia Humana.
 
 **¿Cuándo queda "realizada" una tutoría?** Sola, cuando pasa la hora de fin, o antes si el tutor y el aprendiz confirman que se hizo.
 
+**¿Cómo califico a un tutor?** Cuando la tutoría queda realizada, en "Mis tutorías → Historial" aparece la calificación de 1 a 5 estrellas con un comentario opcional. Se puede una vez por tutoría. El promedio del tutor es el real: sin reseñas dice "Sin reseñas todavía".
+
+**¿Dónde veo mis avisos?** En "Avisos", en el menú. Ahí llegan las solicitudes, aceptaciones, cancelaciones y recordatorios de tus tutorías, con un número de avisos sin leer.
+
 ## Pagos
 
 **¿Cómo se paga?** Con Wompi (tarjeta, PSE, Nequi y otros medios que Wompi ofrezca). Nosotros no vemos ni guardamos los datos de tu tarjeta.

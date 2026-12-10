@@ -1,6 +1,6 @@
 /** Interruptor de datos de ejemplo (solo administradores) en el adaptador en memoria. */
 import type { AdminRepository } from '@/domain/ports';
-import type { AdminMetrics, SubjectMetric, SyntheticDataStatus, TutorReview } from '@/domain/types';
+import type { AdminMetrics, AdminReview, SubjectMetric, SyntheticDataStatus, TutorReview } from '@/domain/types';
 import { DomainError } from '@/domain/rules';
 import type { MockContext } from './mockContext';
 
@@ -29,6 +29,12 @@ export function createAdminMock(ctx: MockContext): AdminRepository {
       approvalStatus: tp.approvalStatus ?? 'APPROVED', reviewNote: tp.reviewNote ?? '', reviewedAt: null, reviewedBy: null,
     };
   };
+  const adminReview = (r: ReturnType<typeof ctx.reviews>[number]): AdminReview => ({
+    id: r.id, sessionId: r.sessionId, postTitle: ctx.getPost(ctx.db.sessions.find((x) => x.id === r.sessionId)!.postId).title,
+    reviewer: ctx.stored(r.reviewerId).fullName, tutor: ctx.stored(r.tutorId).fullName, tutorId: r.tutorId,
+    rating: r.rating, comment: r.comment, status: r.status, moderationReason: r.moderationReason,
+    moderatedBy: null, moderatedAt: null, createdAt: r.createdAt,
+  });
   const active = () => db.accounts.filter((a) => a.tutorProfile?.active);
 
   return {
@@ -81,6 +87,22 @@ export function createAdminMock(ctx: MockContext): AdminRepository {
         },
       };
       return delay(result);
+    },
+    async reviews(status) {
+      assertAdmin();
+      return delay(ctx.reviews().filter((r) => !status || r.status === status)
+        .sort((a, b) => b.createdAt.localeCompare(a.createdAt)).map(adminReview));
+    },
+    async moderateReview(id, { hide, reason }) {
+      assertAdmin();
+      const row = ctx.reviews().find((r) => r.id === id);
+      if (!row) throw new DomainError('NOT_FOUND', 'Lo que buscas ya no existe.');
+      const text = (reason ?? '').trim();
+      if (hide && text.length < 5) throw new DomainError('REASON_REQUIRED', 'Escribe el motivo para ocultarla (mínimo 5 caracteres).');
+      row.status = hide ? 'HIDDEN' : 'VISIBLE';
+      row.moderationReason = hide ? text : '';
+      ctx.save();
+      return delay(adminReview(row));
     },
     async syntheticData() {
       assertAdmin();

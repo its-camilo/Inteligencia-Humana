@@ -86,6 +86,29 @@ WantedBy=timers.target
 
 **Render**: un *Cron Job* con comando `python manage.py send_due_notifications` y programación `*/5 * * * *`, con las mismas variables de entorno que el servicio web. El plan gratuito de Render no incluye Cron Jobs; hay que usar un cron externo o un plan de pago.
 
+## Centro de notificaciones dentro de la app
+
+Aparte de los correos, cada persona ve sus avisos en la campana del menú, con un contador de no leídos. Aplica para tutor y estudiante:
+
+| Aviso | Quién lo recibe |
+|---|---|
+| Solicitud directa recibida | el tutor |
+| Postulación recibida a una solicitud abierta | quien publicó |
+| Cupo tomado en una clase | el tutor |
+| Solicitud aceptada o rechazada | el estudiante |
+| Postulación aceptada o no elegida | el tutor que se postuló |
+| Cupo obtenido desde la lista de espera | quien estaba en la fila |
+| Tutoría cancelada, aprendiz que entrega su cupo, nuevo horario | la otra parte (quien actúa no recibe aviso de lo suyo) |
+| Recordatorio 24 horas y 1 hora antes | tutor y aprendices |
+
+Los avisos se crean en la misma transacción que el hecho y no llevan correo ni teléfono de nadie. Los recordatorios los crea
+`send_due_notifications` (aunque Gmail no esté configurado) y, además, al abrir la lista cada persona recibe los suyos que ya valen. No se duplican.
+
+API (requiere sesión): `GET /api/notifications/` (`unread_count` y los 50 más recientes), `GET /api/notifications/unread-count/`,
+`POST /api/notifications/<id>/read/`, `POST /api/notifications/read-all/`. Cada persona solo ve y marca los suyos.
+
 ## Ver la cola
 
 En el admin de Django: *Correos*. Estados: `PENDING` (en cola), `SENDING`, `SENT`, `SKIPPED` (ya no aplicaba), `FAILED` (sin más reintentos; `last_error` dice por qué).
+
+**En un VPS con Docker** hay timers listos para `send_due_notifications`, `sync_pending_payments` y `close_sessions`: ver [DESPLIEGUE-VPS.md](DESPLIEGUE-VPS.md).

@@ -108,6 +108,8 @@ class AdminAuditLog(models.Model):
         SYNTHETIC_ENABLED = 'SYNTHETIC_ENABLED', 'Activó los datos de prueba'
         SYNTHETIC_DISABLED = 'SYNTHETIC_DISABLED', 'Desactivó los datos de prueba'
         REFUND_MARKED = 'REFUND_MARKED', 'Marcó un reembolso como hecho'
+        REVIEW_HIDDEN = 'REVIEW_HIDDEN', 'Ocultó una reseña'
+        REVIEW_RESTORED = 'REVIEW_RESTORED', 'Restauró una reseña'
 
     actor = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL,
                               related_name='+')

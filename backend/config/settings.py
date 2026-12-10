@@ -31,6 +31,7 @@ INSTALLED_APPS = [
     'tutoring',
     'payments',
     'notifications',
+    'reviews',
     'ai',
 ]
 
@@ -64,6 +65,18 @@ TEMPLATES = [{
     ]},
 }]
 
+
+def database_ssl_required(url: str) -> bool:
+    """¿Se exige SSL a PostgreSQL? Por defecto sí (Neon). Se apaga de dos formas:
+
+    - con `?sslmode=...` en la propia DATABASE_URL (gana lo que diga la URL), o
+    - con DATABASE_SSL_REQUIRE=false, para un Postgres interno de Docker, que no habla SSL.
+    """
+    if 'sslmode=' in url:
+        return False  # dj-database-url ya lleva el modo a las opciones y ssl_require lo pisaría
+    return env_bool('DATABASE_SSL_REQUIRE', True)
+
+
 if os.getenv('DATABASE_URL'):
     import dj_database_url
     db = dj_database_url.parse(
@@ -74,7 +87,7 @@ if os.getenv('DATABASE_URL'):
         # descartan lo que esté muerto. Subirlo solo si se usa conexión directa (sin pooler) y se mide.
         conn_max_age=0,
         conn_health_checks=True,
-        ssl_require=True,
+        ssl_require=database_ssl_required(os.environ['DATABASE_URL']),
     )
     # Neon puede tardar en despertar el cómputo tras la inactividad del plan gratuito: un margen amplio
     # evita errores falsos en el primer acceso. Solo afecta a PostgreSQL por DATABASE_URL.

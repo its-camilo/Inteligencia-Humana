@@ -38,6 +38,11 @@ recibir solicitudes directas ni aparecer en la búsqueda. Los perfiles que ya ex
 
 Un tutor rechazado que corrige su perfil y lo guarda activo vuelve a "en revisión". También se puede revisar desde `/admin` → Perfiles de tutor.
 
+## Moderación de reseñas
+
+En el panel de administración, la pestaña **Reseñas** lista las calificaciones con quién las escribió y a quién. **Ocultar** pide un motivo (mínimo 5 caracteres):
+la reseña deja de contar en el promedio del tutor y de verse en su perfil. **Restaurar** la devuelve. Ambas acciones quedan en el registro de auditoría.
+
 ## Registro de auditoría
 
 `GET admin/audit/?action=&actor_id=&page=1` (50 por página, lo más reciente primero). Cada fila dice quién (`actor_label`), qué (`action`),

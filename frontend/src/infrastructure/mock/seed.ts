@@ -7,7 +7,20 @@ import type {
 } from '@/domain/types';
 
 /** Cuenta tal como se guarda: el conteo de tutorías realizadas se calcula al leerla (ver MockRepositories). */
-export type StoredAccount = Omit<Account, 'completedTutorings'>;
+export type StoredAccount = Omit<Account, 'completedTutorings' | 'ratingAvg' | 'ratingCount'>;
+
+/** Reseña guardada en el adaptador en memoria (lo que el servidor guarda en la tabla de reseñas). */
+export interface StoredReview {
+  id: string;
+  sessionId: string;
+  reviewerId: string;
+  tutorId: string;
+  rating: number;
+  comment: string;
+  status: 'VISIBLE' | 'HIDDEN';
+  moderationReason: string;
+  createdAt: string;
+}
 
 export interface MockDb {
   categories: Category[];
@@ -16,6 +29,8 @@ export interface MockDb {
   posts: Post[];
   responses: PostResponse[];
   sessions: TutoringSession[];
+  /** Opcional: las bases guardadas antes de las reseñas no lo traen. */
+  reviews?: StoredReview[];
   currentAccountId: string | null;
   seq: number;
 }

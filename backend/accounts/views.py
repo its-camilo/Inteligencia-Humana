@@ -11,6 +11,7 @@ from rest_framework.views import APIView
 from config.cache import invalidate_public, cached_public_list
 from config.errors import DomainError
 from config.search import match_words
+from reviews.stats import rating_annotations
 from tutoring.models import completed_as_tutor
 
 from . import services
@@ -118,7 +119,7 @@ class PublicAccount(generics.RetrieveAPIView):
     queryset = (Account.objects.filter(is_active=True)
                 .select_related('tutor_profile')
                 .prefetch_related('tutor_profile__subjects', 'tutor_profile__availability')
-                .annotate(completed_tutorings=completed_as_tutor()))
+                .annotate(completed_tutorings=completed_as_tutor(), **rating_annotations()))
 
 
 TUTOR_SEARCH_FIELDS = ('full_name', 'tutor_profile__bio', 'tutor_profile__subjects__name')
@@ -141,7 +142,7 @@ class TutorSearch(generics.ListAPIView):
                                      tutor_profile__approval_status=TutorProfile.Approval.APPROVED)
               .select_related('tutor_profile')
               .prefetch_related('tutor_profile__subjects', 'tutor_profile__availability')
-              .annotate(completed_tutorings=completed_as_tutor()))
+              .annotate(completed_tutorings=completed_as_tutor(), **rating_annotations()))
         p = self.request.query_params
         if p.get('subject_id'):
             qs = qs.filter(tutor_profile__subjects__id=p['subject_id'])
@@ -184,5 +185,5 @@ class FavoriteTutorList(generics.ListAPIView):
                     tutor_profile__approval_status=TutorProfile.Approval.APPROVED)
                 .select_related('tutor_profile')
                 .prefetch_related('tutor_profile__subjects', 'tutor_profile__availability')
-                .annotate(completed_tutorings=completed_as_tutor())
+                .annotate(completed_tutorings=completed_as_tutor(), **rating_annotations())
                 .order_by('-followers__created_at'))

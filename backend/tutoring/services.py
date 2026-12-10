@@ -64,7 +64,9 @@ def create_direct_request(author: Account, tutor: Account, data: dict) -> Post:
     assert_free(author, data['starts_at'], data['ends_at'], 'Tú')
     if data['modality'] == Post.Modality.VIRTUAL:
         data['place'] = ''
-    return Post.objects.create(author=author, target_tutor=tutor, **data)
+    post = Post.objects.create(author=author, target_tutor=tutor, **data)
+    signals.direct_request_created.send(sender=Post, post_id=post.pk)
+    return post
 
 
 def lock_accounts(*accounts: Account) -> None:
@@ -135,7 +137,9 @@ def respond(actor: Account, post_id: int, message: str) -> PostResponse:
 
     if post.type == Post.Type.REQUEST:
         # BR-07: postularse es aceptar las condiciones publicadas; queda pendiente.
-        return PostResponse.objects.create(post=post, responder=actor, message=message.strip())
+        response = PostResponse.objects.create(post=post, responder=actor, message=message.strip())
+        signals.post_responded.send(sender=PostResponse, post_id=post.pk, response_id=response.pk)
+        return response
 
     # Oferta: la inscripción se confirma al instante mientras haya cupo.
     # El tutor autor también debe estar libre; exclude_post evita chocar con la sesión de esta oferta.
@@ -156,6 +160,7 @@ def enroll_learner(post: Post, learner: Account, message: str = '') -> PostRespo
     SessionParticipant.objects.create(session=session, account=learner, role=SessionParticipant.Role.LEARNER)
     signals.session_scheduled.send(sender=TutoringSession, session_id=session.pk,
                                    account_ids=[learner.pk] + ([post.author_id] if tutor_is_new else []))
+    signals.post_responded.send(sender=PostResponse, post_id=post.pk, response_id=response.pk)
     learners = session.participants.filter(role=SessionParticipant.Role.LEARNER).count()
     if learners >= post.capacity:
         post.status = Post.Status.FULL
@@ -180,12 +185,16 @@ def accept(actor: Account, response_id: int) -> TutoringSession:
     assert_free(response.responder, post.starts_at, post.ends_at, _first_name(response.responder), exclude_post=post)
 
     now = timezone.now()
-    post.responses.filter(status=PostResponse.Status.PENDING).exclude(pk=response.pk).update(
-        status=PostResponse.Status.REJECTED, responded_at=now)
+    others = post.responses.filter(status=PostResponse.Status.PENDING).exclude(pk=response.pk)
+    rejected_ids = list(others.values_list('pk', flat=True))
+    others.update(status=PostResponse.Status.REJECTED, responded_at=now)
     response.status = PostResponse.Status.ACCEPTED
     response.responded_at = now
     response.save(update_fields=['status', 'responded_at'])
-    return _schedule_pair(post, tutor=response.responder, learner=actor)
+    session = _schedule_pair(post, tutor=response.responder, learner=actor)
+    signals.application_chosen.send(sender=PostResponse, post_id=post.pk, accepted_response_id=response.pk,
+                                    rejected_response_ids=rejected_ids)
+    return session
 
 
 @invalidates_public
@@ -202,12 +211,14 @@ def answer_direct_request(tutor: Account, post_id: int, accepted: bool) -> None:
         PostResponse.objects.create(post=post, responder=tutor, status=PostResponse.Status.REJECTED, responded_at=now)
         post.status = Post.Status.DECLINED
         post.save(update_fields=['status'])
+        signals.direct_request_answered.send(sender=Post, post_id=post.pk, accepted=False)
         return
     lock_accounts(tutor, post.author)
     assert_free(tutor, post.starts_at, post.ends_at, 'Tú')
     assert_free(post.author, post.starts_at, post.ends_at, _first_name(post.author))
     PostResponse.objects.create(post=post, responder=tutor, status=PostResponse.Status.ACCEPTED, responded_at=now)
     _schedule_pair(post, tutor=tutor, learner=post.author)
+    signals.direct_request_answered.send(sender=Post, post_id=post.pk, accepted=True)
 
 
 def _schedule_pair(post: Post, *, tutor: Account, learner: Account) -> TutoringSession:
@@ -247,7 +258,7 @@ def cancel_post(actor: Account, post_id: int) -> None:
     ids = list(scheduled.values_list('pk', flat=True))
     scheduled.update(status=TutoringSession.Status.CANCELLED)
     if ids:
-        signals.sessions_cancelled.send(sender=TutoringSession, session_ids=ids)
+        signals.sessions_cancelled.send(sender=TutoringSession, session_ids=ids, actor_id=actor.pk)
 
 
 @invalidates_public
@@ -264,4 +275,4 @@ def cancel_session(actor: Account, session_id: int) -> None:
         return
     session.status = TutoringSession.Status.CANCELLED
     session.save(update_fields=['status'])
-    signals.sessions_cancelled.send(sender=TutoringSession, session_ids=[session.pk])
+    signals.sessions_cancelled.send(sender=TutoringSession, session_ids=[session.pk], actor_id=actor.pk)

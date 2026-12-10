@@ -3,7 +3,7 @@ import { useRepositories } from '@/application/RepositoriesContext';
 import { useAction, useAsync } from '@/application/useAsync';
 import { useCatalog } from '@/application/useCatalog';
 import { Avatar, Button, ButtonLink, Notice } from '@/ui/components/controls';
-import { formatCOP, formatDay, formatRange, tutoringsDone } from '@/ui/lib/format';
+import { formatCOP, formatDay, formatRange, reputationLine } from '@/ui/lib/format';
 import s from './FavoritesPage.module.css';
 
 /** Tutores que sigues y las clases abiertas que tienen ahora. */
@@ -61,7 +61,7 @@ export function FavoritesPage() {
                   <p className={s.itemTitle}><Link to={`/tutores/${t.id}`}>{t.fullName}</Link></p>
                   <p className={s.muted}>
                     {[t.tutorProfile.subjectIds.map((id) => subjects.find((x) => x.id === id)?.name).filter(Boolean).join(', '),
-                      tutoringsDone(t.completedTutorings)].filter(Boolean).join(' · ')}
+                      reputationLine(t)].filter(Boolean).join(' · ')}
                   </p>
                 </div>
               </div>

@@ -14,3 +14,14 @@ learner_left = Signal()
 session_scheduled = Signal()
 # session_id: int, old_starts_at, old_ends_at. Las dos partes acordaron otro horario; el nuevo ya está en la publicación.
 session_rescheduled = Signal()
+# --- Avisos dentro de la app (centro de notificaciones). Se envían en la transacción de quien actúa. ---
+# post_id: int. Alguien le pidió una tutoría directa a un tutor (post.target_tutor).
+direct_request_created = Signal()
+# post_id: int, response_id: int. Alguien se postuló a una solicitud abierta o tomó un cupo de una oferta.
+post_responded = Signal()
+# post_id: int, accepted: bool. El tutor aceptó o rechazó una solicitud directa.
+direct_request_answered = Signal()
+# post_id: int, accepted_response_id: int, rejected_response_ids: list[int]. El autor eligió una postulación.
+application_chosen = Signal()
+# post_id: int, account_id: int. Una persona de la lista de espera obtuvo cupo.
+waitlist_promoted = Signal()

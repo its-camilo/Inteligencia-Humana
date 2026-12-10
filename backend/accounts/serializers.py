@@ -6,6 +6,7 @@ Los nombres van en snake_case; el cliente HTTP del front los pasa a camelCase.
 from rest_framework import serializers
 
 from catalog.models import Category, Subject
+from reviews.stats import rating_of
 from tutoring.models import SessionParticipant, TutoringSession
 
 from .models import Account, AvailabilitySlot, TutorProfile
@@ -74,14 +75,22 @@ class PublicAccountSerializer(serializers.ModelSerializer):
 
 
 class TutorReputationSerializer(PublicAccountSerializer):
-    """Cuenta pública con su reputación real: tutorías realizadas como tutor. Sin calificaciones."""
+    """Cuenta pública con su reputación real: tutorías realizadas y promedio de reseñas visibles (null si no hay)."""
     completed_tutorings = serializers.SerializerMethodField()
+    rating_avg = serializers.SerializerMethodField()
+    rating_count = serializers.SerializerMethodField()
 
     class Meta(PublicAccountSerializer.Meta):
-        fields = PublicAccountSerializer.Meta.fields + ['completed_tutorings']
+        fields = PublicAccountSerializer.Meta.fields + ['completed_tutorings', 'rating_avg', 'rating_count']
 
     def get_completed_tutorings(self, obj) -> int:
         return completed_tutorings_of(obj)
+
+    def get_rating_avg(self, obj):
+        return rating_of(obj)[0]
+
+    def get_rating_count(self, obj) -> int:
+        return rating_of(obj)[1]
 
 
 class AccountSerializer(serializers.ModelSerializer):
@@ -94,15 +103,23 @@ class AccountSerializer(serializers.ModelSerializer):
     created_at = serializers.DateTimeField(source='date_joined', read_only=True)
     is_admin = serializers.BooleanField(read_only=True)
     completed_tutorings = serializers.SerializerMethodField()
+    rating_avg = serializers.SerializerMethodField()
+    rating_count = serializers.SerializerMethodField()
 
     class Meta:
         model = Account
         fields = ['id', 'full_name', 'institutional_email', 'faculty', 'program', 'semester', 'phone',
                   'active_role', 'interest_category_ids', 'tutor_profile', 'created_at', 'is_admin',
-                  'completed_tutorings']
+                  'completed_tutorings', 'rating_avg', 'rating_count']
 
     def get_completed_tutorings(self, obj) -> int:
         return completed_tutorings_of(obj)
+
+    def get_rating_avg(self, obj):
+        return rating_of(obj)[0]
+
+    def get_rating_count(self, obj) -> int:
+        return rating_of(obj)[1]
 
     def get_tutor_profile(self, obj):
         profile = getattr(obj, 'tutor_profile', None)
