@@ -1,4 +1,4 @@
-name: Thermo-nuclear review gate
+name: Revisiones obligatorias antes de produccion
 on:
   pull_request:
     branches: [production, "mobile/ios", "mobile/android"]
@@ -6,8 +6,9 @@ jobs:
   thermo-review:
     runs-on: ubuntu-latest
     steps:
-      - name: Exigir etiqueta thermo-review-ok
+      - name: Exigir etiquetas de revision
         run: |
           labels='${{ toJson(github.event.pull_request.labels.*.name) }}'
           echo "Etiquetas: $labels"
           echo "$labels" | grep -q 'thermo-review-ok' || { echo 'Falta correr thermo-nuclear-code-quality-review y agregar la etiqueta thermo-review-ok'; exit 1; }
+          echo "$labels" | grep -q 'frontend-ui-review-ok' || { echo 'Falta correr frontend-ui-engineering y agregar la etiqueta frontend-ui-review-ok'; exit 1; }
