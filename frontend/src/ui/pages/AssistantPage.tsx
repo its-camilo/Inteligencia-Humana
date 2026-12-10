@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { Link } from 'react-router-dom';
 import type { ChatItem } from '@/domain/assistantChat';
 import type { AssistantOption } from '@/domain/assistant';
@@ -22,6 +22,7 @@ export function AssistantPage() {
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
   const logRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => {
     const el = logRef.current;
@@ -41,6 +42,18 @@ export function AssistantPage() {
     }
   };
 
+  /** Enter envía; Shift+Enter agrega una línea. Respeta la composición de IME (acentos en teclados de móvil). */
+  const onComposerKey = (e: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (e.key !== 'Enter' || e.shiftKey || e.nativeEvent.isComposing) return;
+    e.preventDefault();
+    e.currentTarget.form?.requestSubmit();
+  };
+
+  const pickExample = (example: string) => {
+    setText(example);
+    inputRef.current?.focus();
+  };
+
   const clear = async () => {
     if (!window.confirm('¿Eliminar todo el historial de esta conversación? Las tarjetas pendientes también se cancelan.')) return;
     await controller.clear();
@@ -49,51 +62,61 @@ export function AssistantPage() {
   const hasHistory = state.items.length > 0;
 
   return (
-    <section className={s.page} aria-labelledby="asistente-titulo">
-      <header className={s.head}>
-        <div>
-          <h1 id="asistente-titulo" className={s.title}>Asistente</h1>
-          <p className={s.lead}>
-            Escribe lo que necesitas. Busco tutores y clases al momento. Antes de cambiar algo, te muestro una tarjeta
-            para que confirmes. Nada cambia sin tu confirmación.
-          </p>
-        </div>
-        {hasHistory ? (
-          <Button tone="ghost" size="small" onClick={clear}>Eliminar historial</Button>
-        ) : null}
-      </header>
-
-      <div className={s.log} role="log" aria-live="polite" aria-label="Conversación" ref={logRef}>
-        {hasHistory ? null : (
-          <div className={s.empty}>
-            <p>Prueba con algo así:</p>
-            <ul className={s.examples}>
-              {EXAMPLES.map((example) => (
-                <li key={example}>
-                  <button type="button" className={s.example} onClick={() => setText(example)}>{example}</button>
-                </li>
-              ))}
-            </ul>
+    <div className="container">
+      <section className={s.page} aria-labelledby="asistente-titulo">
+        <header className={s.head}>
+          <div className={s.identity}>
+            <h1 id="asistente-titulo" className={s.title}>Asistente</h1>
+            <p className={s.lead}>
+              Escribe lo que necesitas. Busco tutores y clases al momento. Antes de cambiar algo, te muestro una tarjeta
+              para que confirmes. Nada cambia sin tu confirmación.
+            </p>
           </div>
-        )}
-        {state.items.map((item) => <Entry key={item.id} item={item} onPick={controller.pick} onConfirm={controller.confirm} onCancel={controller.cancel} />)}
-        {busy ? <p className={s.typing} role="status">Pensando…</p> : null}
-      </div>
+          <Button tone="ghost" size="small" onClick={clear} disabled={!hasHistory} className={s.clear}>
+            Eliminar historial
+          </Button>
+        </header>
 
-      <form className={s.form} onSubmit={submit} aria-label="Escribir al asistente">
-        <label className="visually-hidden" htmlFor="asistente-mensaje">Mensaje para el asistente</label>
-        <input
-          id="asistente-mensaje"
-          className={s.input}
-          value={text}
-          maxLength={MAX_MESSAGE}
-          autoComplete="off"
-          placeholder="Ej.: tutor de cálculo mañana en la tarde"
-          onChange={(e) => setText(e.target.value)}
-        />
-        <Button type="submit" tone="primary" disabled={busy || !text.trim()}>{busy ? 'Enviando…' : 'Enviar'}</Button>
-      </form>
-    </section>
+        <div className={s.log} role="log" aria-live="polite" aria-label="Conversación" ref={logRef}>
+          {hasHistory ? null : (
+            <div className={s.empty}>
+              <h2 className={s.emptyTitle}>¿En qué te ayudo?</h2>
+              <p className={s.emptyText}>Busco tutores y clases. Lo que cambie, lo confirmas tú.</p>
+              <ul className={s.examples} aria-label="Ejemplos de preguntas">
+                {EXAMPLES.map((example) => (
+                  <li key={example}>
+                    <button type="button" className={s.example} onClick={() => pickExample(example)}>{example}</button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+          {state.items.map((item) => <Entry key={item.id} item={item} onPick={controller.pick} onConfirm={controller.confirm} onCancel={controller.cancel} />)}
+          {busy ? <p className={s.typing} role="status">Pensando…</p> : null}
+        </div>
+
+        <form className={s.composer} onSubmit={submit} aria-label="Escribir al asistente">
+          <label className="visually-hidden" htmlFor="asistente-mensaje">Mensaje para el asistente</label>
+          <textarea
+            id="asistente-mensaje"
+            ref={inputRef}
+            className={s.input}
+            value={text}
+            rows={1}
+            maxLength={MAX_MESSAGE}
+            autoComplete="off"
+            placeholder="Ej.: tutor de cálculo mañana en la tarde"
+            aria-describedby="asistente-enter"
+            onChange={(e) => setText(e.target.value)}
+            onKeyDown={onComposerKey}
+          />
+          <Button type="submit" tone="primary" className={s.send} disabled={busy || !text.trim()}>
+            {busy ? 'Enviando…' : 'Enviar'}
+          </Button>
+          <p id="asistente-enter" className={s.hint}>Enter envía. Shift + Enter agrega una línea.</p>
+        </form>
+      </section>
+    </div>
   );
 }
 
@@ -106,15 +129,23 @@ type Handlers = {
 function Entry({ item, onPick, onConfirm, onCancel }: { item: ChatItem } & Handlers) {
   switch (item.kind) {
     case 'user':
-      return <div className={s.mine}><p>{item.text}</p></div>;
+      return (
+        <div className={s.mine}>
+          <p><span className="visually-hidden">Tú: </span>{item.text}</p>
+        </div>
+      );
     case 'bot':
-      return <div className={s.bot} data-tone={item.tone}><p>{item.text}</p></div>;
+      return (
+        <div className={s.bot} data-tone={item.tone}>
+          <p><span className="visually-hidden">Asistente: </span>{item.text}</p>
+        </div>
+      );
     case 'search':
       return <SearchResult result={item.result} />;
     case 'options':
       return (
         <div className={s.bot}>
-          <p>{item.text}</p>
+          <p><span className="visually-hidden">Asistente: </span>{item.text}</p>
           <div className={s.options}>
             {item.options.map((option) => (
               <Button key={option.pick} tone="ghost" size="small" disabled={item.used}
@@ -187,7 +218,7 @@ function SearchResult({ result }: { result: AssistantResult }) {
   return (
     <div className={s.bot}>
       {result.understood.length ? <p className={s.muted}>Entendí: {result.understood.join(' · ')}</p> : null}
-      {result.message ? <p>{result.message}</p> : null}
+      {result.message ? <p><span className="visually-hidden">Asistente: </span>{result.message}</p> : null}
       {result.tutors.length ? (
         <ul className={s.results}>
           {result.tutors.map((t) => (

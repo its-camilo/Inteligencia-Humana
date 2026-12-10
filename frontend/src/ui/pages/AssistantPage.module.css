@@ -1,43 +1,116 @@
-.page { padding-top: var(--s-7); display: grid; gap: var(--s-4); max-width: 860px; }
-.head { display: flex; flex-wrap: wrap; gap: var(--s-4); justify-content: space-between; align-items: flex-start; }
-.title { font-size: clamp(var(--t-36), 6vw, var(--t-64)); font-weight: 900; font-stretch: 62%; }
+/* Columna de conversación: ancho de lectura, centrada dentro de .container (que ya aporta el padding lateral). */
+.page {
+  width: 100%; max-width: 760px; margin-inline: auto;
+  padding-block: var(--s-6) var(--s-7);
+  display: grid; gap: var(--s-4); min-width: 0;
+}
+
+/* Encabezado en tarjeta: identidad a la izquierda, acción secundaria a la derecha. */
+.head {
+  display: flex; flex-wrap: wrap; gap: var(--s-3) var(--s-4);
+  justify-content: space-between; align-items: flex-start;
+  padding: var(--s-4); background: var(--paper); box-shadow: var(--shadow-paper);
+  border-top: 4px solid var(--accent);
+}
+.identity { display: grid; gap: var(--s-2); min-width: 0; flex: 1 1 280px; }
+.title { font-size: clamp(var(--t-36), 6vw, var(--t-48)); font-weight: 900; font-stretch: 62%; }
 .lead { color: var(--ink-soft); max-width: 60ch; }
+.clear { flex: 0 0 auto; }
 .muted { color: var(--ink-soft); font-size: var(--t-14); }
+
+/* Conversación */
 .log {
-  display: grid; align-content: start; gap: var(--s-3); min-height: 320px; max-height: 60vh; overflow-y: auto;
+  display: grid; align-content: start; gap: var(--s-3);
+  min-height: 300px; max-height: 60vh; overflow-y: auto; overscroll-behavior: contain;
   padding: var(--s-4); background: var(--paper); box-shadow: var(--shadow-paper);
 }
-.empty { display: grid; gap: var(--s-3); color: var(--ink-soft); }
-.examples { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--s-2); }
-.example {
-  font: inherit; font-size: var(--t-14); padding: var(--s-2) var(--s-3); background: var(--accent-soft);
-  border: 1px solid var(--accent); border-radius: var(--r-control); color: var(--ink); cursor: pointer;
+
+/* Estado vacío: centrado, con pregunta y sugerencias en pills. */
+.empty {
+  display: grid; justify-items: center; align-content: center; gap: var(--s-3);
+  min-height: 240px; padding-block: var(--s-5); text-align: center; color: var(--ink-soft);
 }
-.mine, .bot { max-width: 80%; display: grid; gap: var(--s-2); padding: var(--s-2) var(--s-3); border-radius: var(--r-control); }
-.mine { justify-self: end; background: var(--accent-soft); }
-.bot { justify-self: start; background: var(--wall); }
-.bot[data-tone='error'] { background: #fbe9e7; }
-.mine p, .bot p { margin: 0; white-space: pre-line; }
+.emptyTitle { font-size: var(--t-28); font-weight: 850; color: var(--ink); }
+.emptyText { max-width: 44ch; }
+.examples {
+  list-style: none; margin: var(--s-2) 0 0; padding: 0;
+  display: flex; flex-wrap: wrap; justify-content: center; gap: var(--s-2);
+}
+.example {
+  font: inherit; font-size: var(--t-14); line-height: 1.35; text-align: left;
+  min-height: 40px; padding: var(--s-2) var(--s-4); background: var(--accent-soft);
+  border: 1px solid var(--accent); border-radius: 999px; color: var(--ink); cursor: pointer;
+  max-width: 100%;
+}
+.example:hover { border-color: var(--pen); }
+.example:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+
+/* Mensajes: el del usuario va a la derecha en color de acento; el del asistente, a la izquierda sobre papel con filete. */
+.mine, .bot {
+  max-width: min(85%, 560px); display: grid; gap: var(--s-2);
+  padding: var(--s-3) var(--s-4); border-radius: 14px; min-width: 0;
+}
+.mine { justify-self: end; background: var(--accent-soft); border-bottom-right-radius: 4px; }
+.bot {
+  justify-self: start; background: var(--wall); border: 1px solid var(--line);
+  border-bottom-left-radius: 4px;
+}
+.bot[data-tone='error'] { background: #fbe9e7; border-color: var(--alert); }
+.mine p, .bot p { margin: 0; white-space: pre-line; overflow-wrap: anywhere; }
 .options { display: flex; flex-wrap: wrap; gap: var(--s-2); }
 .results { margin: 0; padding-left: var(--s-4); display: grid; gap: var(--s-1); }
 .link { color: var(--pen); font-weight: 650; }
 .typing { color: var(--ink-soft); font-size: var(--t-14); margin: 0; }
+
+/* Tarjetas de acción: legibles en una columna angosta. */
 .card {
-  justify-self: stretch; display: grid; gap: var(--s-3); padding: var(--s-4); background: var(--paper);
-  border-left: 4px solid var(--highlight); box-shadow: var(--shadow-lift);
+  justify-self: stretch; display: grid; gap: var(--s-3); padding: var(--s-4);
+  background: var(--paper); border: 1px solid var(--line);
+  border-left: 4px solid var(--highlight); box-shadow: var(--shadow-lift); min-width: 0;
 }
 .card[data-state='done'] { border-left-color: var(--ok); }
 .card[data-state='cancelled'] { border-left-color: var(--line); opacity: 0.85; }
 .cardTitle { font-size: var(--t-19); font-weight: 750; margin: 0; }
 .details { margin: 0; display: grid; gap: var(--s-2); }
-.detail { display: grid; grid-template-columns: minmax(96px, 30%) 1fr; gap: var(--s-2); }
+.detail { display: grid; grid-template-columns: minmax(96px, 30%) minmax(0, 1fr); gap: var(--s-2); }
 .detail dt { color: var(--ink-soft); font-size: var(--t-14); }
-.detail dd { margin: 0; font-weight: 600; }
+.detail dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
 .consequences ul { margin: var(--s-1) 0 0; padding-left: var(--s-4); display: grid; gap: var(--s-1); font-size: var(--t-14); }
 .actions { display: flex; flex-wrap: wrap; gap: var(--s-2); }
-.form { display: flex; gap: var(--s-2); flex-wrap: wrap; }
-.input {
-  flex: 1 1 260px; font: inherit; padding: var(--s-3); border: 1px solid var(--line);
-  border-radius: var(--r-control); background: var(--paper); color: var(--ink);
+
+/* Composer: redondeado, persistente bajo la conversación. */
+.composer {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: var(--s-2) var(--s-3);
+  padding: var(--s-2) var(--s-2) var(--s-2) var(--s-4);
+  background: var(--paper); border: 1.5px solid var(--ink); border-radius: 22px;
+  box-shadow: var(--shadow-paper);
 }
-.input:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+.composer:focus-within { border-color: var(--pen); box-shadow: 0 0 0 3px var(--focus); }
+.input {
+  width: 100%; min-height: 44px; max-height: 160px; resize: none;
+  align-self: center; padding: 10px 0; border: 0; background: transparent; color: var(--ink);
+  font-size: var(--t-16); line-height: 1.4; outline: none;
+}
+.input::placeholder { color: var(--ink-soft); opacity: 1; }
+/* El borde del contenedor ya marca el foco; el textarea no necesita contorno propio. */
+.input:focus-visible { outline: none; }
+.send { min-height: 44px; border-radius: 999px; }
+.hint {
+  grid-column: 1 / -1; padding: 0 var(--s-2) var(--s-1); color: var(--ink-soft); font-size: var(--t-12);
+}
+
+/* Teléfono: texto a 16 px evita el zoom automático de iOS; las tarjetas pasan a una columna. */
+@media (max-width: 640px) {
+  .page { padding-block: var(--s-4) var(--s-6); gap: var(--s-3); }
+  .input { font-size: 16px; }
+  .mine, .bot { max-width: 92%; }
+  .detail { grid-template-columns: 1fr; gap: 0; }
+  .detail dt { font-weight: 600; }
+  .log { min-height: 240px; padding: var(--s-3); }
+  .empty { min-height: 200px; }
+}
+@media (max-width: 380px) {
+  .composer { grid-template-columns: minmax(0, 1fr); padding: var(--s-2) var(--s-2) var(--s-2) var(--s-3); }
+  .send { width: 100%; }
+  .hint { order: 3; }
+}
