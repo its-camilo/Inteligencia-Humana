@@ -294,7 +294,7 @@ class OtherApprovalRulesTests(TutorApprovalBase):
 
     def test_demo_seed_tutors_and_camilo_are_approved(self):
         from tutoring import synthetic
-        testing.account(synthetic.CAMILO_EMAIL, 'Camilo', is_admin=True)
+        testing.account(synthetic.CAMILO_EMAIL, 'Camilo', is_admin=True, is_local_admin=True)
         synthetic.enable()
         self.assertFalse(TutorProfile.objects.exclude(approval_status='APPROVED').exists())
         self.assertTrue(TutorProfile.objects.filter(account__email=synthetic.CAMILO_EMAIL).exists())

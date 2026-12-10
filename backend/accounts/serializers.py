@@ -10,6 +10,7 @@ from reviews.stats import rating_of
 from tutoring.models import SessionParticipant, TutoringSession
 
 from .models import Account, AvailabilitySlot, TutorProfile
+from .permissions import is_effective_admin
 
 
 def completed_tutorings_of(account: Account) -> int:
@@ -101,7 +102,7 @@ class AccountSerializer(serializers.ModelSerializer):
         source='interest_categories', queryset=Category.objects.all(), many=True, required=False)
     tutor_profile = serializers.SerializerMethodField()
     created_at = serializers.DateTimeField(source='date_joined', read_only=True)
-    is_admin = serializers.BooleanField(read_only=True)
+    is_admin = serializers.SerializerMethodField()
     completed_tutorings = serializers.SerializerMethodField()
     rating_avg = serializers.SerializerMethodField()
     rating_count = serializers.SerializerMethodField()
@@ -111,6 +112,10 @@ class AccountSerializer(serializers.ModelSerializer):
         fields = ['id', 'full_name', 'institutional_email', 'faculty', 'program', 'semester', 'phone',
                   'active_role', 'interest_category_ids', 'tutor_profile', 'created_at', 'is_admin',
                   'completed_tutorings', 'rating_avg', 'rating_count']
+
+    def get_is_admin(self, obj) -> bool:
+        # Efectivo: un `is_admin` viejo en BD de una cuenta Google no se expone.
+        return is_effective_admin(obj)
 
     def get_completed_tutorings(self, obj) -> int:
         return completed_tutorings_of(obj)

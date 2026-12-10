@@ -20,7 +20,7 @@ class ValeriaDemoProfileTests(APITestCase):
     def setUpTestData(cls):
         # Con la cuenta real de Camilo presente, el seed también cruza su historial con el de Valeria.
         Account.objects.create(username=synthetic.CAMILO_EMAIL, email=synthetic.CAMILO_EMAIL,
-                               full_name='Camilo', is_admin=True)
+                               full_name='Camilo', is_admin=True, is_local_admin=True)
         synthetic.enable()
         cls.valeria = Account.objects.get(email=VALERIA_EMAIL)
 

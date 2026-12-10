@@ -18,7 +18,7 @@ CAMILO = 'clagosm@unal.edu.co'
 
 def real_camilo(**extra):
     return Account.objects.create(username=CAMILO, email=CAMILO, full_name='Camilo',
-                                 is_admin=True, **extra)
+                                 is_admin=True, is_local_admin=True, **extra)
 
 
 class CamiloProfileTests(APITestCase):

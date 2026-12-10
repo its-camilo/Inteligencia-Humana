@@ -27,7 +27,7 @@ class Base(APITestCase):
         self.tutor = testing.tutor('tutor@unal.edu.co', name='Tutora Uno')
         self.learner = testing.account('aprendiz@unal.edu.co', 'Aprendiz Uno Pérez')
         self.other = testing.account('otro@unal.edu.co', 'Otro Estudiante')
-        self.admin = testing.account('admin@unal.edu.co', 'Admin', is_admin=True)
+        self.admin = testing.account('admin@unal.edu.co', 'Admin', is_admin=True, is_local_admin=True)
         self.session = completed_session(self.tutor, self.learner)
 
     def review(self, user, rating=5, comment='Muy clara', session=None):
