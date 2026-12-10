@@ -12,11 +12,9 @@ from tutoring.models import Post
 from . import synthetic
 
 URL = '/api/admin/synthetic-data/'
-# Publicaciones demo de seed_demo sin la cuenta real de Camilo. Son 19: 11 de la cartelera general, 6 de Valeria
-# (4 realizadas, 1 abierta y 1 solicitud abierta propia), más 2 solicitudes directas de Andrés y Laura hacia Valeria.
-# Con Camilo se suman 2 solicitudes directas que apuntan a él (ver test_seed_volume y test_camilo_profile).
-DEMO_ACCOUNTS = 12
-DEMO_POSTS = 19
+# Publicaciones demo de seed_demo (sin Camilo; con él también suman 80, porque el seed completa hasta 80).
+DEMO_ACCOUNTS = 40
+DEMO_POSTS = 80
 
 
 class SyntheticDataTests(APITestCase):

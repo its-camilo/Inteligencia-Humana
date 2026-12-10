@@ -237,3 +237,93 @@ class DemoAccessRemovedTests(APITestCase):
         self.assertEqual((off.status_code, off.data['enabled']), (200, False))
         actions = list(AdminAuditLog.objects.order_by('id').values_list('action', flat=True))
         self.assertEqual(actions, ['SYNTHETIC_ENABLED', 'SYNTHETIC_DISABLED'])
+
+
+class LocalAdminEmailUsernameTests(APITestCase):
+    """El administrador local puede usar un correo como usuario (p. ej. admin@inteligenciahumana.co)."""
+    EMAIL = 'admin@inteligenciahumana.co'
+
+    def setUp(self):
+        cache.clear()
+
+    def login(self, username, password=PASSWORD):
+        return self.client.post(URL, {'username': username, 'password': password}, format='json')
+
+    def test_email_is_used_as_username_and_as_account_email(self):
+        account, created = services.create_local_admin(self.EMAIL, PASSWORD)
+        self.assertTrue(created)
+        self.assertEqual((account.username, account.email), (self.EMAIL, self.EMAIL))
+        self.assertTrue(account.is_admin and account.is_local_admin and account.is_staff and account.is_superuser)
+
+    def test_email_is_stored_in_lowercase(self):
+        account, _ = services.create_local_admin('  Admin@InteligenciaHumana.CO ', PASSWORD)
+        self.assertEqual(account.username, self.EMAIL)
+        self.assertEqual(account.email, self.EMAIL)
+
+    def test_admin_logs_in_with_the_email_and_gets_admin_access(self):
+        services.create_local_admin(self.EMAIL, PASSWORD)
+        r = self.login(self.EMAIL)
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(set(r.data), {'access', 'refresh'})
+        status = self.client.get('/api/admin/synthetic-data/', HTTP_AUTHORIZATION=f'Bearer {r.data["access"]}')
+        self.assertEqual(status.status_code, 200)
+
+    def test_login_with_email_ignores_case(self):
+        services.create_local_admin(self.EMAIL, PASSWORD)
+        self.assertEqual(self.login('ADMIN@inteligenciahumana.co').status_code, 200)
+
+    def test_wrong_password_with_email_is_rejected(self):
+        services.create_local_admin(self.EMAIL, PASSWORD)
+        self.assertEqual(self.login(self.EMAIL, 'otra-clave-cualquiera').status_code, 401)
+
+    def test_rerunning_with_the_same_email_rotates_the_password(self):
+        services.create_local_admin(self.EMAIL, PASSWORD)
+        account, created = services.create_local_admin(self.EMAIL, 'otra-clave-larga-2')
+        self.assertFalse(created)
+        self.assertTrue(account.check_password('otra-clave-larga-2'))
+        self.assertEqual(self.login(self.EMAIL, PASSWORD).status_code, 401)
+        self.assertEqual(self.login(self.EMAIL, 'otra-clave-larga-2').status_code, 200)
+
+    def test_email_cannot_take_over_a_regular_account(self):
+        testing.account(self.EMAIL)  # cuenta normal con ese correo
+        with self.assertRaises(DomainError) as ctx:
+            services.create_local_admin(self.EMAIL, PASSWORD)
+        self.assertEqual(ctx.exception.code, 'USERNAME_TAKEN')
+        self.assertFalse(Account.objects.get(email=self.EMAIL).is_admin)
+
+    def test_email_already_used_by_another_account_is_refused(self):
+        other = testing.account('persona@unal.edu.co')
+        Account.objects.filter(pk=other.pk).update(email=self.EMAIL)
+        with self.assertRaises(DomainError):
+            services.create_local_admin(self.EMAIL, PASSWORD)
+        self.assertFalse(Account.objects.filter(is_local_admin=True).exists())
+
+    def test_invalid_email_is_refused(self):
+        for bad in ('admin@', '@inteligenciahumana.co', 'admin@@inteligenciahumana.co', 'admin inteligencia@x.co'):
+            with self.subTest(bad=bad), self.assertRaises(DomainError):
+                services.create_local_admin(bad, PASSWORD)
+        self.assertFalse(Account.objects.filter(is_local_admin=True).exists())
+
+    def test_email_longer_than_the_username_field_is_refused(self):
+        long_email = 'a' * 140 + '@inteligenciahumana.co'
+        with self.assertRaises(DomainError):
+            services.create_local_admin(long_email, PASSWORD)
+
+    def test_short_password_with_email_is_refused(self):
+        with self.assertRaises(DomainError):
+            services.create_local_admin(self.EMAIL, 'corta')
+        self.assertFalse(Account.objects.filter(is_local_admin=True).exists())
+
+    def test_command_accepts_an_email_as_username(self):
+        out = StringIO()
+        with mock.patch.dict('os.environ', {'LOCAL_ADMIN_PASSWORD': PASSWORD}, clear=False):
+            call_command('create_local_admin', '--username', self.EMAIL, stdout=out)
+        self.assertIn(f'Administrador local "{self.EMAIL}" creado.', out.getvalue())
+        self.assertTrue(Account.objects.get(username=self.EMAIL).check_password(PASSWORD))
+
+    def test_command_takes_the_email_from_local_admin_username_env(self):
+        out = StringIO()
+        env = {'LOCAL_ADMIN_PASSWORD': PASSWORD, 'LOCAL_ADMIN_USERNAME': self.EMAIL}
+        with mock.patch.dict('os.environ', env, clear=False):
+            call_command('create_local_admin', '--from-env', stdout=out)
+        self.assertEqual(Account.objects.get(username=self.EMAIL).email, self.EMAIL)

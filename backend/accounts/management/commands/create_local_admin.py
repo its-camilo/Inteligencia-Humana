@@ -21,7 +21,9 @@ class Command(BaseCommand):
     help = 'Crea o actualiza un administrador local (usuario y contraseña).'
 
     def add_arguments(self, parser):
-        parser.add_argument('--username', default=None, help='Usuario. Por defecto LOCAL_ADMIN_USERNAME o "admin".')
+        parser.add_argument('--username', default=None,
+                            help='Usuario o correo (p. ej. admin@inteligenciahumana.co). '
+                                 'Por defecto LOCAL_ADMIN_USERNAME o "admin".')
         parser.add_argument('--from-env', action='store_true',
                             help='Solo actúa si LOCAL_ADMIN_PASSWORD está definida; si no, termina sin error.')
 
