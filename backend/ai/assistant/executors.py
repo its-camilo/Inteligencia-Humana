@@ -15,6 +15,7 @@ from catalog.models import Subject
 from payments import services as payment_services
 from reviews import services as review_services
 from tutoring import chat, lifecycle, scheduling
+from tutoring.limits import check_publish_limits
 from tutoring import services as tservices
 from config.errors import DomainError
 from tutoring.models import Post
@@ -33,6 +34,7 @@ def _publish(actor: Account, args: dict) -> dict:
         'price': args['price'], 'capacity': args['capacity'] if is_offer else 1,
         'starts_at': datetime.fromisoformat(args['starts_at']), 'ends_at': datetime.fromisoformat(args['ends_at']),
     }
+    check_publish_limits(data['price'], data['capacity'])  # mismo límite que la API al publicar
     post = tservices.create_post(actor, data)
     if is_offer:
         return _done(f'Clase publicada: {post.title}. Ya aparece en la cartelera.')
@@ -40,15 +42,20 @@ def _publish(actor: Account, args: dict) -> dict:
 
 
 def _book(actor: Account, args: dict) -> dict:
-    response = tservices.respond(actor, args['post_id'], '')
-    if response.status == response.Status.AWAITING_PAYMENT:
-        return _done('Tu cupo está apartado 30 minutos. Pide "pagar" para ir al pago en Wompi.')
+    post = Post.objects.get(pk=args['post_id'])
+    if post.price > 0:
+        # No se aparta cupo: la persona paga y el cupo se confirma al aprobar Wompi.
+        link = payment_services.create_offer_checkout(actor, post.pk)
+        return {'type': 'checkout',
+                'message': 'Te llevamos al pago seguro de Wompi. No se aparta ningún cupo: se confirma cuando Wompi aprueba el pago.',
+                'checkout_url': link['checkout_url']}
+    tservices.respond(actor, post.pk, '')
     return _done('Listo, tomaste el cupo. La tutoría ya está en tu agenda.')
 
 
 def _pay(actor: Account, args: dict) -> dict:
     if args['kind'] == 'response':
-        link = payment_services.create_reservation_checkout(actor, args['id'])
+        link = payment_services.create_request_checkout(actor, args['id'])
     else:
         link = payment_services.create_checkout(actor, args['id'])
     return {'type': 'checkout', 'message': 'Te llevamos al pago seguro de Wompi. Aquí no se cobra nada.',

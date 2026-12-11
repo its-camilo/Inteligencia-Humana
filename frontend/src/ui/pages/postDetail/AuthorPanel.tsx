@@ -5,8 +5,8 @@ import { useSession } from '@/application/SessionContext';
 import { useAction } from '@/application/useAsync';
 import type { PostResponseView, PostView } from '@/domain/types';
 import { Avatar, Button, Notice } from '@/ui/components/controls';
-import { useReservationCheckout } from '@/ui/hooks/useReservationCheckout';
-import { firstName, formatTime, reputationLine } from '@/ui/lib/format';
+import { usePostCheckout } from '@/ui/hooks/usePostCheckout';
+import { firstName, formatCOP, reputationLine } from '@/ui/lib/format';
 import s from '../PostDetailPage.module.css';
 
 export function AuthorPanel({ post, responses, onChange }: { post: PostView; responses: PostResponseView[]; onChange(): void }) {
@@ -15,21 +15,25 @@ export function AuthorPanel({ post, responses, onChange }: { post: PostView; res
   const navigate = useNavigate();
   const accept = useAction(posts.accept);
   const cancel = useAction(posts.cancel);
-  const payment = useReservationCheckout();
+  const payment = usePostCheckout();
   const [confirming, setConfirming] = useState<string | null>(null);
   const isOffer = post.type === 'OFFER';
+  const paid = post.price > 0;
   const accepted = responses.find((r) => r.status === 'ACCEPTED');
-  // Con precio, una elección queda esperando pago hasta que se apruebe (no se agenda antes).
-  const awaiting = responses.find((r) => r.status === 'AWAITING_PAYMENT');
 
   if (!account) return null;
+
+  // Elegir a un tutor: con precio se hace pagando (checkoutRequest); gratis se agenda al instante (accept).
+  const choose = async (responseId: string) => {
+    if (paid) { await payment.payRequest(post.id, responseId); return; }
+    if ((await accept.run(account.id, responseId)).ok) { setConfirming(null); onChange(); }
+  };
 
   return (
     <div className={s.panelBody}>
       <h2 className={s.panelTitle}>
         {isOffer ? `Inscritos (${post.acceptedCount} de ${post.capacity})` :
-          accepted ? `Elegiste a ${firstName(accepted.responder.fullName)}` :
-          awaiting ? `Elegiste a ${firstName(awaiting.responder.fullName)}: falta el pago` : `Postulaciones (${responses.length})`}
+          accepted ? `Elegiste a ${firstName(accepted.responder.fullName)}` : `Postulaciones (${responses.length})`}
       </h2>
 
       {responses.length === 0 ? (
@@ -50,36 +54,25 @@ export function AuthorPanel({ post, responses, onChange }: { post: PostView; res
                 </div>
               </div>
               {r.message ? <p className={s.message}>{r.message}</p> : null}
-              {r.status === 'AWAITING_PAYMENT' && isOffer ? (
-                <p className={s.muted}>Esperando el pago de {firstName(r.responder.fullName)} para confirmar su cupo. Vence a las {formatTime(r.paymentDueAt ?? post.startsAt)}.</p>
-              ) : null}
-              {r.status === 'AWAITING_PAYMENT' && !isOffer ? (
-                <div className={s.confirm}>
-                  <p>Pagas a {firstName(r.responder.fullName)} y se agenda la tutoría. Vence a las {formatTime(r.paymentDueAt ?? post.startsAt)}.</p>
-                  <Button tone="primary" size="small" disabled={payment.pending} onClick={() => payment.go(r.id)}>
-                    {payment.pending ? 'Abriendo el pago…' : 'Pagar ahora'}
-                  </Button>
-                </div>
-              ) : null}
-              {!isOffer && r.status === 'PENDING' && post.status === 'OPEN' && !awaiting ? (
+              {!isOffer && r.status === 'PENDING' && post.status === 'OPEN' && !accepted ? (
                 confirming === r.id ? (
                   <div className={s.confirm}>
-                    <p>Se agenda la tutoría con {firstName(r.responder.fullName)} y se descartan las demás postulaciones.</p>
+                    <p>
+                      {paid
+                        ? `Pagas ${formatCOP(post.price)} en Wompi y, al aprobarse, se agenda la tutoría con ${firstName(r.responder.fullName)} y se descartan las demás.`
+                        : `Se agenda la tutoría con ${firstName(r.responder.fullName)} y se descartan las demás postulaciones.`}
+                    </p>
                     <div className={s.row}>
-                      <Button tone="primary" size="small" disabled={accept.pending}
-                        onClick={async () => {
-                          if (!(await accept.run(account.id, r.id)).ok) return;
-                          setConfirming(null);
-                          if (post.price > 0 && (await payment.go(r.id))) return; // se va a pagar
-                          onChange();
-                        }}>
-                        {accept.pending ? 'Agendando…' : 'Confirmar y agendar'}
+                      <Button tone="primary" size="small" disabled={accept.pending || payment.pending}
+                        onClick={() => choose(r.id)}>
+                        {accept.pending ? 'Agendando…' : payment.pending ? 'Abriendo el pago…'
+                          : paid ? `Elegir y pagar ${formatCOP(post.price)}` : 'Confirmar y agendar'}
                       </Button>
                       <Button tone="ghost" size="small" onClick={() => setConfirming(null)}>Volver</Button>
                     </div>
                   </div>
                 ) : (
-                  <Button size="small" onClick={() => { accept.clearError(); setConfirming(r.id); }}>
+                  <Button size="small" onClick={() => { accept.clearError(); payment.clearError(); setConfirming(r.id); }}>
                     Elegir a {firstName(r.responder.fullName)}
                   </Button>
                 )

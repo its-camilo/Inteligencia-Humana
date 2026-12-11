@@ -7,6 +7,7 @@
 import type { AssistantCard, AssistantOption, AssistantReply, ConfirmOutcome } from './assistant';
 import type { AssistantResult } from './types';
 
+/** Prefijo de la conversación guardada en el navegador. Cada cuenta tiene la suya: ver `chatStorageKey`. */
 export const CHAT_STORAGE_KEY = 'ih-assistant-chat-v1';
 export const MAX_ITEMS = 200;
 
@@ -99,6 +100,30 @@ export const cancelCardLocally = (state: ChatState, cardItemId: string): ChatSta
 };
 
 export const clearChat = (): ChatState => emptyChat();
+
+/** Clave de la conversación de una cuenta: en un equipo compartido, cada persona ve solo la suya. */
+export const chatStorageKey = (accountId: string): string => `${CHAT_STORAGE_KEY}:${accountId}`;
+
+/** Lo mínimo de localStorage que se necesita para borrar: se puede enumerar y borrar claves. */
+export interface EnumerableStorage {
+  readonly length: number;
+  key(index: number): string | null;
+  removeItem(key: string): void;
+}
+
+/**
+ * Borra todas las conversaciones del asistente guardadas en este navegador (de cualquier cuenta y la
+ * versión sin cuenta). Se llama al cerrar sesión. Devuelve cuántas borró.
+ */
+export function clearStoredChats(storage: EnumerableStorage): number {
+  const doomed: string[] = [];
+  for (let i = 0; i < storage.length; i++) {
+    const key = storage.key(i);
+    if (key && (key === CHAT_STORAGE_KEY || key.startsWith(`${CHAT_STORAGE_KEY}:`))) doomed.push(key);
+  }
+  for (const key of doomed) storage.removeItem(key);
+  return doomed.length;
+}
 
 /** Forma guardable: sin validar nada más que lo necesario para no romper la pantalla. */
 export function serializeChat(state: ChatState): string {

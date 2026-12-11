@@ -42,7 +42,7 @@ export function PostDetailPage() {
 
   const p = post.data;
   const isAuthor = account?.id === p.authorId;
-  // Una reserva vencida no cuenta como mi postulación: la persona puede volver a tomar el cupo.
+  // Una postulación liberada (RELEASED) no cuenta como mía: la persona puede volver a tomar el cupo.
   const mine = responses.data?.find((r) => r.responderId === account?.id && r.status !== 'RELEASED');
 
   /** Tras responder: arranca la siguiente tira y luego recarga los datos reales. */

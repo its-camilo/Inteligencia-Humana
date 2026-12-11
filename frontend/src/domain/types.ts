@@ -127,10 +127,10 @@ export interface Post {
 }
 
 /**
- * AWAITING_PAYMENT: el cupo está apartado mientras la persona paga (no hay tutoría todavía).
- * RELEASED: la reserva venció sin pago y el cupo quedó libre.
+ * No se aparta cupo: o se paga y se confirma, o no se recibe nada.
+ * RELEASED: la postulación quedó liberada (texto "Liberada").
  */
-export type ResponseStatus = 'PENDING' | 'AWAITING_PAYMENT' | 'ACCEPTED' | 'REJECTED' | 'WITHDRAWN' | 'RELEASED';
+export type ResponseStatus = 'PENDING' | 'ACCEPTED' | 'REJECTED' | 'WITHDRAWN' | 'RELEASED';
 
 /** Postulación (tutor → REQUEST) o inscripción (aprendiz → OFFER). */
 export interface PostResponse {
@@ -141,16 +141,13 @@ export interface PostResponse {
   status: ResponseStatus;
   createdAt: ISODateTime;
   respondedAt?: ISODateTime;
-  /** Hasta cuándo se aparta el cupo mientras se paga (solo con AWAITING_PAYMENT). */
-  paymentDueAt?: ISODateTime | null;
 }
 
-/** Lo que devuelve tomar un cupo o elegir a alguien. Con AWAITING_PAYMENT, toca llevar a pagar. */
-export interface ReservationResult {
+/** Lo que devuelve postularse a una solicitud o tomar un cupo gratis de una oferta. */
+export interface ResponseResult {
   id: ID;
   postId: ID;
   status: ResponseStatus;
-  paymentDueAt?: ISODateTime | null;
   price: COP;
 }
 
@@ -352,30 +349,17 @@ export interface SessionPayments {
   myStatus?: PaymentState;
 }
 
-/** Cupo apartado que espera pago, visto por quien paga (LEARNER) o por quien recibe la tutoría (TUTOR). */
-export interface PaidReservation {
-  /** Id de la postulación o de la inscripción que se está pagando. */
-  id: ID;
-  myRole: ParticipantRole;
-  status: ResponseStatus;
+/**
+ * Estado de pago de una publicación con precio (oferta o solicitud), visto por quien debe pagar.
+ * my_status: NOT_PAID (incluye un pago pendiente, porque no se aparta cupo) | PAID | DECLINED | REFUND_PENDING | REFUNDED.
+ */
+export interface PostPayment {
+  postId: ID;
   price: COP;
   currency: string;
-  paymentDueAt: ISODateTime;
-  post: PostView;
-  learnerName: string;
-  tutorName: string;
-  /** Solo para quien paga. */
-  myStatus?: PaymentState | null;
-}
-
-/** Estado de pago de una reserva (después del checkout o al volver de Wompi). */
-export interface ReservationPayment {
-  responseId: ID;
-  status: ResponseStatus;
-  price: COP;
-  currency: string;
-  paymentDueAt?: ISODateTime | null;
   myStatus: PaymentState;
+  /** Tutoría ya agendada cuando el pago se confirma; null mientras no exista. */
+  sessionId: ID | null;
 }
 
 export interface CheckoutLink {
@@ -428,13 +412,70 @@ export interface SubjectMetric {
   cancellationRate: number;
 }
 
+/** Tutor con sus tutorías del periodo y cuántas se cancelaron. */
+export interface TutorMetric {
+  tutorId: ID;
+  tutor: string;
+  total: number;
+  completed: number;
+  cancelled: number;
+  cancellationRate: number;
+}
+
+/** Un día de tutorías: cuántas hubo en cada estado y cuánto se cobró ese día. */
+export interface DailyMetric {
+  date: string; // AAAA-MM-DD
+  total: number;
+  scheduled: number;
+  completed: number;
+  cancelled: number;
+  collected: COP;
+}
+
 export interface AdminMetrics {
   users: { total: number; newInPeriod: number | null; tutorsApproved: number; tutorsPending: number; tutorsRejected: number };
   sessions: {
     total: number; scheduled: number; completed: number; cancelled: number; cancellationRate: number;
-    bySubject: SubjectMetric[];
+    bySubject: SubjectMetric[]; byTutor: TutorMetric[];
   };
+  /** Cobros de las tutorías del filtro. En pesos. */
+  revenue: { collected: COP; paidSeats: number; averageTicket: COP; refunded: COP; refundPending: COP };
+  daily: DailyMetric[];
   cancellations: { sessionsCancelled: number; rate: number; postsWithdrawn: number; bySubject: SubjectMetric[] };
+  filters: { subjectId: ID | null; tutorId: ID | null; status: SessionStatus | null };
+  /** Opciones para los filtros: solo materias y tutores con tutorías en el periodo. */
+  options: { subjects: { id: ID; name: string }[]; tutors: { id: ID; name: string }[] };
+}
+
+export type TimelineKind =
+  | 'PUBLICACION' | 'POSTULACION' | 'PAGO' | 'TUTORIA' | 'CANCELACION' | 'REPROGRAMACION'
+  | 'RESENA' | 'REEMBOLSO' | 'PAGO_TUTOR' | 'ADMIN';
+
+export interface TimelineEvent {
+  /** ISO 8601, o null si no hay fecha guardada (se muestra al final). */
+  at: string | null;
+  kind: TimelineKind;
+  label: string;
+  detail: string;
+  actor: string;
+}
+
+export interface PostTimeline {
+  post: { id: ID; title: string; type: PostType; status: PostStatus; author: string; subject: string; price: COP; capacity: number; startsAt: ISODateTime };
+  sessions: { id: ID; status: SessionStatus }[];
+  events: TimelineEvent[];
+}
+
+/** Publicación en la lista para elegir cuál revisar. */
+export interface TimelinePostRow {
+  id: ID;
+  title: string;
+  type: PostType;
+  status: PostStatus;
+  author: string;
+  subject: string;
+  startsAt: ISODateTime;
+  publishedAt: ISODateTime;
 }
 
 /** Respuesta del asistente de búsqueda: lo que entendió y qué encontró de verdad. */

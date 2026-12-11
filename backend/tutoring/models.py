@@ -43,6 +43,7 @@ class Post(models.Model):
     target_tutor = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True,
                                      on_delete=models.CASCADE, related_name='direct_requests')
     published_at = models.DateTimeField(auto_now_add=True)
+    cancelled_at = models.DateTimeField(null=True, blank=True, help_text='Cuándo la retiró su autor.')
 
     class Meta:
         verbose_name = 'publicación'
@@ -61,14 +62,13 @@ class PostResponse(models.Model):
     """Postulación de un tutor a una solicitud, o inscripción a una oferta."""
 
     class Status(models.TextChoices):
+        # Pendiente: en una solicitud, el tutor postulado o aceptado. En una oferta no se usa.
         PENDING = 'PENDING', 'Pendiente'
-        # Reserva: el cupo está apartado mientras la persona paga. No hay sesión ni participante todavía.
-        AWAITING_PAYMENT = 'AWAITING_PAYMENT', 'Esperando pago'
         ACCEPTED = 'ACCEPTED', 'Aceptada'
         REJECTED = 'REJECTED', 'No elegida'
         WITHDRAWN = 'WITHDRAWN', 'Retirada'
-        # La reserva venció sin pago y el cupo se liberó (solo en ofertas y solicitudes directas).
-        RELEASED = 'RELEASED', 'Reserva vencida'
+        # Quedó sin efecto (datos legados de cupos apartados, liberados sin confirmar).
+        RELEASED = 'RELEASED', 'Liberada'
 
     post = models.ForeignKey(Post, on_delete=models.CASCADE, related_name='responses')
     responder = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='responses')
@@ -76,7 +76,6 @@ class PostResponse(models.Model):
     status = models.CharField(max_length=16, choices=Status.choices, default=Status.PENDING)
     created_at = models.DateTimeField(auto_now_add=True)
     responded_at = models.DateTimeField(null=True, blank=True)
-    payment_due_at = models.DateTimeField(null=True, blank=True, help_text='Hasta cuándo se aparta el cupo mientras se paga (solo con status AWAITING_PAYMENT).')
 
     class Meta:
         verbose_name = 'postulación'
@@ -99,6 +98,7 @@ class TutoringSession(models.Model):
     status = models.CharField(max_length=9, choices=Status.choices, default=Status.SCHEDULED)
     created_at = models.DateTimeField(auto_now_add=True)
     completed_at = models.DateTimeField(null=True, blank=True)
+    cancelled_at = models.DateTimeField(null=True, blank=True, help_text='Cuándo se canceló.')
     # Cómo se cerró. Las reseñas pueden exigir CONFIRMED si quieren una prueba más fuerte que AUTO.
     completion = models.CharField(max_length=9, choices=Completion.choices, blank=True)
 

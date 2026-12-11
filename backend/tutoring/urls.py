@@ -27,4 +27,6 @@ urlpatterns = [
     path('favorites/offers/', views.FavoriteOffers.as_view()),
     path('admin/synthetic-data/', admin_views.SyntheticData.as_view()),
     path('admin/metrics/', admin_views.Metrics.as_view()),
+    path('admin/timeline/', admin_views.Timeline.as_view()),
+    path('admin/timeline/posts/', admin_views.TimelinePosts.as_view()),
 ]

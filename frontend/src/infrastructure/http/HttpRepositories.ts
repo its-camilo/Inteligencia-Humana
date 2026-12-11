@@ -1,11 +1,12 @@
 /**
  * Adaptador HTTP de los puertos contra la API de Django (rutas en backend/accounts, catalog y tutoring: urls.py).
  */
+import { slotsToPayload } from '@/domain/weekdaySlots';
 import type {
-  Account, AdminMetrics, AdminReview, MyReview, NotificationList, TutorReviews, AssistantResult, AuditPage, Category, ChatMessage, CheckoutLink, PostFilters,
+  Account, AdminMetrics, AdminReview, PostTimeline, TimelinePostRow, MyReview, NotificationList, TutorReviews, AssistantResult, AuditPage, Category, ChatMessage, CheckoutLink, PostFilters,
   PostResponseView, PostView, Reschedule, SessionPayments, SessionView, Subject, SyntheticDataStatus,
   TutorCard, TutorReview, PublicAccountDetail, WaitlistEntry, AdminPayout, LearnerPayoutView, TutorPayoutView,
-  PaidReservation, ReservationPayment, ReservationResult, AdminRefund,
+  PostPayment, ResponseResult, AdminRefund,
 } from '@/domain/types';
 import type { AssistantReply, ConfirmOutcome } from '@/domain/assistant';
 import type { DataRepositories, PayoutRequestInput, SignInResult } from '@/domain/ports';
@@ -105,7 +106,7 @@ export function createHttpRepositories(baseUrl: string, options: { emailLogin?: 
       })),
       cancel: (_a, id) => changes(http.post(`/posts/${id}/cancel/`)),
       responses: (_a, id) => http.get<PostResponseView[]>(`/posts/${id}/responses/`),
-      respond: (_a, id, message) => changes(http.post<ReservationResult>(`/posts/${id}/responses/`, { message })),
+      respond: (_a, id, message) => changes(http.post<ResponseResult>(`/posts/${id}/responses/`, { message })),
       withdraw: (_a, rid) => changes(http.post(`/responses/${rid}/withdraw/`)),
       accept: (_a, rid) => changes(http.post(`/responses/${rid}/accept/`)),
       myResponses: () => http.get<(PostResponseView & { post: PostView })[]>('/responses/mine/'),
@@ -123,7 +124,9 @@ export function createHttpRepositories(baseUrl: string, options: { emailLogin?: 
     profiles: {
       publicAccount: (id) => http.get<PublicAccountDetail>(`/accounts/${id}/`),
       searchTutors: (f = {}) => http.get<TutorCard[]>(`/tutors/${qs(f)}`),
-      saveTutorProfile: (_a, profile) => changes(http.put<Account>('/accounts/me/tutor-profile/', profile)),
+      saveTutorProfile: (_a, profile) => changes(http.put<Account>('/accounts/me/tutor-profile/', {
+        ...profile, availability: slotsToPayload(profile.availability),
+      })),
       saveAccountDetails: (_a, d: AccountDetailsDraft) => http.patch<Account>('/accounts/me/', {
         program: d.program.trim(), semester: d.semester, phone: d.phone.trim(),
       }),
@@ -137,6 +140,8 @@ export function createHttpRepositories(baseUrl: string, options: { emailLogin?: 
         `/admin/tutors/${id}/${d.approve ? 'approve' : 'reject'}/`, { reason: d.reason.trim() })),
       audit: (f = {}) => http.get<AuditPage>(`/admin/audit/${qs(f)}`),
       metrics: (f = {}) => http.get<AdminMetrics>(`/admin/metrics/${qs(f)}`),
+      timelinePosts: (text) => http.get<TimelinePostRow[]>(`/admin/timeline/posts/${qs({ text })}`),
+      timeline: (postId) => http.get<PostTimeline>(`/admin/timeline/${qs({ postId })}`),
       reviews: (status) => http.get<AdminReview[]>(`/admin/reviews/${qs({ status })}`),
       moderateReview: (id, d) => http.post<AdminReview>(`/admin/reviews/${id}/${d.hide ? 'hide' : 'restore'}/`, { reason: (d.reason ?? '').trim() }),
       payouts: (status) => http.get<AdminPayout[]>(`/admin/payments/payouts/${qs({ status })}`),
@@ -185,10 +190,10 @@ export function createHttpRepositories(baseUrl: string, options: { emailLogin?: 
       checkout: (sessionId) => http.post<CheckoutLink>('/payments/checkout/', { sessionId }),
       forSession: (sessionId) => http.get<SessionPayments>(`/payments/sessions/${sessionId}/`),
       confirm: (sessionId, transactionId) => http.post<SessionPayments>('/payments/confirm/', { sessionId, transactionId }),
-      checkoutReservation: (responseId) => http.post<CheckoutLink>('/payments/checkout/', { responseId }),
-      confirmReservation: (responseId, transactionId) => http.post<ReservationPayment>(
-        '/payments/confirm/', { responseId, transactionId }),
-      myReservations: () => http.get<PaidReservation[]>('/payments/reservations/mine/'),
+      checkoutOffer: (postId) => http.post<CheckoutLink>('/payments/checkout/', { postId }),
+      checkoutRequest: (responseId) => http.post<CheckoutLink>('/payments/checkout/', { responseId }),
+      postStatus: (postId) => http.get<PostPayment>(`/payments/posts/${postId}/`),
+      confirmPost: (postId, transactionId) => http.post<PostPayment>('/payments/confirm/', { postId, transactionId }),
     },
     assistant: {
       search: (query) => http.post<AssistantResult>('/ai/search/', { query }),

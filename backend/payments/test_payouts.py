@@ -420,6 +420,36 @@ class ApprovalTests(PayoutBase):
         Payment.objects.filter(payer=self.l2).update(refund_status=Payment.Refund.REFUNDED)
         self.assertEqual(payouts.collected_pesos(self.session), 25000)
 
+    def test_refunded_after_approval_cannot_be_marked_sent(self):
+        payouts.approve(self.admin, self.payout().pk)
+        Payment.objects.filter(payer=self.l2).update(refund_status=Payment.Refund.REFUNDED)
+        with self.assertRaises(DomainError) as ctx:
+            payouts.mark_sent(self.admin, self.payout().pk, timezone.localdate(), 'TRF-REFUND')
+        self.assertEqual(ctx.exception.code, 'CHARGE_CHANGED')
+        payout = self.payout()
+        self.assertEqual((payout.status, payout.sent_on, payout.transfer_reference), (PayoutRequest.Status.APPROVED, None, ''))
+        self.assertFalse(AdminAuditLog.objects.filter(action='PAYOUT_SENT').exists())
+
+    def test_voided_after_approval_cannot_be_marked_sent(self):
+        payouts.approve(self.admin, self.payout().pk)
+        Payment.objects.filter(payer=self.l1).update(status=Payment.Status.VOIDED)
+        with self.assertRaises(DomainError) as ctx:
+            payouts.mark_sent(self.admin, self.payout().pk, timezone.localdate(), 'TRF-VOID')
+        self.assertEqual(ctx.exception.code, 'CHARGE_CHANGED')
+        self.assertEqual(self.payout().status, PayoutRequest.Status.APPROVED)
+
+    def test_the_admin_form_preview_refuses_a_changed_charge(self):
+        payouts.approve(self.admin, self.payout().pk)
+        Payment.objects.filter(payer=self.l2).update(status=Payment.Status.VOIDED)
+        with self.assertRaises(DomainError) as ctx:
+            payouts.check_decision(self.payout(), 'mark_sent', sent_on=timezone.localdate(), reference='REF-PREVIEW')
+        self.assertEqual(ctx.exception.code, 'CHARGE_CHANGED')
+
+    def test_marking_sent_still_works_when_the_charge_is_intact(self):
+        payouts.approve(self.admin, self.payout().pk)
+        payouts.mark_sent(self.admin, self.payout().pk, timezone.localdate(), 'TRF-OK-1')
+        self.assertEqual(self.payout().status, PayoutRequest.Status.SENT)
+
 
 class AdminPanelTests(PayoutBase):
     def setUp(self):

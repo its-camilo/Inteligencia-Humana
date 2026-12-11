@@ -5,7 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  applyReply, appendUser, cancelCardLocally, cardItem, clearChat, emptyChat, finishCard, markOptionsUsed,
+  chatStorageKey, clearStoredChats, CHAT_STORAGE_KEY, applyReply, appendUser, cancelCardLocally, cardItem, clearChat, emptyChat, finishCard, markOptionsUsed,
   parseChat, reopenCard, serializeChat, startConfirming, MAX_ITEMS, type ChatState,
 } from './assistantChat.ts';
 import type { AssistantReply } from './assistant.ts';
@@ -114,4 +114,44 @@ test('eliminar el historial deja la conversación vacía', () => {
   const s = clearChat();
   assert.deepEqual(s, emptyChat());
   assert.equal(parseChat(serializeChat(s)).items.length, 0);
+});
+
+/** localStorage con enumeración, como el del navegador, para probar la limpieza. */
+function enumerable(initial: Record<string, string>) {
+  const data = new Map(Object.entries(initial));
+  return {
+    data,
+    get length() { return data.size; },
+    key: (i: number) => [...data.keys()][i] ?? null,
+    removeItem: (k: string) => { data.delete(k); },
+  };
+}
+
+test('cada cuenta tiene su propia clave de conversación', () => {
+  assert.notEqual(chatStorageKey('ana-1'), chatStorageKey('beto-2'));
+  assert.ok(chatStorageKey('ana-1').startsWith(CHAT_STORAGE_KEY));
+});
+
+test('al cerrar sesión se borran las conversaciones de todas las cuentas y la versión global vieja', () => {
+  const storage = enumerable({
+    [chatStorageKey('ana-1')]: '{}',
+    [chatStorageKey('beto-2')]: '{}',
+    [CHAT_STORAGE_KEY]: '{}',
+    'ih-calendar-synced-v3': '{}',
+    'ih-theme': 'dark',
+  });
+  assert.equal(clearStoredChats(storage), 3);
+  assert.deepEqual([...storage.data.keys()].sort(), ['ih-calendar-synced-v3', 'ih-theme']);
+});
+
+test('limpiar sin conversaciones guardadas no toca nada', () => {
+  const storage = enumerable({ 'ih-theme': 'dark' });
+  assert.equal(clearStoredChats(storage), 0);
+  assert.deepEqual([...storage.data.keys()], ['ih-theme']);
+});
+
+test('una clave que solo empieza igual, pero no es del asistente, no se borra', () => {
+  const storage = enumerable({ [`${CHAT_STORAGE_KEY}-otra`]: 'x' });
+  clearStoredChats(storage);
+  assert.equal(storage.data.size, 1);
 });

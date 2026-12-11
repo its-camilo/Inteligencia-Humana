@@ -9,7 +9,7 @@
  * (solo existen con el servidor real). Esas intenciones responden que requieren el servidor.
  */
 import type { AssistantCard, AssistantOption } from '@/domain/assistant';
-import type { Account, PaidReservation, PostResponseView, PostView, SessionView, Subject, TutorCard, WaitlistEntry } from '@/domain/types';
+import type { Account, PostResponseView, PostView, SessionView, Subject, TutorCard, WaitlistEntry } from '@/domain/types';
 import type { DataRepositories } from '@/domain/ports';
 
 export const SERVER_ONLY = 'Esta acción solo está disponible con el servidor real, no en la demo.';
@@ -17,11 +17,13 @@ const MAX_OPTIONS = 6;
 const MAX_BODY = 500;
 const MIN_PRICE = 500;
 const MAX_PRICE = 1_000_000;
+/** Lo que se propone cuando alguien pide \"gratis\": una publicación no puede costar 0. Espejo de backend/tutoring/limits.py. */
+const FREE_PRICE_SUGGESTION = 20_000;
 
 /** Todo lo que necesita el planificador de la demo, leído de los repositorios en memoria. */
 export interface PlannerDeps {
   me: Account;
-  repos: Pick<DataRepositories, 'sessions' | 'posts' | 'payments' | 'favorites' | 'profiles' | 'waitlist' | 'catalog'>;
+  repos: Pick<DataRepositories, 'sessions' | 'posts' | 'favorites' | 'profiles' | 'waitlist' | 'catalog'>;
   today: Date;
 }
 
@@ -348,18 +350,20 @@ async function planCancelSession(ctx: Ctx): Promise<PlanResult> {
 }
 
 async function planPay(ctx: Ctx): Promise<PlanResult> {
-  const rows: PaidReservation[] = await ctx.deps.repos.payments.myReservations();
-  const mine = rows.filter((r) => r.myRole === 'LEARNER');
-  const { cand, reply: r } = choose(ctx, mine.map((x) => ({
-    pick: `response:${x.id}`, label: `${x.post.subject.name} · ${localLabel(new Date(x.post.startsAt))} · ${money(x.price)}`,
-    haystack: `${x.post.subject.name} ${x.post.title} ${x.tutorName}`, starts: new Date(x.post.startsAt),
-  })), 'No tienes cupos pendientes de pago.', '¿Cuál quieres pagar?');
+  const subjects = await ctx.deps.repos.catalog.subjects();
+  const offers = (await ctx.deps.repos.posts.list({ type: 'OFFER' })).filter((p) =>
+    p.price > 0 && p.authorId !== ctx.deps.me.id && p.acceptedCount < p.capacity && new Date(p.startsAt) > ctx.deps.today);
+  const matched = matchSubjects(ctx.rest, subjects);
+  const pool = matched.length ? offers.filter((p) => matched.includes(p.subjectId)) : offers;
+  const { cand, reply: r } = choose(ctx, pool.map((p) => postCand(p)),
+    'No hay clases con precio para pagar ahora. Mira la cartelera.', '¿Cuál clase quieres pagar?');
   if (r) return r;
-  const res = mine.find((x) => `response:${x.id}` === cand!.pick)!;
-  return proposal('pay', { responseId: res.id }, 'Pagar tutoría',
-    [['Materia', res.post.subject.name], ['Cuándo', whenText(new Date(res.post.startsAt))]],
-    ['Te llevamos al pago seguro de Wompi. Aquí no se cobra nada.', 'El cupo queda confirmado solo cuando Wompi aprueba el pago.'],
-    'Ir a pagar en Wompi', res.price, true);
+  const p = pool.find((x) => `post:${x.id}` === cand!.pick)!;
+  return proposal('pay_offer', { postId: p.id }, 'Tomar el cupo y pagar',
+    [['Clase', p.title], ['Materia', p.subject.name], ['Tutor', p.author.fullName], ['Cuándo', whenText(new Date(p.startsAt))]],
+    ['Te llevamos al pago seguro de Wompi. Aquí no se cobra nada.',
+      'El cupo queda confirmado solo cuando Wompi aprueba el pago, si todavía hay lugar.'],
+    'Ir a pagar en Wompi', p.price, true);
 }
 
 async function planBookOffer(ctx: Ctx): Promise<PlanResult> {
@@ -372,11 +376,18 @@ async function planBookOffer(ctx: Ctx): Promise<PlanResult> {
     'No encontré clases con cupo libre para eso. Prueba con otra materia o mira la cartelera.', '¿Cuál clase quieres tomar?');
   if (r) return r;
   const p = pool.find((x) => `post:${x.id}` === cand!.pick)!;
+  if (p.price > 0) {
+    // Con precio no se toma el cupo sin pagar: el "tomar cupo" es ir a Wompi.
+    return proposal('pay_offer', { postId: p.id }, 'Tomar el cupo y pagar',
+      [['Clase', p.title], ['Materia', p.subject.name], ['Tutor', p.author.fullName], ['Cuándo', whenText(new Date(p.startsAt))]],
+      ['Te llevamos al pago seguro de Wompi. Aquí no se cobra nada.',
+        'El cupo queda confirmado solo cuando Wompi aprueba el pago, si todavía hay lugar.'],
+      'Ir a pagar en Wompi', p.price, true);
+  }
   return proposal('book_offer', { postId: p.id }, 'Tomar cupo en la clase',
     [['Clase', p.title], ['Materia', p.subject.name], ['Tutor', p.author.fullName], ['Cuándo', whenText(new Date(p.startsAt))]],
-    p.price ? ['Tu cupo queda apartado 30 minutos mientras pagas en Wompi.', 'Si no pagas a tiempo, el cupo se libera.']
-      : ['Quedas agendado al instante, con el horario bloqueado.'],
-    p.price ? 'Pagar después' : 'Tomar cupo', p.price || null);
+    ['Quedas agendado al instante, con el horario bloqueado.'],
+    'Tomar cupo', null);
 }
 
 /** Materias que nombra el texto (la coincidencia más específica gana, igual que en el servidor). */
@@ -407,10 +418,15 @@ function extractPublish(ctx: Ctx, subjectIds: string[]): void {
     const dur = parseDuration(ctx.folded);
     if (dur) ctx.slots.duration = dur;
   }
-  if (/\b(gratis|gratuit[oa]|sin costo)\b/.test(ctx.folded)) ctx.slots.price = 0;
-  else {
+  if (/\b(gratis|gratuit[oa]|sin costo)\b/.test(ctx.folded)) {
+    ctx.slots.price = FREE_PRICE_SUGGESTION;
+    ctx.slots.freeRequested = true;
+  } else {
     const price = parsePrice(ctx.folded);
-    if (price !== null) ctx.slots.price = price;
+    if (price !== null) {
+      ctx.slots.price = price;
+      ctx.slots.freeRequested = false;
+    }
   }
   const m = /\b(virtual(?:es)?|en linea|online|remot[oa]|presencial(?:es)?|en persona)\b/.exec(ctx.folded);
   if (m) ctx.slots.modality = /virtual|linea|online|remot/.test(m[1]) ? 'VIRTUAL' : 'IN_PERSON';
@@ -436,7 +452,7 @@ async function planPublish(ctx: Ctx, kind: 'offer' | 'request'): Promise<PlanRes
   if (!ctx.slots.start) return ask(ctx, '¿A qué hora empieza?');
   if (!ctx.slots.duration) return ask(ctx, '¿Cuánto dura? Por ejemplo, "1 hora" o "2 horas".');
   if (ctx.slots.price === undefined) {
-    return ask(ctx, kind === 'offer' ? '¿Cuánto cobras por persona? Escribe 0 si es gratis.' : '¿Cuánto pagarías por la tutoría en total?');
+    return ask(ctx, kind === 'offer' ? '¿Cuánto cobras por persona? Entre $2.000 y $500.000 COP.' : '¿Cuánto pagarías por la tutoría en total?');
   }
   if (ctx.slots.modality === undefined) {
     return { type: 'options', message: '¿La tutoría es virtual o presencial?', slots: ctx.slots, intent: ctx.intent,
@@ -473,9 +489,9 @@ async function planPublish(ctx: Ctx, kind: 'offer' | 'request'): Promise<PlanRes
   ];
   if (kind === 'offer') details.push(['Cupos', String(capacity)]);
   const consequences = kind === 'offer'
-    ? ['La clase aparece en la cartelera y los estudiantes pueden tomar un cupo.',
-      price ? 'El cupo se paga en Wompi antes de quedar agendado.' : 'Con precio 0 los cupos quedan agendados al instante.']
+    ? ['La clase aparece en la cartelera y los estudiantes pueden tomar un cupo.', 'El cupo se paga en Wompi antes de quedar agendado.']
     : ['La solicitud aparece en la cartelera. Los tutores pueden postularse y tú eliges uno.'];
+  if (ctx.slots.freeRequested) consequences.push(`No se puede publicar gratis: se propone ${money(FREE_PRICE_SUGGESTION)} COP.`);
   return proposal(kind === 'offer' ? 'publish_offer' : 'publish_request', {
     kind, subjectId: subject.id, title, modality, place, price, capacity,
     startsAt: starts.toISOString(), endsAt: ends.toISOString(), day: isoDay(starts),
@@ -541,7 +557,7 @@ export async function plan(deps: PlannerDeps, raw: string, intent: string, slots
       if (r) return r;
       const p = rows.find((x) => `post:${x.id}` === cand!.pick)!;
       return proposal('cancel_post', { postId: p.id }, 'Retirar mi publicación', [['Publicación', p.title], ['Cuándo', whenText(new Date(p.startsAt))]],
-        ['Deja de aparecer en la cartelera.', 'Las reservas que nadie ha pagado se liberan.'], 'Retirar publicación');
+        ['Deja de aparecer en la cartelera.', 'Las postulaciones que recibiste dejan de contar.'], 'Retirar publicación');
     }
     case 'withdraw_response': {
       const rows = (await repos.posts.myResponses(me.id)).filter((r) => r.status === 'PENDING' && r.post.type === 'REQUEST');

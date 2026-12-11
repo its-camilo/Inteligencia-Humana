@@ -6,20 +6,48 @@ from catalog.serializers import CategorySerializer, SubjectSerializer
 from payments.guard import payment_pending_ids
 from reviews.serializers import MyReviewSerializer
 
+from .limits import CAPACITY_MAX, CAPACITY_MIN, PRICE_MAX, PRICE_MIN
 from .models import (Post, PostResponse, RescheduleProposal, SessionMessage, SessionParticipant,
                      TutoringSession, WaitlistEntry)
 
 
+def _money(n: int) -> str:
+    """1000000 → '1.000.000' (separador de miles en pesos colombianos)."""
+    return f'{n:,}'.replace(',', '.')
+
+
 class PostInputSerializer(serializers.ModelSerializer):
-    """Lo que llega al publicar (BR-03: todos estos campos son obligatorios)."""
+    """Lo que llega al publicar (BR-03: todos estos campos son obligatorios).
+
+    Precio: entre PRICE_MIN y PRICE_MAX pesos, total de la sesión. Cupo: de 1 a 40 en una oferta.
+    Estos límites solo se revisan al recibir datos nuevos: lo que ya está guardado se sigue leyendo.
+    """
     subject_id = serializers.PrimaryKeyRelatedField(source='subject', queryset=Subject.objects.all())
 
     class Meta:
         model = Post
         fields = ['type', 'subject_id', 'title', 'description', 'modality', 'place',
                   'price', 'capacity', 'starts_at', 'ends_at']
-        extra_kwargs = {'place': {'required': False, 'allow_blank': True},
-                        'description': {'required': False, 'allow_blank': True}}
+        extra_kwargs = {
+            'place': {'required': False, 'allow_blank': True},
+            'description': {'required': False, 'allow_blank': True},
+            'price': {
+                'min_value': PRICE_MIN, 'max_value': PRICE_MAX,
+                'error_messages': {
+                    'min_value': f'El precio mínimo es ${_money(PRICE_MIN)} COP.',
+                    'max_value': f'El precio máximo es ${_money(PRICE_MAX)} COP.',
+                    'invalid': 'El precio debe ser un monto entero en pesos.',
+                },
+            },
+            'capacity': {
+                'min_value': CAPACITY_MIN, 'max_value': CAPACITY_MAX,
+                'error_messages': {
+                    'min_value': f'El cupo mínimo es {CAPACITY_MIN} persona.',
+                    'max_value': f'El cupo máximo es {CAPACITY_MAX} personas.',
+                    'invalid': 'El cupo debe ser un número entero de personas.',
+                },
+            },
+        }
 
 
 class DirectRequestInputSerializer(PostInputSerializer):
@@ -55,18 +83,18 @@ class PostResponseViewSerializer(serializers.ModelSerializer):
     class Meta:
         model = PostResponse
         fields = ['id', 'post_id', 'responder_id', 'message', 'status', 'created_at', 'responded_at',
-                  'payment_due_at', 'responder']
+                  'responder']
 
 
 class ReservationResultSerializer(serializers.ModelSerializer):
-    """Lo que devuelve tomar un cupo o elegir a alguien. Si el estado es AWAITING_PAYMENT, hay que pagar."""
+    """Lo que devuelve postularse a una solicitud o responder a una directa."""
     id = serializers.CharField(read_only=True)
     post_id = serializers.CharField()
     price = serializers.IntegerField(source='post.price', read_only=True)
 
     class Meta:
         model = PostResponse
-        fields = ['id', 'post_id', 'status', 'payment_due_at', 'price']
+        fields = ['id', 'post_id', 'status', 'price']
 
 
 class MyResponseSerializer(PostResponseViewSerializer):

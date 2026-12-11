@@ -21,18 +21,17 @@ const sessionFixture = (id: string, subject = CALC, other = ANA, startsAt = new 
     endsAt: new Date(startsAt.getTime() + 3_600_000).toISOString(), modality: 'VIRTUAL', status: 'OPEN' },
 });
 
-function fakeDeps(opts: { sessions?: unknown[]; tutorsFound?: unknown[]; reservations?: unknown[]; isTutor?: boolean } = {}) {
+function fakeDeps(opts: { sessions?: unknown[]; tutorsFound?: unknown[]; offers?: unknown[]; isTutor?: boolean } = {}) {
   const calls: string[] = [];
   const repos = {
     catalog: { subjects: async () => [CALC, FIS] },
     sessions: { mine: async () => opts.sessions ?? [] },
     posts: {
-      list: async () => [],
+      list: async (f: { type?: string } = {}) => (f.type === 'OFFER' ? opts.offers ?? [] : []),
       myResponses: async () => [],
       responses: async () => [],
       incoming: async () => [],
     },
-    payments: { myReservations: async () => opts.reservations ?? [] },
     favorites: { list: async () => [] },
     profiles: { searchTutors: async () => opts.tutorsFound ?? [ANA, BETO] },
     waitlist: { mine: async () => [] },
@@ -109,10 +108,21 @@ test('el borrador de una publicación se completa con frases sueltas hasta la ta
   assert.equal(r.type, 'proposal');
   if (r.type !== 'proposal') return;
   assert.equal(r.proposal.action, 'publish_offer');
-  assert.equal(r.proposal.args.price, 0);
+  assert.equal(r.proposal.args.price, 20000);
   assert.equal(r.proposal.args.modality, 'VIRTUAL');
-  assert.equal(r.proposal.card.amount, null);
+  assert.equal(r.proposal.card.amount, 20000);
 });
+
+test('gratis no se publica con precio 0: la tarjeta propone 20.000 y lo explica', async () => {
+  const { deps } = fakeDeps({ isTutor: true });
+  const r = await plan(deps, 'publica una clase de cálculo mañana a las 3 de la tarde por 1 hora gratis virtual', 'publish_offer', {}, false);
+  assert.equal(r.type, 'proposal');
+  if (r.type !== 'proposal') return;
+  assert.equal(r.proposal.args.price, 20000);
+  assert.ok(r.proposal.card.consequences.some((line) => line.includes('$20.000')), JSON.stringify(r.proposal.card.consequences));
+  assert.ok(!r.proposal.card.consequences.some((line) => line.includes('Con precio 0')));
+});
+
 
 test('un tutor no puede publicar una clase sin tener perfil activo', async () => {
   const { deps } = fakeDeps({ isTutor: false });
@@ -155,15 +165,17 @@ test('calificar pide estrellas y luego propone la reseña', async () => {
   if (r.type === 'proposal') assert.equal(r.proposal.args.rating, 4);
 });
 
-test('pagar propone la tarjeta de checkout sin cobrar', async () => {
-  const reservation = {
-    id: 'r1', myRole: 'LEARNER', status: 'AWAITING_PAYMENT', price: 20000, currency: 'COP', tutorName: 'Ana Calculo',
-    post: { ...sessionFixture('s1').post, price: 20000 },
+test('pagar propone la tarjeta de checkout sin cobrar ni apartar cupo', async () => {
+  const offer = {
+    id: 'o1', type: 'OFFER', authorId: 'ana', title: 'Clase de cálculo', subject: CALC, subjectId: CALC.id,
+    price: 20000, capacity: 3, acceptedCount: 0, author: ANA,
+    startsAt: new Date(2026, 11, 10, 15, 0).toISOString(),
   };
-  const { deps } = fakeDeps({ reservations: [reservation] });
+  const { deps } = fakeDeps({ offers: [offer] });
   const r = await plan(deps, 'pagar mi cupo de cálculo', 'pay', {}, false);
   assert.equal(r.type, 'proposal');
   if (r.type === 'proposal') {
+    assert.equal(r.proposal.action, 'pay_offer');
     assert.equal(r.proposal.card.checkout, true);
     assert.equal(r.proposal.card.amount, 20000);
   }

@@ -10,7 +10,6 @@ from rest_framework import status
 from accounts.models import Account
 from config.cache import invalidates_public
 from config.errors import DomainError
-from payments import wompi
 from payments.guard import payment_pending
 
 from . import lifecycle, services, signals
@@ -64,6 +63,8 @@ def answer_reschedule(actor: Account, proposal_id: int, accepted: bool) -> Resch
     if proposal.proposed_by_id == actor.pk:
         raise DomainError('OWN_PROPOSAL', 'La propuesta la debe responder la otra persona.')
     now = timezone.now()
+    if accepted and proposal.new_starts_at <= now:
+        raise DomainError('EXPIRED', 'El horario propuesto ya pasó: no se puede aceptar. Propón otro.')
     if accepted:
         post = Post.objects.select_for_update().get(pk=session.post_id)
         people = [p.account for p in session.participants.select_related('account')]
@@ -97,8 +98,8 @@ def withdraw_reschedule(actor: Account, proposal_id: int) -> RescheduleProposal:
 
 # ---------- Entregar un cupo y lista de espera ----------
 
-# Estados de postulación que todavía ocupan un cupo de una oferta: confirmado o apartado mientras paga.
-SEAT_STATUSES = [PostResponse.Status.ACCEPTED, PostResponse.Status.AWAITING_PAYMENT]
+# Estados de postulación que ocupan un cupo de una oferta: solo los confirmados.
+SEAT_STATUSES = [PostResponse.Status.ACCEPTED]
 
 
 def _scheduled_learner_session(post: Post, actor: Account) -> TutoringSession | None:
@@ -109,9 +110,9 @@ def _scheduled_learner_session(post: Post, actor: Account) -> TutoringSession | 
 @invalidates_public
 @transaction.atomic
 def leave_offer(actor: Account, post_id: int) -> None:
-    """Entrego mi cupo de una oferta, o libero mi reserva si aún no he pagado.
+    """Entrego mi cupo de una oferta.
 
-    La postulación (ACCEPTED o AWAITING_PAYMENT) y la tutoría programada con su participante se revisan
+    La postulación (ACCEPTED) y la tutoría programada con su participante se revisan
     por separado. Los datos viejos pueden tener una sin la otra: tutoría cancelada, participante borrado o
     tutoría que nunca se creó. Eso no impide entregar el cupo: la postulación se cierra igual, y el primero
     de la lista de espera pasa a tener el cupo. Solo es NOT_ENROLLED si no hay ni postulación ni tutoría.
@@ -129,9 +130,8 @@ def leave_offer(actor: Account, post_id: int) -> None:
     for response in responses:
         # Retirada (no RELEASED): así un pago que llegue después no vuelve a confirmar el cupo que se entregó.
         response.status = PostResponse.Status.WITHDRAWN
-        response.payment_due_at = None
         response.responded_at = now
-        response.save(update_fields=['status', 'payment_due_at', 'responded_at'])
+        response.save(update_fields=['status', 'responded_at'])
     post.waitlist.filter(account=actor, status=WaitlistEntry.Status.PROMOTED).update(
         status=WaitlistEntry.Status.LEFT, resolved_at=now)
 
@@ -141,12 +141,14 @@ def leave_offer(actor: Account, post_id: int) -> None:
             signals.learner_left.send(sender=TutoringSession, session_id=session.pk, account_id=actor.pk)
         else:
             session.status = TutoringSession.Status.CANCELLED  # sin aprendices no queda tutoría que agendar
-            session.save(update_fields=['status'])
+            session.cancelled_at = now
+            session.save(update_fields=['status', 'cancelled_at'])
             signals.sessions_cancelled.send(sender=TutoringSession, session_ids=[session.pk], actor_id=actor.pk)
     signals.seat_given_up.send(sender=PostResponse, account_id=actor.pk,
                                response_ids=[r.pk for r in responses],
                                session_id=session.pk if session is not None else None)
 
+    # Solo una clase llena vuelve a abrir. Una retirada se queda retirada aunque alguien entregue su cupo.
     if post.status == Post.Status.FULL and services.seats_taken(post) < post.capacity:
         post.status = Post.Status.OPEN
         post.save(update_fields=['status'])
@@ -160,13 +162,14 @@ def _seats_left(post: Post) -> int:
 def promote_waitlist(post: Post) -> list[WaitlistEntry]:
     """Le da el cupo libre al primero de la fila que pueda asistir. Quien tenga un cruce se omite.
 
-    Con precio, la persona queda con el cupo reservado y debe pagar; el aviso de \"obtuviste cupo\" sale
-    cuando el pago se aprueba. Sin Wompi configurado no se promueve a nadie de una clase con precio.
+    Solo las clases gratuitas promueven a alguien. En una clase con precio el cupo no se aparta: quien
+    quiera entrar paga directamente, y el cupo se confirma al aprobarse el pago.
     """
     promoted = []
-    if post.type != Post.Type.OFFER or post.starts_at <= timezone.now():
+    # Una clase retirada, vencida o rechazada no vuelve a agendar a nadie, aunque quede un cupo libre.
+    if post.status not in (Post.Status.OPEN, Post.Status.FULL):
         return promoted
-    if post.price > 0 and not wompi.is_configured():
+    if post.type != Post.Type.OFFER or post.starts_at <= timezone.now() or post.price > 0:
         return promoted
     for entry in post.waitlist.filter(status=WaitlistEntry.Status.WAITING).select_related('account'):
         if _seats_left(post) <= 0:
@@ -178,11 +181,8 @@ def promote_waitlist(post: Post) -> list[WaitlistEntry]:
         except DomainError:
             entry.status = WaitlistEntry.Status.SKIPPED
         else:
-            if post.price > 0:
-                services.reserve_offer_seat(post, entry.account)
-            else:
-                services.enroll_learner(post, entry.account)
-                signals.waitlist_promoted.send(sender=WaitlistEntry, post_id=post.pk, account_id=entry.account_id)
+            services.enroll_learner(post, entry.account)
+            signals.waitlist_promoted.send(sender=WaitlistEntry, post_id=post.pk, account_id=entry.account_id)
             entry.status = WaitlistEntry.Status.PROMOTED
             promoted.append(entry)
         entry.resolved_at = timezone.now()
@@ -201,8 +201,7 @@ def join_waitlist(actor: Account, post_id: int) -> WaitlistEntry:
         raise DomainError('CLOSED', 'Esta clase ya no recibe personas.')
     if services.seats_taken(post) < post.capacity:
         raise DomainError('HAS_SEATS', 'Todavía hay cupo: tómalo directamente.')
-    if post.responses.filter(responder=actor, status__in=[PostResponse.Status.ACCEPTED,
-                                                          PostResponse.Status.AWAITING_PAYMENT]).exists():
+    if post.responses.filter(responder=actor, status=PostResponse.Status.ACCEPTED).exists():
         raise DomainError('DUPLICATE', 'Ya tienes un cupo en esta clase.')
     if post.waitlist.filter(account=actor, status=WaitlistEntry.Status.WAITING).exists():
         raise DomainError('DUPLICATE', 'Ya estás en la lista de espera.')

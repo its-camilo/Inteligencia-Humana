@@ -1,4 +1,6 @@
-.page { padding-top: var(--s-7); display: grid; gap: var(--s-5); max-width: 1000px; }
+.page { padding-top: var(--s-7); display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-5); max-width: 1000px; }
+/* Las pestañas envuelven en pantallas angostas en vez de empujar la página hacia los lados. */
+.tabs [role='group'] { flex-wrap: wrap; max-width: 100%; }
 .title { font-size: clamp(var(--t-36), 5vw, var(--t-64)); font-weight: 900; }
 
 .card {

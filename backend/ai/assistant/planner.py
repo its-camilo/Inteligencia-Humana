@@ -20,10 +20,10 @@ from accounts.models import Account, FavoriteTutor, TutorProfile
 from catalog.models import Subject
 from payments import wompi
 from payments.guard import payment_pending_ids
-from payments.services import reservation_learner_id
 from reviews.models import Review
 from tutoring import lifecycle
 from tutoring import services as tservices
+from tutoring.limits import FREE_PRICE_SUGGESTION
 from tutoring.models import (Post, PostResponse, RescheduleProposal, SessionParticipant, TutoringSession,
                              WaitlistEntry)
 from ai import engine as search_engine
@@ -35,8 +35,7 @@ MAX_OPTIONS = 6
 MAX_BODY = 500
 MAX_TITLE = 120
 MAX_PLACE = 150
-AWAITING = PostResponse.Status.AWAITING_PAYMENT
-SEATS = [PostResponse.Status.ACCEPTED, PostResponse.Status.AWAITING_PAYMENT]
+SEATS = [PostResponse.Status.ACCEPTED]
 ENTITY_KINDS = ('session', 'response', 'post', 'tutor', 'reschedule')
 CHOICE_KEYS = {'subject_id', 'modality', 'accept', 'duration'}
 PLANNABLE = frozenset({
@@ -186,18 +185,23 @@ def _entity_ctx_pick(ctx: Ctx, cand: Cand) -> None:
 
 # ---------- Consultas de candidatos ----------
 
-def _reservation_cands(me: Account) -> list[Cand]:
-    now = timezone.now()
-    rows = (PostResponse.objects.filter(status=AWAITING, payment_due_at__gt=now)
-            .filter(Q(responder=me) | Q(post__author=me)).select_related('post__subject', 'post__author', 'responder'))
+def _request_pay_cands(me: Account) -> list[Cand]:
+    """Solicitudes con una elección pendiente de pago: el autor paga para confirmar al tutor.
+
+    Cubre la solicitud abierta (tras elegir a un postulante) y la directa (tras aceptar el tutor):
+    en ambos casos la respuesta queda PENDING y la tutoría solo se agenda al aprobarse el pago.
+    No se aparta ningún cupo mientras tanto.
+    """
+    rows = (PostResponse.objects.filter(status=PostResponse.Status.PENDING, post__author=me,
+                                        post__type=Post.Type.REQUEST, post__status=Post.Status.OPEN,
+                                        post__price__gt=0, post__starts_at__gt=timezone.now())
+            .select_related('post__subject', 'post__author', 'responder'))
     cands = []
     for r in rows:
-        if reservation_learner_id(r) != me.pk:
-            continue
         p = r.post
         cands.append(Cand(pick=f'response:{r.pk}',
-                          label=f'Cupo de {p.subject.name} · {tx.local_label(p.starts_at)} · {_money(p.price)}',
-                          haystack=f'{p.subject.name} {p.title} {p.author.full_name}', starts=p.starts_at))
+                          label=f'{p.subject.name} con {r.responder.full_name} · {tx.local_label(p.starts_at)} · {_money(p.price)}',
+                          haystack=f'{p.subject.name} {p.title} {r.responder.full_name}', starts=p.starts_at))
     return cands
 
 
@@ -209,7 +213,7 @@ def _pay_session_cands(me: Account) -> list[Cand]:
 
 
 def _seat_posts(me: Account):
-    """Clases en las que tengo cupo (confirmado o apartado) y que todavía no empiezan."""
+    """Clases en las que tengo cupo confirmado y que todavía no empiezan."""
     now = timezone.now()
     rows = (PostResponse.objects.filter(responder=me, status__in=SEATS, post__type=Post.Type.OFFER,
                                         post__starts_at__gt=now).select_related('post__subject', 'post__author'))
@@ -227,11 +231,6 @@ def _open_offers_with_seat_left(ctx: Ctx) -> list[Post]:
     mine = set(PostResponse.objects.filter(responder=ctx.account, status__in=SEATS)
                .values_list('post_id', flat=True))
     return [p for p in offers if p.pk not in mine and tservices.seats_taken(p) < p.capacity]
-
-
-def _live_reserved_post_ids() -> set[int]:
-    return set(PostResponse.objects.filter(status=AWAITING, payment_due_at__gt=timezone.now())
-               .values_list('post_id', flat=True))
 
 
 # ---------- Planificadores por acción ----------
@@ -283,8 +282,8 @@ def plan_confirm_session(ctx: Ctx) -> dict:
 
 
 def plan_pay(ctx: Ctx) -> dict:
-    cands = _reservation_cands(ctx.account) + _pay_session_cands(ctx.account)
-    cand, reply = choose(ctx, cands, none_text='No tienes tutorías ni cupos pendientes de pago.',
+    cands = _request_pay_cands(ctx.account) + _pay_session_cands(ctx.account)
+    cand, reply = choose(ctx, cands, none_text='No tienes tutorías ni clases por pagar.',
                          question='¿Cuál quieres pagar?')
     if reply:
         return reply
@@ -361,7 +360,7 @@ def plan_choose_response(ctx: Ctx) -> dict:
     post = response.post
     consequences = ['Las demás postulaciones de esta solicitud se descartan.']
     if post.price:
-        consequences.append('La tutoría queda reservada hasta que la persona pague en Wompi.')
+        consequences.append('No se agenda nada hasta que pagues en Wompi: el cupo se confirma cuando el pago queda aprobado.')
     else:
         consequences.append('La tutoría queda agendada al instante con las dos personas.')
     return _proposal(
@@ -372,9 +371,13 @@ def plan_choose_response(ctx: Ctx) -> dict:
 
 
 def plan_answer_direct(ctx: Ctx) -> dict:
-    reserved = _live_reserved_post_ids()
+    # El tutor ya respondió si dejó una postulación viva (PENDING a la espera del pago, o ACCEPTED).
+    answered = set(PostResponse.objects.filter(responder=ctx.account,
+                                               status__in=[PostResponse.Status.PENDING, PostResponse.Status.ACCEPTED],
+                                               post__target_tutor=ctx.account)
+                   .values_list('post_id', flat=True))
     rows = (Post.objects.filter(target_tutor=ctx.account, status=Post.Status.OPEN, starts_at__gt=timezone.now())
-            .exclude(pk__in=reserved).select_related('subject', 'author'))
+            .exclude(pk__in=answered).select_related('subject', 'author'))
     cands = [Cand(pick=f'post:{p.pk}', label=f'{p.author.full_name} pide {p.subject.name} · {tx.local_label(p.starts_at)}',
                   haystack=f'{p.author.full_name} {p.subject.name} {p.title}', starts=p.starts_at) for p in rows]
     cand, reply = choose(ctx, cands, none_text='No tienes solicitudes directas pendientes.',
@@ -394,13 +397,16 @@ def plan_answer_direct(ctx: Ctx) -> dict:
     post = Post.objects.select_related('subject', 'author').get(pk=_pk(cand.pick))
     accepted = ctx.slots['accept'] == 'yes'
     if accepted:
+        if post.price:
+            consequences = ['El estudiante debe pagar en Wompi; no se agenda ni se aparta nada hasta que el pago quede aprobado.']
+        else:
+            consequences = ['La tutoría se agenda al instante y tu horario queda bloqueado.']
         return _proposal(
             ctx, 'answer_direct', {'post_id': post.pk, 'accepted': True}, title='Aceptar solicitud',
             details=[('Estudiante', post.author.full_name), ('Materia', post.subject.name),
                      ('Cuándo', tx.when_text(post.starts_at)), ('Precio', _money(post.price))],
             amount=post.price or None,
-            consequences=['La tutoría se agenda y tu horario queda bloqueado.',
-                          'Si tiene precio, el estudiante debe pagar antes de que quede confirmada.'],
+            consequences=consequences,
             confirm='Aceptar solicitud')
     return _proposal(
         ctx, 'answer_direct', {'post_id': post.pk, 'accepted': False}, title='Rechazar solicitud',
@@ -419,10 +425,11 @@ def plan_book_offer(ctx: Ctx) -> dict:
         return reply
     post = Post.objects.select_related('subject', 'author').get(pk=_pk(cand.pick))
     if post.price and not wompi.is_configured():
-        return _msg('Esta clase tiene costo y los pagos en línea no están disponibles, así que no puedo apartar el cupo.', 'error')
+        return _msg('Esta clase tiene costo y los pagos en línea no están disponibles, así que no puedo llevarte al pago.', 'error')
     if post.price:
-        consequences = ['Tu cupo queda apartado 30 minutos mientras pagas en Wompi.',
-                        'Si no pagas a tiempo, el cupo se libera.']
+        consequences = ['No se aparta ningún cupo: te llevamos al pago seguro de Wompi.',
+                        'El cupo se confirma solo cuando Wompi aprueba el pago y todavía hay lugar.',
+                        'Si al aprobar el pago ya no queda cupo, un administrador revisa la devolución.']
     else:
         consequences = ['Quedas agendado al instante, con el horario bloqueado.']
     return _proposal(
@@ -430,7 +437,8 @@ def plan_book_offer(ctx: Ctx) -> dict:
         details=[('Clase', post.title), ('Materia', post.subject.name), ('Tutor', post.author.full_name),
                  ('Cuándo', tx.when_text(post.starts_at)), ('Modalidad', 'Virtual' if post.modality == 'VIRTUAL' else 'Presencial')],
         amount=post.price or None, consequences=consequences,
-        confirm='Pagar después' if post.price else 'Tomar cupo')
+        confirm='Ir a pagar en Wompi' if post.price else 'Tomar cupo',
+        checkout=bool(post.price))
 
 
 def plan_join_waitlist(ctx: Ctx) -> dict:
@@ -438,7 +446,8 @@ def plan_join_waitlist(ctx: Ctx) -> dict:
     full = []
     for p in (Post.objects.filter(type=Post.Type.OFFER, status__in=[Post.Status.OPEN, Post.Status.FULL],
                                   starts_at__gt=now, target_tutor__isnull=True, author__is_active=True)
-              .exclude(author=ctx.account).select_related('subject', 'author')[:200]):
+              .exclude(author=ctx.account).exclude(author__tutor_profile__approval_status='REJECTED')
+              .select_related('subject', 'author')[:200]):
         if tservices.seats_taken(p) < p.capacity:
             continue
         if p.responses.filter(responder=ctx.account, status__in=SEATS).exists():
@@ -702,7 +711,7 @@ def plan_cancel_post(ctx: Ctx) -> dict:
         details=[('Publicación', post.title), ('Materia', post.subject.name),
                  ('Cuándo', tx.when_text(post.starts_at))],
         consequences=['Deja de aparecer en la cartelera.',
-                      'Las reservas que nadie ha pagado se liberan.',
+                      'Los pagos en curso que aún no se aprueban no confirman ningún cupo.',
                       'Las tutorías ya agendadas también se cancelan.'],
         confirm='Retirar publicación')
 
@@ -737,11 +746,14 @@ def _extract_publish(ctx: Ctx) -> None:
         if duration:
             ctx.slots['duration'] = int(duration.total_seconds() // 60)
     if re.search(r'\b(gratis|gratuit[oa]|sin costo)\b', ctx.folded):
-        ctx.slots['price'] = 0
+        # Una publicación no puede ser gratis (PRICE_MIN): se propone el precio mínimo sugerido.
+        ctx.slots['price'] = FREE_PRICE_SUGGESTION
+        ctx.slots['free_requested'] = True
     else:
         parsed, _ = parsing.parse_price(ctx.folded)
         if parsed is not None:
             ctx.slots['price'] = parsed
+            ctx.slots['free_requested'] = False
     m = _MODALITY.search(ctx.folded)
     if m:
         ctx.slots['modality'] = 'VIRTUAL' if m.group(1).startswith(('virtual', 'en linea', 'online', 'remot')) else 'IN_PERSON'
@@ -777,8 +789,8 @@ def _publish_time(ctx: Ctx) -> dict | None:
 
 def _publish_price(ctx: Ctx) -> dict | None:
     if 'price' not in ctx.slots:
-        return _ask(ctx, '¿Cuánto cobras por persona? Escribe 0 si es gratis.' if ctx.intent == 'publish_offer'
-                    else '¿Cuánto pagarías por la tutoría en total?')
+        return _ask(ctx, '¿Cuánto cobras por persona? Entre $2.000 y $500.000 COP.' if ctx.intent == 'publish_offer'
+                    else '¿Cuánto pagarías por la tutoría en total? Entre $2.000 y $500.000 COP.')
     return None
 
 
@@ -834,10 +846,11 @@ def plan_publish(ctx: Ctx) -> dict:
     if is_offer:
         details.append(('Cupos', str(capacity)))
         consequences = ['La clase aparece en la cartelera y los estudiantes pueden tomar un cupo.',
-                        'El cupo se paga en Wompi antes de quedar agendado.' if price else
-                        'Con precio 0 los cupos quedan agendados al instante.']
+                        'El cupo se paga en Wompi antes de quedar agendado.']
     else:
         consequences = ['La solicitud aparece en la cartelera. Los tutores pueden postularse y tú eliges uno.']
+    if slots.get('free_requested'):
+        consequences.append(f'No se puede publicar gratis: se propone {_money(FREE_PRICE_SUGGESTION)} COP.')
     return _proposal(
         ctx, 'publish_offer' if is_offer else 'publish_request',
         {'kind': 'offer' if is_offer else 'request', 'subject_id': subject.pk, 'title': title, 'modality': modality,

@@ -23,19 +23,29 @@ def completed_tutorings_of(account: Account) -> int:
 
 
 class SlotSerializer(serializers.ModelSerializer):
-    """Franja semanal: `weekday` 0 (lunes) a 6 (domingo), o null para todos los días."""
+    """Franja semanal: `weekday` 0 (lunes) a 6 (domingo), o null para todos los días.
+
+    Para varios días a la misma hora se envía `weekdays` (p. ej. [0, 2, 4]): el servidor crea una franja
+    por cada día marcado. Debe haber al menos uno. Solo se escribe; no vuelve en la respuesta.
+    """
     id = serializers.CharField(read_only=True)
     weekday = serializers.ChoiceField(choices=AvailabilitySlot.Weekday.choices, allow_null=True, required=False)
+    weekdays = serializers.ListField(
+        child=serializers.ChoiceField(choices=AvailabilitySlot.Weekday.choices), required=False, write_only=True)
     start_time = serializers.TimeField(format='%H:%M')
     end_time = serializers.TimeField(format='%H:%M')
 
     class Meta:
         model = AvailabilitySlot
-        fields = ['id', 'weekday', 'start_time', 'end_time']
+        fields = ['id', 'weekday', 'weekdays', 'start_time', 'end_time']
 
     def validate(self, data):
         if data['end_time'] <= data['start_time']:
             raise serializers.ValidationError('La franja debe terminar después de empezar.')
+        if 'weekdays' in data:
+            if not data['weekdays']:
+                raise serializers.ValidationError('Marca al menos un día de la semana para esta franja.')
+            data['weekdays'] = sorted(set(data['weekdays']))
         return data
 
 

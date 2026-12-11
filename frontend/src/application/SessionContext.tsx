@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import type { Account } from '@/domain/types';
 import type { SignInResult, SignUpInput } from '@/domain/ports';
+import { clearStoredChats } from '@/domain/assistantChat';
 import { useRepositories } from './RepositoriesContext';
 
 /** Datos de Google de alguien que entra por primera vez y aún no acepta el tratamiento de datos. */
@@ -24,7 +25,7 @@ interface SessionState {
 const Ctx = createContext<SessionState | null>(null);
 
 export function SessionProvider({ children }: { children: ReactNode }) {
-  const { auth } = useRepositories();
+  const { auth, calendar } = useRepositories();
   const [account, setAccount] = useState<Account | null>(null);
   const [pendingSignUp, setPending] = useState<PendingSignUp | null>(null);
   const [loading, setLoading] = useState(true);
@@ -63,7 +64,17 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     return fn ? async (username: string, password: string) => applySignIn(await fn(username, password)) : null;
   }, [auth, applySignIn]);
 
-  const logout = useCallback(async () => { await auth.logout(); setAccount(null); setPending(null); }, [auth]);
+  /**
+   * Cerrar sesión deja el equipo limpio: quita el permiso de Google Calendar de este navegador y borra las
+   * conversaciones del asistente guardadas aquí. Las marcas de calendario quedan por cuenta, sin mezclarse.
+   */
+  const logout = useCallback(async () => {
+    await auth.logout();
+    calendar.forgetAccess();
+    try { clearStoredChats(window.localStorage); } catch { /* sin almacenamiento no hay nada que borrar */ }
+    setAccount(null);
+    setPending(null);
+  }, [auth, calendar]);
 
   const value = useMemo(() => ({
     account, loading, pendingSignUp, signInWithGoogle, emailSignIn, completeSignUp, adminSignIn, logout, setAccount,

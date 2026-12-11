@@ -45,10 +45,12 @@ class Payment(models.Model):
         PROCESSING = 'PROCESSING', 'Reembolso en curso'
         REFUNDED = 'REFUNDED', 'Reembolsado'
 
-    # Pago de una reserva (cupo apartado mientras se paga). La tutoría se llena al aprobarse el pago.
+    # Publicación que se paga. El cupo no se aparta: nada en tutoring cambia hasta que Wompi aprueba el pago.
+    post = models.ForeignKey('tutoring.Post', on_delete=models.CASCADE, null=True, blank=True, related_name='payments')
+    # Solicitud (tutor postulado o aceptado) que se paga. Vacía en ofertas hasta que el pago se confirma.
     response = models.ForeignKey('tutoring.PostResponse', on_delete=models.CASCADE, null=True, blank=True,
                                  related_name='payments')
-    # Tutoría a la que pertenece. Vacía mientras el pago de una reserva no se ha aprobado.
+    # Tutoría a la que pertenece. Vacía mientras el cupo no se ha confirmado.
     session = models.ForeignKey(TutoringSession, on_delete=models.CASCADE, null=True, blank=True,
                                 related_name='payments')
     payer = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='payments')
@@ -68,7 +70,8 @@ class Payment(models.Model):
     class Meta:
         verbose_name = 'pago'
         ordering = ['-id']
-        indexes = [models.Index(fields=['session', 'payer']), models.Index(fields=['response', 'payer'])]
+        indexes = [models.Index(fields=['session', 'payer']), models.Index(fields=['response', 'payer']),
+                   models.Index(fields=['post', 'payer'])]
         constraints = [
             models.CheckConstraint(condition=models.Q(amount_in_cents__gt=0), name='payment_positive_amount'),
             # Un solo cobro vigente por persona y tutoría. Un segundo APPROVED nace ya "por reembolsar".

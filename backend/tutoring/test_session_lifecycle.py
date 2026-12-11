@@ -11,6 +11,7 @@ from django.utils import timezone
 from rest_framework.test import APITestCase
 
 from config import testing
+from config.errors import DomainError
 from tutoring import lifecycle, services
 from tutoring.models import Post, TutoringSession
 
@@ -134,8 +135,8 @@ class ConfirmationTests(LifecycleBase):
         self.assertFalse(self.reload().participants.filter(confirmed_at__isnull=False).exists())
 
     def test_cannot_confirm_a_cancelled_session(self):
+        services.cancel_session(self.tutor, self.session.pk)  # antes de empezar: una clase en curso no se cancela
         self.started()
-        services.cancel_session(self.tutor, self.session.pk)
         r = self.confirm(self.learner)
         self.assertEqual((r.status_code, r.data['code']), (400, 'STATE'))
 
@@ -188,10 +189,11 @@ class CancellationAfterClosureTests(LifecycleBase):
         self.assertEqual(self.cancel(self.tutor).status_code, 204)
         self.assertEqual(self.reload().status, 'CANCELLED')
 
-    def test_withdrawing_the_post_keeps_completed_sessions_untouched(self):
+    def test_withdrawing_the_post_after_the_class_is_refused_and_keeps_it_completed(self):
         testing.move_to_past(self.session)
         lifecycle.complete_due_sessions()
-        services.cancel_post(self.tutor, self.session.post_id)
+        with self.assertRaises(DomainError):
+            services.cancel_post(self.tutor, self.session.post_id)
         self.assertEqual(self.reload().status, 'COMPLETED')
 
     def test_withdrawing_the_post_cancels_scheduled_sessions(self):

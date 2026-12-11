@@ -5,7 +5,7 @@ import { useAction } from '@/application/useAsync';
 import { canRespond, isApprovedTutor } from '@/domain/rules';
 import type { PostView } from '@/domain/types';
 import { Button, ButtonLink, Notice, TextArea } from '@/ui/components/controls';
-import { useReservationCheckout } from '@/ui/hooks/useReservationCheckout';
+import { usePostCheckout } from '@/ui/hooks/usePostCheckout';
 import { firstName, formatCOP } from '@/ui/lib/format';
 import { Conditions } from './Conditions';
 import s from '../PostDetailPage.module.css';
@@ -16,17 +16,18 @@ export function RespondPanel({ post, onResponded }: { post: PostView; onResponde
   const [message, setMessage] = useState('');
   const [agree, setAgree] = useState(false);
   const respond = useAction(posts.respond);
-  const payment = useReservationCheckout();
+  const payment = usePostCheckout();
   const check = canRespond(account, post);
   const isOffer = post.type === 'OFFER';
+  const paidOffer = isOffer && post.price > 0;
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     if (!account) return;
+    // Oferta con precio: no se toma el cupo antes de pagar; va directo a Wompi. El cupo se confirma al aprobar.
+    if (paidOffer) { await payment.payOffer(post.id); return; }
     const result = await respond.run(account.id, post.id, message);
     if (!result.ok) return;
-    // Con precio, el cupo queda apartado: se lleva directo al pago. Si no se puede pagar, se muestra por qué.
-    if (result.value.status === 'AWAITING_PAYMENT' && (await payment.go(result.value.id))) return;
     onResponded();
   };
 
@@ -51,18 +52,20 @@ export function RespondPanel({ post, onResponded }: { post: PostView; onResponde
       <h2 className={s.panelTitle}>{isOffer ? 'Tomar un cupo' : 'Postularme'}</h2>
       <p className={s.muted}>
         {isOffer
-          ? post.price > 0
-            ? `Tu cupo queda apartado mientras pagas ${formatCOP(post.price)} (30 minutos). Se confirma cuando el pago se aprueba.`
+          ? paidOffer
+            ? `Pagas ${formatCOP(post.price)} en Wompi. El cupo se confirma cuando el pago se aprueba, si todavía hay lugar.`
             : 'Tu cupo queda confirmado al instante si no tienes otra tutoría a esa hora.'
           : `${firstName(post.author.fullName)} verá tu mensaje junto al de los demás tutores y elegirá a uno.`}
       </p>
       <Conditions post={post} />
-      <TextArea
-        label={isOffer ? 'Mensaje para el tutor (opcional)' : '¿Por qué puedes ayudar?'}
-        hint={isOffer ? undefined : 'Cuenta tu experiencia con el tema. Dos o tres frases bastan.'}
-        value={message} onChange={(e) => setMessage(e.target.value)}
-        required={!isOffer} minLength={isOffer ? undefined : 20} maxLength={255}
-      />
+      {!paidOffer ? (
+        <TextArea
+          label={isOffer ? 'Mensaje para el tutor (opcional)' : '¿Por qué puedes ayudar?'}
+          hint={isOffer ? undefined : 'Cuenta tu experiencia con el tema. Dos o tres frases bastan.'}
+          value={message} onChange={(e) => setMessage(e.target.value)}
+          required={!isOffer} minLength={isOffer ? undefined : 20} maxLength={255}
+        />
+      ) : null}
       <label className={s.check}>
         <input type="checkbox" checked={agree} onChange={(e) => setAgree(e.target.checked)} required />
         <span>Acepto la fecha, el lugar y el valor tal como están publicados.</span>
@@ -70,7 +73,7 @@ export function RespondPanel({ post, onResponded }: { post: PostView; onResponde
       {respond.error ? <Notice tone="error">{respond.error}</Notice> : null}
       {payment.error ? <Notice tone="error">{payment.error}</Notice> : null}
       <Button type="submit" tone="primary" block disabled={respond.pending || payment.pending || !agree}>
-        {respond.pending ? 'Enviando…' : payment.pending ? 'Abriendo el pago…' : isOffer ? (post.price > 0 ? 'Tomar el cupo y pagar' : 'Tomar el cupo') : 'Enviar postulación'}
+        {respond.pending ? 'Enviando…' : payment.pending ? 'Abriendo el pago…' : isOffer ? (paidOffer ? 'Tomar el cupo y pagar' : 'Tomar el cupo') : 'Enviar postulación'}
       </Button>
     </form>
   );

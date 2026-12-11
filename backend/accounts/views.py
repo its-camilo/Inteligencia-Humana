@@ -82,6 +82,18 @@ class Me(generics.RetrieveUpdateAPIView):
         invalidate_public()  # el nombre y la facultad aparecen en la cartelera y en tutores
 
 
+def expand_slots(items):
+    """Convierte lo recibido en franjas concretas: una por cada día marcado (`weekdays`), o la de `weekday`."""
+    for item in items:
+        days = item.get('weekdays')
+        base = {'start_time': item['start_time'], 'end_time': item['end_time']}
+        if days is None:
+            yield {**base, 'weekday': item.get('weekday')}
+        else:
+            for day in days:
+                yield {**base, 'weekday': day}
+
+
 class MyTutorProfile(APIView):
     """PUT /accounts/me/tutor-profile/ — materias, presentación y disponibilidad (HU-03, 04, 05)."""
     permission_classes = [permissions.IsAuthenticated]
@@ -102,7 +114,7 @@ class MyTutorProfile(APIView):
         profile.subjects.set(data['subjects'])
         profile.availability.all().delete()
         AvailabilitySlot.objects.bulk_create(
-            AvailabilitySlot(tutor_profile=profile, **slot) for slot in data['availability'])
+            AvailabilitySlot(tutor_profile=profile, **slot) for slot in expand_slots(data['availability']))
         if not profile.active and request.user.active_role == Account.Role.TUTOR:
             request.user.active_role = Account.Role.LEARNER
             request.user.save(update_fields=['active_role'])

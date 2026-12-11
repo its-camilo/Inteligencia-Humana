@@ -11,6 +11,7 @@ from rest_framework.test import APITestCase
 from accounts import services as account_services
 from accounts.models import TutorProfile
 from config import testing
+from payments.models import Payment
 from tutoring import services, synthetic
 from tutoring.models import Post
 
@@ -115,3 +116,85 @@ class MetricsTests(APITestCase):
         Post.objects.all().delete()
         testing.offer(self.tutor, days=3)
         self.assertEqual(self.metrics()['cancellations']['posts_withdrawn'], 0)
+
+
+class MetricsDashboardTests(APITestCase):
+    """Punto 7: filtros de materia, tutor y estado; cobros; serie diaria y opciones de filtro."""
+
+    def setUp(self):
+        cache.clear()
+        self.admin, _ = account_services.create_local_admin('admin', 'una-clave-larga-y-unica-1')
+        self.calc = testing.subject('Cálculo diferencial')
+        self.guitar = testing.subject('Guitarra', 'Artístico')
+        self.ana = testing.tutor('ana@unal.edu.co', [self.calc], name='Ana Tutora')
+        self.beto = testing.tutor('beto@unal.edu.co', [self.guitar], name='Beto Tutor')
+        self.l1, self.l2 = testing.account('m1@unal.edu.co'), testing.account('m2@unal.edu.co')
+        self.paid = self.session_in(self.calc, self.ana, self.l1, days=3, price=25000)
+        self.cancelled = self.session_in(self.calc, self.ana, self.l2, days=4, price=0)  # gratis: sin cobro
+        services.cancel_session(self.l2, self.cancelled.pk)
+        self.guitar_session = self.session_in(self.guitar, self.beto, self.l1, days=5, price=12000)
+        self.client.force_authenticate(self.admin)
+
+    def session_in(self, subject, tutor, learner, days, price):
+        """Tutoría en una materia concreta. Con precio, el cobro queda aprobado (como tras pagar)."""
+        post = testing.offer(tutor, subj=subject, days=days, price=price)
+        services.respond(learner, post.pk, '', charge=False)
+        session = post.sessions.get()
+        if price:
+            Payment.objects.create(session=session, payer=learner, reference=f'M-{post.pk}-{days}',
+                                   amount_in_cents=price * 100, status=Payment.Status.APPROVED,
+                                   refund_status=Payment.Refund.NONE, paid_at=timezone.now())
+        return session
+
+    def metrics(self, **params):
+        return self.client.get('/api/admin/metrics/', params).data
+
+    def test_subject_filter_limits_sessions_and_money(self):
+        data = self.metrics(subject_id=self.guitar.pk)
+        self.assertEqual(data['sessions']['total'], 1)
+        self.assertEqual(data['revenue']['collected'], 12000)
+        self.assertEqual(data['filters']['subject_id'], str(self.guitar.pk))
+
+    def test_tutor_filter_uses_the_tutor_who_teaches(self):
+        data = self.metrics(tutor_id=self.ana.pk)
+        self.assertEqual(data['sessions']['total'], 2)
+        self.assertEqual(data['revenue']['collected'], 25000)  # la cancelada no cuenta como cobro vigente
+        self.assertEqual([r['tutor'] for r in data['sessions']['by_tutor']], ['Ana Tutora'])
+
+    def test_status_filter(self):
+        data = self.metrics(status='CANCELLED')
+        self.assertEqual((data['sessions']['total'], data['sessions']['cancelled']), (1, 1))
+        self.assertEqual(data['filters']['status'], 'CANCELLED')
+
+    def test_bad_filters_are_refused(self):
+        self.assertEqual(self.client.get('/api/admin/metrics/', {'status': 'NOPE'}).status_code, 400)
+        self.assertEqual(self.client.get('/api/admin/metrics/', {'tutor_id': 'abc'}).status_code, 400)
+
+    def test_revenue_block_counts_paid_and_pending_refunds(self):
+        pay = Payment.objects.get(session=self.paid)
+        Payment.objects.create(session=self.guitar_session, payer=self.l2, reference='REF-RF-1',
+                               amount_in_cents=12000 * 100, status=Payment.Status.APPROVED,
+                               refund_status=Payment.Refund.PENDING, paid_at=timezone.now())
+        data = self.metrics()
+        self.assertEqual(data['revenue']['collected'], 25000 + 12000)  # pagos vigentes
+        self.assertEqual(data['revenue']['paid_seats'], 2)
+        self.assertEqual(data['revenue']['average_ticket'], round((25000 + 12000) / 2))
+        self.assertEqual(data['revenue']['refund_pending'], 12000)
+        self.assertEqual(pay.refund_status, Payment.Refund.NONE)
+
+    def test_daily_series_has_one_row_per_day_of_tutorials(self):
+        data = self.metrics()
+        days = [row['date'] for row in data['daily']]
+        self.assertEqual(days, sorted(days))
+        self.assertEqual(sum(row['total'] for row in data['daily']), data['sessions']['total'])
+        self.assertEqual(sum(row['cancelled'] for row in data['daily']), 1)
+
+    def test_filter_options_list_subjects_and_tutors_of_the_period(self):
+        options = self.metrics()['options']
+        self.assertEqual(sorted(s['name'] for s in options['subjects']), ['Cálculo diferencial', 'Guitarra'])
+        self.assertEqual(sorted(t['name'] for t in options['tutors']), ['Ana Tutora', 'Beto Tutor'])
+        self.assertEqual({s['id'] for s in options['statuses']}, {'SCHEDULED', 'COMPLETED', 'CANCELLED'})
+
+    def test_tutor_ranking_shows_cancellation_rate(self):
+        row = next(r for r in self.metrics()['sessions']['by_tutor'] if r['tutor'] == 'Ana Tutora')
+        self.assertEqual((row['total'], row['cancelled'], row['cancellation_rate']), (2, 1, 0.5))

@@ -155,11 +155,12 @@ export function createAssistantMock(ctx: MockContext, repos: () => DataRepositor
       }
       case 'book_offer': {
         const res = await r.posts.respond(me_, num(args.postId), '');
-        return { type: 'done', message: res.status === 'AWAITING_PAYMENT'
-          ? 'Tu cupo está apartado 30 minutos. Pide \"pagar\" para ir al pago.' : 'Listo, tomaste el cupo. La tutoría ya está en tu agenda.' };
+        return { type: 'done', message: res.status === 'ACCEPTED'
+          ? 'Listo, tomaste el cupo. La tutoría ya está en tu agenda.'
+          : 'Tu postulación quedó registrada.' };
       }
-      case 'pay': {
-        const link = await r.payments.checkoutReservation(num(args.responseId));
+      case 'pay_offer': {
+        const link = await r.payments.checkoutOffer(num(args.postId));
         return { type: 'checkout', message: 'Te llevamos al pago. En la demo no se cobra nada.', checkoutUrl: link.checkoutUrl };
       }
       case 'cancel_session':

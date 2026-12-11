@@ -8,10 +8,11 @@ import { MetricsPanel } from '@/ui/admin/MetricsPanel';
 import { PayoutsPanel } from '@/ui/admin/PayoutsPanel';
 import { RefundsPanel } from '@/ui/admin/RefundsPanel';
 import { ReviewsPanel } from '@/ui/admin/ReviewsPanel';
+import { TimelinePanel } from '@/ui/admin/TimelinePanel';
 import { TutorReviewPanel } from '@/ui/admin/TutorReviewPanel';
 import s from './AdminPage.module.css';
 
-type Section = 'tutors' | 'reviews' | 'payouts' | 'refunds' | 'audit' | 'metrics' | 'demo';
+type Section = 'tutors' | 'reviews' | 'payouts' | 'refunds' | 'audit' | 'timeline' | 'metrics' | 'demo';
 
 export function AdminPage() {
   const { account } = useSession();
@@ -21,16 +22,19 @@ export function AdminPage() {
       <h1 className={s.title}>Administración</h1>
       {account?.isAdmin ? (
         <>
+          <div className={s.tabs}>
           <Segmented<Section> label="Sección" value={section} onChange={setSection} options={[
             { value: 'tutors', label: 'Tutores' }, { value: 'reviews', label: 'Reseñas' }, { value: 'payouts', label: 'Pagos a tutores' }, { value: 'refunds', label: 'Reembolsos' },
-            { value: 'audit', label: 'Auditoría' },
+            { value: 'audit', label: 'Auditoría' }, { value: 'timeline', label: 'Trazabilidad' },
             { value: 'metrics', label: 'Métricas' }, { value: 'demo', label: 'Datos de prueba' },
           ]} />
+          </div>
           {section === 'tutors' ? <TutorReviewPanel /> : null}
           {section === 'reviews' ? <ReviewsPanel /> : null}
           {section === 'payouts' ? <PayoutsPanel /> : null}
           {section === 'refunds' ? <RefundsPanel /> : null}
           {section === 'audit' ? <AuditPanel /> : null}
+          {section === 'timeline' ? <TimelinePanel /> : null}
           {section === 'metrics' ? <MetricsPanel /> : null}
           {section === 'demo' ? <SyntheticDataCard /> : null}
         </>
