@@ -57,6 +57,6 @@ test('una tutoría con pago pendiente del aprendiz no entra a la sincronización
 
 test('una tutoría gratuita agendada (sin pago pendiente) sí entra a la sincronización', () => {
   const free = session('6', 'SCHEDULED', FUTURE, false);
-  const plan = planCalendarSync(calendarSyncable([free]), () => false, NOW);
+  const plan = planCalendarSync(calendarSyncable([free]), () => false, noStart, NOW);
   assert.deepEqual(plan.create.map((x) => x.id), ['6']);
 });
