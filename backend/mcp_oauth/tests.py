@@ -74,6 +74,52 @@ class OAuthFlowTests(TestCase):
         self.assertEqual(me.status_code, 200)
         self.assertEqual(me.json()['id'], str(self.user.pk))
 
+    @override_settings(
+        SECURE_CROSS_ORIGIN_OPENER_POLICY='same-origin',
+        DEBUG=False,
+        GOOGLE_CLIENT_IDS=['936635710364-test.apps.googleusercontent.com'],
+    )
+    def test_oauth_html_pages_set_coop_for_gis_popup(self):
+        reg = self.client.post(
+            '/oauth/register',
+            data=json.dumps({
+                'client_name': 'GIS',
+                'redirect_uris': ['http://127.0.0.1:8765/callback'],
+            }),
+            content_type='application/json',
+        )
+        self.assertEqual(reg.status_code, 201)
+        client_id = reg.json()['client_id']
+        _, challenge = _pkce_pair()
+        auth_url = (
+            f'/oauth/authorize?response_type=code&client_id={client_id}'
+            '&redirect_uri=http://127.0.0.1:8765/callback&state=st-coop'
+            f'&code_challenge={challenge}&code_challenge_method=S256'
+        )
+        login_page = self.client.get(auth_url)
+        self.assertEqual(login_page.status_code, 200)
+        self.assertEqual(login_page['Content-Type'].split(';')[0], 'text/html')
+        self.assertEqual(login_page['Cross-Origin-Opener-Policy'], 'same-origin-allow-popups')
+
+        meta = self.client.get('/.well-known/oauth-authorization-server')
+        self.assertEqual(meta['Cross-Origin-Opener-Policy'], 'same-origin')
+
+        self.client.force_login(self.user)
+        session = self.client.session
+        session['oauth'] = {
+            'client_id': client_id,
+            'redirect_uri': 'http://127.0.0.1:8765/callback',
+            'response_type': 'code',
+            'code_challenge': challenge,
+            'code_challenge_method': 'S256',
+            'state': 'st-coop',
+            'scope': 'mcp:read',
+            'resource': 'http://testserver/mcp',
+        }
+        session.save()
+        consent = self.client.get(auth_url)
+        self.assertEqual(consent['Cross-Origin-Opener-Policy'], 'same-origin-allow-popups')
+
     def test_dynamic_registration_rejects_bad_redirect(self):
         r = self.client.post(
             '/oauth/register',
