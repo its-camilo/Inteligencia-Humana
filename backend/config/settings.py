@@ -44,6 +44,7 @@ INSTALLED_APPS = [
 MIDDLEWARE = [
     'corsheaders.middleware.CorsMiddleware',
     'django.middleware.security.SecurityMiddleware',
+    'mcp_oauth.middleware.GisPopupCoopMiddleware',
     # Comprime las respuestas JSON y los estáticos. Va antes que los demás que tocan el cuerpo.
     'django.middleware.gzip.GZipMiddleware',
     'whitenoise.middleware.WhiteNoiseMiddleware',
