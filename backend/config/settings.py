@@ -200,5 +200,7 @@ GMAIL_SENDER = os.getenv('GMAIL_SENDER', '')  # cuenta remitente dedicada, p. ej
 GMAIL_CLIENT_ID = os.getenv('GMAIL_CLIENT_ID', '')
 GMAIL_CLIENT_SECRET = os.getenv('GMAIL_CLIENT_SECRET', '')
 GMAIL_REFRESH_TOKEN = os.getenv('GMAIL_REFRESH_TOKEN', '')
+# Correos del monitoreo del VPS (deploy/monitor.sh). Lista separada por comas.
+ALERT_EMAIL = os.getenv('ALERT_EMAIL', '')
 # Dirección pública del front, para el enlace "Ver mi tutoría" de los correos (opcional).
 APP_URL = os.getenv('APP_URL', '').rstrip('/')
