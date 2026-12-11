@@ -43,12 +43,16 @@ class OAuthFlowTests(TestCase):
         r = self.client.get('/.well-known/oauth-authorization-server')
         self.assertEqual(r.status_code, 200)
         data = r.json()
+        self.assertEqual(data['issuer'], 'http://testserver')
+        self.assertFalse(data['issuer'].endswith('/'))
         self.assertEqual(data['code_challenge_methods_supported'], ['S256'])
         self.assertIn('authorization_code', data['grant_types_supported'])
 
         pr = self.client.get('/.well-known/oauth-protected-resource/mcp')
         self.assertEqual(pr.status_code, 200)
-        self.assertEqual(pr.json()['resource'], 'http://testserver/mcp')
+        pr_data = pr.json()
+        self.assertEqual(pr_data['resource'], 'http://testserver/mcp')
+        self.assertEqual(pr_data['authorization_servers'], ['http://testserver'])
 
     def test_dynamic_registration_rejects_bad_redirect(self):
         r = self.client.post(

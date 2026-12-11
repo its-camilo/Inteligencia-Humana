@@ -210,3 +210,6 @@ APP_URL = os.getenv('APP_URL', '').rstrip('/')
 MCP_OAUTH_ISSUER = os.getenv('MCP_OAUTH_ISSUER', '').rstrip('/')
 MCP_RESOURCE_URL = os.getenv('MCP_RESOURCE_URL', '').rstrip('/')
 API_DOMAIN = os.getenv('API_DOMAIN', '').strip()
+
+if MCP_OAUTH_ISSUER:
+    SIMPLE_JWT['ISSUER'] = MCP_OAUTH_ISSUER
