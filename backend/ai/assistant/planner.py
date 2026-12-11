@@ -23,8 +23,7 @@ from payments.guard import payment_pending_ids
 from reviews.models import Review
 from tutoring import lifecycle
 from tutoring import services as tservices
-from tutoring.models import (Post, PostResponse, RescheduleProposal, SessionParticipant, TutoringSession,
-                             WaitlistEntry)
+from tutoring.models import Post, PostResponse, SessionParticipant, TutoringSession, WaitlistEntry
 from ai import engine as search_engine
 from ai import parsing
 
@@ -35,12 +34,12 @@ MAX_BODY = 500
 MAX_TITLE = 120
 MAX_PLACE = 150
 SEATS = [PostResponse.Status.ACCEPTED]
-ENTITY_KINDS = ('session', 'response', 'post', 'tutor', 'reschedule')
+ENTITY_KINDS = ('session', 'response', 'post', 'tutor')
 CHOICE_KEYS = {'subject_id', 'modality', 'accept', 'duration'}
 PLANNABLE = frozenset({
     'publish_offer', 'publish_request', 'book_offer', 'pay', 'cancel_session', 'confirm_session',
     'give_up_seat', 'withdraw_response', 'choose_response', 'answer_direct', 'join_waitlist', 'leave_waitlist',
-    'favorite_add', 'favorite_remove', 'send_message', 'reschedule', 'reschedule_answer', 'reschedule_withdraw',
+    'favorite_add', 'favorite_remove', 'send_message',
     'review_session', 'cancel_post', 'list_sessions',
 })
 
@@ -547,112 +546,6 @@ def plan_send_message(ctx: Ctx) -> dict:
         confirm='Enviar mensaje')
 
 
-def _new_schedule(ctx: Ctx, session: TutoringSession) -> tuple[datetime, datetime] | dict:
-    """Nuevo horario que dijo la persona, o la pregunta que falta. Misma duración si no dice otra."""
-    day = ctx.day or (date.fromisoformat(ctx.slots['day']) if ctx.slots.get('day') else None)
-    if day is None:
-        return _ask(ctx, '¿Para qué día quieres cambiar la tutoría?')
-    rng = tx.parse_range(ctx.folded)
-    clock = None if rng else (tx.parse_clock(ctx.folded) or (
-        time.fromisoformat(ctx.slots['start']) if ctx.slots.get('start') else None))
-    if rng is None and clock is None:
-        ctx.slots['day'] = day.isoformat()
-        return _ask(ctx, '¿A qué hora empezaría la tutoría?')
-    tz = timezone.get_current_timezone()
-    if rng:
-        start, end = (datetime.combine(day, rng[0], tz), datetime.combine(day, rng[1], tz))
-    else:
-        duration = session.post.ends_at - session.post.starts_at
-        start = datetime.combine(day, clock, tz)
-        end = start + duration
-    return start, end
-
-
-def plan_reschedule(ctx: Ctx) -> dict:
-    now = timezone.now()
-    sessions = [s for s in _sessions_of(ctx.account, TutoringSession.Status.SCHEDULED)
-                if s.post.starts_at > now and s.post.capacity == 1 and len(s.participants.all()) == 2
-                and not s.reschedules.filter(status=RescheduleProposal.Status.PENDING).exists()]
-    pending = payment_pending_ids([s.pk for s in sessions], ctx.account)
-    cands = [_session_cand(s, ctx.account) for s in sessions if s.pk not in pending]
-    cand, reply = choose(ctx, cands, none_text='No tienes tutorías que puedas reprogramar ahora.',
-                         question='¿Cuál tutoría quieres mover?', by_date=False)
-    if reply:
-        return reply
-    session = TutoringSession.objects.select_related('post__subject').prefetch_related('participants__account').get(pk=_pk(cand.pick))
-    schedule = _new_schedule(ctx, session)
-    if isinstance(schedule, dict):
-        ctx.slots['entity'] = cand.pick
-        return schedule
-    start, end = schedule
-    if start <= now:
-        return _msg('El nuevo horario tiene que ser en el futuro.', 'error')
-    ctx.slots.update({'day': start.astimezone(timezone.get_current_timezone()).date().isoformat(),
-                      'start': start.astimezone(timezone.get_current_timezone()).strftime('%H:%M')})
-    old = session.post
-    return _proposal(
-        ctx, 'reschedule', {'session_id': session.pk, 'starts_at': start.isoformat(), 'ends_at': end.isoformat()},
-        title='Proponer nuevo horario',
-        details=[('Tutoría', old.subject.name), ('Con', _other_name(session, ctx.account)),
-                 ('Horario actual', tx.when_text(old.starts_at)), ('Nuevo horario', tx.when_text(start))],
-        consequences=['La otra persona debe aceptar. Hasta entonces el horario no cambia.',
-                      'Solo se puede tener una propuesta pendiente por tutoría.'],
-        confirm='Proponer horario')
-
-
-def plan_reschedule_answer(ctx: Ctx) -> dict:
-    rows = (RescheduleProposal.objects.filter(status=RescheduleProposal.Status.PENDING,
-                                              session__participants__account=ctx.account,
-                                              session__status=TutoringSession.Status.SCHEDULED)
-            .exclude(proposed_by=ctx.account).select_related('session__post__subject').distinct())
-    cands = [Cand(pick=f'reschedule:{r.pk}',
-                  label=f'{r.session.post.subject.name} · nuevo horario {tx.when_text(r.new_starts_at)}',
-                  haystack=f'{r.session.post.subject.name} {r.session.post.title}', starts=r.new_starts_at) for r in rows]
-    cand, reply = choose(ctx, cands, none_text='No tienes propuestas de horario por responder.',
-                         question='¿Cuál propuesta quieres responder?')
-    if reply:
-        return reply
-    if 'accept' not in ctx.slots:
-        if re.search(r'\b(rechaz\w*|no acept\w*|no puedo|no me sirve)\b', ctx.folded):
-            ctx.slots['accept'] = 'no'
-        elif re.search(r'\b(acept\w*|si|ok|de acuerdo)\b', ctx.folded):
-            ctx.slots['accept'] = 'yes'
-        else:
-            _entity_ctx_pick(ctx, cand)
-            return _options(ctx, '¿Aceptas el nuevo horario?',
-                            [('Aceptar', 'choice:accept:yes'), ('Rechazar', 'choice:accept:no')])
-    proposal = RescheduleProposal.objects.select_related('session__post__subject').get(pk=_pk(cand.pick))
-    accepted = ctx.slots['accept'] == 'yes'
-    post = proposal.session.post
-    if accepted:
-        return _proposal(
-            ctx, 'reschedule_answer', {'proposal_id': proposal.pk, 'accepted': True}, title='Aceptar nuevo horario',
-            details=[('Tutoría', post.subject.name), ('Horario actual', tx.when_text(post.starts_at)),
-                     ('Nuevo horario', tx.when_text(proposal.new_starts_at))],
-            consequences=['El horario de la tutoría cambia para las dos personas.'], confirm='Aceptar horario')
-    return _proposal(
-        ctx, 'reschedule_answer', {'proposal_id': proposal.pk, 'accepted': False}, title='Rechazar nuevo horario',
-        details=[('Tutoría', post.subject.name), ('Horario actual', tx.when_text(post.starts_at))],
-        consequences=['Se mantiene el horario actual.'], confirm='Rechazar horario')
-
-
-def plan_reschedule_withdraw(ctx: Ctx) -> dict:
-    rows = (RescheduleProposal.objects.filter(status=RescheduleProposal.Status.PENDING, proposed_by=ctx.account)
-            .select_related('session__post__subject'))
-    cands = [Cand(pick=f'reschedule:{r.pk}', label=f'{r.session.post.subject.name} · {tx.when_text(r.new_starts_at)}',
-                  haystack=r.session.post.subject.name, starts=r.new_starts_at) for r in rows]
-    cand, reply = choose(ctx, cands, none_text='No tienes propuestas de horario pendientes.',
-                         question='¿Cuál propuesta quieres retirar?')
-    if reply:
-        return reply
-    proposal = RescheduleProposal.objects.select_related('session__post__subject').get(pk=_pk(cand.pick))
-    return _proposal(
-        ctx, 'reschedule_withdraw', {'proposal_id': proposal.pk}, title='Retirar propuesta de horario',
-        details=[('Tutoría', proposal.session.post.subject.name),
-                 ('Horario propuesto', tx.when_text(proposal.new_starts_at))],
-        consequences=['La propuesta se retira. El horario no cambia.'], confirm='Retirar propuesta')
-
-
 def _rating_from(ctx: Ctx) -> int | None:
     if 'rating' in ctx.slots:
         return ctx.slots['rating']
@@ -883,9 +776,6 @@ PLANNERS = {
     'favorite_add': plan_favorite_add,
     'favorite_remove': plan_favorite_remove,
     'send_message': plan_send_message,
-    'reschedule': plan_reschedule,
-    'reschedule_answer': plan_reschedule_answer,
-    'reschedule_withdraw': plan_reschedule_withdraw,
     'review_session': plan_review_session,
     'cancel_post': plan_cancel_post,
     'list_sessions': plan_list_sessions,

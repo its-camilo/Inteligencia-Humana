@@ -56,7 +56,7 @@ def scheduled_session(tutor_acc: Account, learner: Account, days=3, hour=10, pri
     """Oferta de un cupo tomada por el aprendiz: queda una tutoría programada.
 
     Con precio, `paid=True` (lo normal tras el cobro) registra el pago aprobado del aprendiz; así la tutoría
-    ya da chat, calendario y reprogramación. `paid=False` deja la tutoría sin pago, como la que quedó de antes
+    ya da chat y calendario. `paid=False` deja la tutoría sin pago, como la que quedó de antes
     de que el pago fuera obligatorio: esas no dan acceso a nada de eso (ver payments/guard.py).
     El flujo de cobro completo está en payments/test_reservations.py.
     """

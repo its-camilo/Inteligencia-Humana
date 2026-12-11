@@ -99,20 +99,6 @@ def notify_cancelled(session_id: int, account_ids: list[int] | None = None, now=
     _enqueue(session, K.CANCELLED, accounts, send_at=now)
 
 
-def notify_rescheduled(session_id: int, old_starts_at, old_ends_at, now=None) -> None:
-    """Nuevo horario: avisa a los participantes, descarta lo pendiente del horario viejo y pone recordatorios nuevos."""
-    now = now or timezone.now()
-    session = TutoringSession.objects.select_related('post').filter(pk=session_id).first()
-    if session is None or session.status != TutoringSession.Status.SCHEDULED:
-        return
-    accounts = [p.account for p in session.participants.select_related('account')]
-    Notification.objects.filter(session=session, status=S.PENDING).exclude(starts_at=session.post.starts_at) \
-        .exclude(kind=K.CANCELLED).update(status=S.SKIPPED, last_error='El horario cambió.')
-    payload = {'old_starts_at': old_starts_at.isoformat(), 'old_ends_at': old_ends_at.isoformat()}
-    _enqueue(session, K.RESCHEDULED, accounts, send_at=now, payload=payload)
-    schedule_reminders(session, accounts, now)
-
-
 def backfill_reminders(now=None) -> int:
     """Recordatorios para tutorías que ya estaban agendadas antes de la cola. Devuelve cuántas filas creó."""
     now = now or timezone.now()

@@ -4,7 +4,7 @@
 import { slotsToPayload } from '@/domain/weekdaySlots';
 import type {
   Account, AdminMetrics, AdminReview, PostTimeline, TimelinePostRow, MyReview, NotificationList, TutorReviews, AssistantResult, AuditPage, Category, ChatMessage, CheckoutLink, PostFilters,
-  PostResponseView, PostView, Reschedule, SessionPayments, SessionView, Subject, SyntheticDataStatus,
+  PostResponseView, PostView, SessionPayments, SessionView, Subject, SyntheticDataStatus,
   TutorCard, TutorReview, PublicAccountDetail, WaitlistEntry, AdminPayout, LearnerPayoutView, TutorPayoutView,
   PostPayment, ResponseResult, AdminRefund,
 } from '@/domain/types';
@@ -179,12 +179,6 @@ export function createHttpRepositories(baseUrl: string, options: { emailLogin?: 
       join: (postId) => changes(http.post<void>(`/posts/${postId}/waitlist/`)),
       leave: (postId) => changes(http.delete<void>(`/posts/${postId}/waitlist/`)),
       giveUpSeat: (postId) => changes(http.post<void>(`/posts/${postId}/leave/`)),
-    },
-    reschedules: {
-      propose: (sessionId, startsAt, endsAt) => http.post<Reschedule>(`/sessions/${sessionId}/reschedule/`, { startsAt, endsAt }),
-      accept: (id) => http.post<void>(`/reschedules/${id}/accept/`),
-      reject: (id) => http.post<void>(`/reschedules/${id}/reject/`),
-      withdraw: (id) => http.post<void>(`/reschedules/${id}/withdraw/`),
     },
     payments: {
       checkout: (sessionId) => http.post<CheckoutLink>('/payments/checkout/', { sessionId }),

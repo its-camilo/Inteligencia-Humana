@@ -194,9 +194,6 @@ export function extractBody(raw: string): string {
 
 const RULES: [string, RegExp][] = [
   ['list_sessions', /\b(mis|tengo)\s+(tutorias|clases|sesiones|agenda)\b(?!.*\b(cancel|pag|acept|rechaz))/],
-  ['reschedule_withdraw', /\b(retir\w*|quit\w*|cancel\w*)\b.*\b(propuesta|reprogramacion|nuevo horario|cambio de horario)\b/],
-  ['reschedule_answer', /\b(acept\w*|rechaz\w*|respond\w*)\b.*\b(horario|reprogramacion|cambio de horario|propuesta de horario|nueva hora)\b/],
-  ['reschedule', /\b(reprogram\w*|cambi\w* (?:de )?(?:el )?(?:horario|hora|fecha|dia)|mover (?:la|mi|el) (?:tutoria|clase|sesion)|pasar (?:la|mi) (?:tutoria|clase)|proponer (?:un )?(?:nuevo )?horario|nuevo horario)\b/],
   ['review_session', /\b(calific\w*|resen\w*|opin\w*|estrellas?|puntu\w*)\b/],
   ['confirm_session', /\b(confirm\w*)\b.*\b(realiz\w*|tutoria|clase|sesion|termin\w*|se hizo|fue)\b|\b(ya (?:se )?(?:hizo|realizo|termino))\b/],
   ['cancel_post', /\b(cancel\w*|retir\w*|quit\w*|elimin\w*|borr\w*|anul\w*)\b.*\b(publicacion|mi oferta|mi solicitud|mi clase publicada|la oferta|la solicitud publicada)\b/],
@@ -316,7 +313,7 @@ const postCand = (p: PostView, prefix = 'post'): Cand => ({
   starts: new Date(p.startsAt),
 });
 
-export const isEntityPick = (pick: string) => /^(session|response|post|tutor|reschedule|waitlist):[^:\s]+$/.test(pick);
+export const isEntityPick = (pick: string) => /^(session|response|post|tutor|waitlist):[^:\s]+$/.test(pick);
 
 const ask = (ctx: Ctx, message: string): PlanResult => ({ type: 'clarify', message, slots: ctx.slots, intent: ctx.intent });
 
@@ -647,9 +644,6 @@ export async function plan(deps: PlannerDeps, raw: string, intent: string, slots
         ['Dejas de ver sus clases abiertas en favoritos.'], 'Quitar de favoritos');
     }
     case 'give_up_seat':
-    case 'reschedule':
-    case 'reschedule_answer':
-    case 'reschedule_withdraw':
     case 'confirm_session':
       return reply(ctx, SERVER_ONLY);
     default:

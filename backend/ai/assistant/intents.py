@@ -1,7 +1,7 @@
 """Qué quiere hacer la persona. Reglas de palabras clave sobre el texto sin tildes, en un orden fijo.
 
 Devuelve el nombre de la acción o None. El orden importa: \"cancela la solicitud\" es retirar la publicación,
-no cancelar una tutoría, y \"acepta el nuevo horario\" es responder una reprogramación, no aceptar a alguien.
+no cancelar una tutoría.
 No ejecuta nada: solo decide qué tipo de pregunta planear.
 """
 import re
@@ -11,9 +11,6 @@ SEARCH = 'search'
 # (acción, patrón). Se prueban en este orden; la primera que coincide gana.
 _RULES: list[tuple[str, re.Pattern]] = [
     ('list_sessions', re.compile(r'\b(mis|tengo)\s+(tutorias|clases|sesiones|agenda)\b(?!.*\b(cancel|pag|acept|rechaz))')),
-    ('reschedule_withdraw', re.compile(r'\b(retir\w*|quit\w*|cancel\w*)\b.*\b(propuesta|reprogramacion|nuevo horario|cambio de horario)\b')),
-    ('reschedule_answer', re.compile(r'\b(acept\w*|rechaz\w*|respond\w*)\b.*\b(horario|reprogramacion|cambio de horario|propuesta de horario|nueva hora)\b')),
-    ('reschedule', re.compile(r'\b(reprogram\w*|cambi\w* (?:de )?(?:el )?(?:horario|hora|fecha|dia)|mover (?:la|mi|el) (?:tutoria|clase|sesion)|pasar (?:la|mi) (?:tutoria|clase)|proponer (?:un )?(?:nuevo )?horario|nuevo horario)\b')),
     ('review_session', re.compile(r'\b(calific\w*|resen\w*|opin\w*|estrellas?|puntu\w*)\b')),
     ('confirm_session', re.compile(r'\b(confirm\w*)\b.*\b(realiz\w*|tutoria|clase|sesion|termin\w*|se hizo|fue)\b|\b(ya (?:se )?(?:hizo|realizo|termino))\b')),
     ('cancel_post', re.compile(r'\b(cancel\w*|retir\w*|quit\w*|elimin\w*|borr\w*|anul\w*)\b.*\b(publicacion|mi oferta|mi solicitud|mi clase publicada|la oferta|la solicitud publicada)\b')),

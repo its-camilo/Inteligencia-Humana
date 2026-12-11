@@ -98,14 +98,6 @@ class EventTests(Base):
         scheduling.leave_offer(self.learner, post.pk)
         self.assertIn(K.LEARNER_LEFT, kinds(self.tutor))
 
-    def test_reschedule_notifies_both(self):
-        session = testing.scheduled_session(self.tutor, self.learner)
-        new = testing.in_days(6, 15)
-        proposal = scheduling.propose_reschedule(self.learner, session.pk, new, new + timedelta(hours=1))
-        scheduling.answer_reschedule(self.tutor, proposal.pk, True)
-        self.assertIn(K.SESSION_RESCHEDULED, kinds(self.tutor))
-        self.assertIn(K.SESSION_RESCHEDULED, kinds(self.learner))
-
     def test_texts_never_include_email_or_phone(self):
         self.learner.phone = '3001234567'
         self.learner.save()
@@ -138,13 +130,6 @@ class ReminderTests(Base):
         self.assertEqual(inbox.send_due_reminders(now=self.start + timedelta(minutes=1)), 0)
         services.cancel_session(self.learner, self.session.pk)
         self.assertEqual(inbox.send_due_reminders(now=self.start - timedelta(minutes=40)), 0)
-
-    def test_new_time_after_reschedule_gets_its_own_reminder(self):
-        inbox.send_due_reminders(now=self.start - timedelta(minutes=40))
-        new = self.start + timedelta(days=1)
-        proposal = scheduling.propose_reschedule(self.learner, self.session.pk, new, new + timedelta(hours=1))
-        scheduling.answer_reschedule(self.tutor, proposal.pk, True)
-        self.assertEqual(inbox.send_due_reminders(now=new - timedelta(minutes=30)), 2)
 
     def test_command_creates_reminders_without_gmail_configured(self):
         Post.objects.filter(pk=self.session.post_id).update(starts_at=timezone.now() + timedelta(minutes=30),

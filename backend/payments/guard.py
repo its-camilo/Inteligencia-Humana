@@ -4,8 +4,8 @@ Regla: si el aprendiz es una cuenta real (no demo), la tutoría cuesta y está p
 aprobado vigente, esa tutoría no da acceso a su chat, a su calendario ni a proponer un nuevo horario.
 Las cuentas demo quedan fuera: sus datos de ejemplo no cobran.
 
-Lo usan los servicios (chat y reprogramación, que devuelven 409 PAYMENT_REQUIRED) y la agenda (que marca
-`payment_required` en cada tutoría para que el front oculte calendario, chat y reprogramación).
+Lo usan los servicios (chat, que devuelven 409 PAYMENT_REQUIRED) y la agenda (que marca
+`payment_required` en cada tutoría para que el front oculte calendario y chat).
 """
 from tutoring.models import SessionParticipant, TutoringSession
 from tutoring.synthetic import DEMO_EMAIL_PREFIX

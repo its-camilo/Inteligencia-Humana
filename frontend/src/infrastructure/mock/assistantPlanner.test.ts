@@ -183,7 +183,7 @@ test('pagar propone la tarjeta de checkout sin cobrar ni apartar cupo', async ()
 
 test('las acciones que la demo no tiene lo dicen claro, sin fingir un resultado', async () => {
   const { deps } = fakeDeps({ sessions: [sessionFixture('s1')] });
-  for (const intent of ['give_up_seat', 'reschedule', 'confirm_session']) {
+  for (const intent of ['give_up_seat', 'confirm_session']) {
     const r = await plan(deps, 'lo que sea', intent, {}, false);
     assert.equal(r.type, 'message');
     if (r.type === 'message') assert.match(r.message, /servidor real/);

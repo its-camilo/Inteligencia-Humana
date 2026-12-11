@@ -16,12 +16,11 @@ from reviews.stats import rating_annotations
 
 from . import chat, lifecycle, scheduling, services, user_timeline
 from .services import offer_author_rejected, on_board
-from .models import (Post, PostResponse, RescheduleProposal, TutoringSession, WaitlistEntry,
-                     completed_as_tutor)
+from .models import (Post, PostResponse, TutoringSession, WaitlistEntry, completed_as_tutor)
 from .serializers import (
     DirectRequestInputSerializer, MessageViewSerializer, MyResponseSerializer, PostInputSerializer,
-    PostResponseViewSerializer, PostViewSerializer, ReservationResultSerializer, RescheduleInputSerializer,
-    RescheduleViewSerializer, SessionViewSerializer, WaitlistViewSerializer,
+    PostResponseViewSerializer, PostViewSerializer, ReservationResultSerializer, SessionViewSerializer,
+    WaitlistViewSerializer,
 )
 
 ACTIVE = Q(responses__status__in=[PostResponse.Status.PENDING, PostResponse.Status.ACCEPTED,
@@ -191,11 +190,9 @@ class MySessions(APIView):
 
     def get(self, request):
         lifecycle.complete_due_sessions()  # las que ya terminaron pasan a "realizada" antes de listar
-        pending = Prefetch('reschedules', queryset=RescheduleProposal.objects.filter(
-            status=RescheduleProposal.Status.PENDING), to_attr='pending_reschedules')
         mine = Prefetch('reviews', queryset=Review.objects.filter(reviewer=request.user), to_attr='my_reviews')
         qs = (TutoringSession.objects.filter(participants__account=request.user)
-              .prefetch_related('participants__account__tutor_profile', pending, mine).distinct())
+              .prefetch_related('participants__account__tutor_profile', mine).distinct())
         posts = posts_by_id(s.post_id for s in qs)
         sessions = sorted(qs, key=lambda s: posts[s.post_id].starts_at)
         pending = payment_pending_ids([s.pk for s in sessions], request.user)  # sin pago, sin calendario ni chat
@@ -252,34 +249,6 @@ class SessionMessages(APIView):
         return Response(data, status=status.HTTP_201_CREATED)
 
 
-class SessionReschedule(APIView):
-    """GET /sessions/<id>/reschedule/ → propuesta pendiente (o null). POST {starts_at, ends_at} → proponer."""
-    permission_classes = [permissions.IsAuthenticated]
-
-    def get(self, request, pk):
-        session = get_object_or_404(TutoringSession, pk=pk, participants__account=request.user)
-        proposal = session.reschedules.filter(status=RescheduleProposal.Status.PENDING).first()
-        return Response(RescheduleViewSerializer(proposal, context={'request': request}).data if proposal else None)
-
-    def post(self, request, pk):
-        s = RescheduleInputSerializer(data=request.data)
-        s.is_valid(raise_exception=True)
-        proposal = scheduling.propose_reschedule(request.user, pk, s.validated_data['starts_at'],
-                                                 s.validated_data['ends_at'])
-        return Response(RescheduleViewSerializer(proposal, context={'request': request}).data,
-                        status=status.HTTP_201_CREATED)
-
-
-class RescheduleAnswer(APIView):
-    """POST /reschedules/<id>/accept/ o /reject/ (la otra parte) y /withdraw/ (quien propuso)."""
-    action = 'accept'
-
-    def post(self, request, pk):
-        if self.action == 'withdraw':
-            scheduling.withdraw_reschedule(request.user, pk)
-        else:
-            scheduling.answer_reschedule(request.user, pk, self.action == 'accept')
-        return Response(status=status.HTTP_204_NO_CONTENT)
 
 
 class OfferLeave(APIView):

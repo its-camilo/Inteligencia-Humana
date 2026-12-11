@@ -4,7 +4,7 @@
  * avisa con claridad que no está disponible en vez de simular un resultado.
  */
 import type {
-  ChatRepository, FavoritesRepository, PaymentsRepository, ReschedulesRepository, WaitlistRepository,
+  ChatRepository, FavoritesRepository, PaymentsRepository, WaitlistRepository,
 } from '@/domain/ports';
 import type { ChatMessage, ID, PaymentState, PostResponse, TutorCard, WaitlistEntry } from '@/domain/types';
 import { DomainError } from '../../domain/rules.ts';
@@ -96,11 +96,6 @@ export function createWaitlistMock(ctx: MockContext): WaitlistRepository {
     },
     async giveUpSeat() { throw new DomainError('DEMO', NEEDS_SERVER); },
   };
-}
-
-export function createReschedulesMock(): ReschedulesRepository {
-  const fail = async (): Promise<never> => { throw new DomainError('DEMO', NEEDS_SERVER); };
-  return { propose: fail, accept: fail, reject: fail, withdraw: fail };
 }
 
 export function createPaymentsMock(ctx: MockContext): PaymentsRepository {

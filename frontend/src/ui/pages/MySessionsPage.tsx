@@ -14,7 +14,6 @@ import { ReviewBox } from '@/ui/components/Rating';
 import { PaymentBox } from '@/ui/components/PaymentBox';
 import { TutorPayoutBox } from '@/ui/components/TutorPayoutBox';
 import { LearnerPayoutNote } from '@/ui/components/LearnerPayoutNote';
-import { ReschedulePanel, canReschedule } from '@/ui/components/ReschedulePanel';
 import { SessionChat } from '@/ui/components/SessionChat';
 import { Button, ButtonLink, Notice } from '@/ui/components/controls';
 import { firstName, formatCOP, formatDay, formatRange, modalityLabel, postTypeLabel } from '@/ui/lib/format';
@@ -240,9 +239,8 @@ function AgendaItem({ session, onChange }: { session: SessionView; onChange(): v
         {access.calendar ? <CalendarStatus session={session} autoPending={autoPending} /> : null}
         {p.price > 0 ? <PaymentBox session={session} onPaid={onChange} /> : null}
         {!access.calendar ? (
-          <Notice>Falta aprobar el pago. El calendario, el chat y el cambio de horario se abren cuando el pago se apruebe.</Notice>
+          <Notice>Falta aprobar el pago. El calendario y el chat se abren cuando el pago se apruebe.</Notice>
         ) : null}
-        {access.reschedule && canReschedule(session) ? <ReschedulePanel session={session} onChange={onChange} /> : null}
         {access.chat ? (
           <button type="button" className={s.linkButton} aria-expanded={chatOpen} onClick={() => setChatOpen((o) => !o)}>
             {chatOpen ? 'Cerrar el chat' : 'Abrir el chat'}

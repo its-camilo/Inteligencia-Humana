@@ -14,7 +14,7 @@ No se escribe a cuentas demo (correo que empieza por `demo.`). Los correos nunca
 
 ## Cómo funciona
 
-1. Al agendar, cancelar o reprogramar, la app deja filas en la tabla `notifications_notification` (la "bandeja de salida"), dentro de la misma transacción del hecho.
+1. Al agendar o cancelar, la app deja filas en la tabla `notifications_notification` (la "bandeja de salida"), dentro de la misma transacción del hecho.
 2. El comando `send_due_notifications` envía lo que ya venció. No lo hace la petición web.
 3. **Idempotencia**: hay una sola fila por (tutoría, tipo, destinatario, horario). Repetir una señal o correr el comando dos veces no repite correos. Un cambio de horario genera filas nuevas y descarta los recordatorios pendientes del horario viejo.
 4. **Reintentos**: si Gmail falla por algo temporal (red, 5xx, límite de uso), el correo se reintenta a los 5 min, 15 min, 1 h, 3 h y 6 h; después queda `FAILED`. Un error permanente (dirección inválida) falla de una vez.

@@ -21,7 +21,7 @@ from config import testing
 from notifications import gmail, messages, services
 from notifications.models import Notification
 from tutoring import scheduling, services as tutoring_services
-from tutoring.models import Post, RescheduleProposal
+from tutoring.models import Post
 
 K, S = Notification.Kind, Notification.Status
 GMAIL = dict(GMAIL_SENDER='tutorias@example.com', GMAIL_CLIENT_ID='cid', GMAIL_CLIENT_SECRET='csecret',
@@ -149,35 +149,6 @@ class EnqueueTests(Base):
         response = tutoring_services.respond(self.tutor, post.pk, 'Puedo ayudarte con eso, llevo dos años enseñando.')
         tutoring_services.accept(self.learner, response.pk)
         self.assertEqual(Notification.objects.filter(session__post=post, kind=K.CONFIRMATION).count(), 2)
-
-
-class RescheduleQueueTests(Base):
-    def reschedule(self):
-        self.new_start = testing.in_days(5, 15)
-        proposal = scheduling.propose_reschedule(self.learner, self.session.pk, self.new_start, self.new_start + timedelta(hours=1))
-        scheduling.answer_reschedule(self.tutor, proposal.pk, True)
-
-    def test_new_schedule_notifies_both_and_requeues_reminders_at_the_new_time(self):
-        self.reschedule()
-        self.assertEqual(self.rows(kind=K.RESCHEDULED).count(), 2)
-        notice = self.rows(kind=K.RESCHEDULED, recipient=self.learner).get()
-        self.assertEqual(notice.starts_at, self.new_start)
-        self.assertEqual(parse_datetime(notice.payload['old_starts_at']), self.start)
-        new_1h = self.rows(kind=K.REMINDER_1H, recipient=self.learner, starts_at=self.new_start).get()
-        self.assertEqual(new_1h.send_at, self.new_start - timedelta(hours=1))
-
-    def test_pending_reminders_for_the_old_time_are_discarded(self):
-        self.reschedule()
-        old = self.rows(starts_at=self.start).exclude(kind=K.CANCELLED).filter(status=S.PENDING)
-        self.assertFalse(old.exists())
-        self.assertTrue(self.rows(starts_at=self.start, kind=K.REMINDER_24H, status=S.SKIPPED).exists())
-
-    def test_rejected_proposal_changes_nothing(self):
-        before = Notification.objects.count()
-        proposal = scheduling.propose_reschedule(self.learner, self.session.pk, testing.in_days(5, 15), testing.in_days(5, 16))
-        scheduling.answer_reschedule(self.tutor, proposal.pk, False)
-        self.assertEqual(Notification.objects.count(), before)
-        self.assertEqual(RescheduleProposal.objects.get().status, 'REJECTED')
 
 
 class BackfillTests(Base):
@@ -443,18 +414,6 @@ class ContentTests(Base):
                 self.assertIn('Con: Tutora Uno', body)
             if who is self.tutor:
                 self.assertIn('Con: Ana Gómez, Beto Ruiz', body)
-
-    def test_reschedule_mentions_the_previous_time(self):
-        new_start = testing.in_days(5, 15)
-        proposal = scheduling.propose_reschedule(self.learner, self.session.pk, new_start, new_start + timedelta(hours=1))
-        scheduling.answer_reschedule(self.tutor, proposal.pk, True)
-        n = Notification.objects.select_related('session__post__subject', 'recipient').get(
-            session=self.session, kind=K.RESCHEDULED, recipient=self.tutor)
-        subject, body, html = messages.render(n)
-        self.assertTrue(subject.startswith('Nuevo horario'))
-        self.assertIn('Horario anterior', html)
-        self.assertIn('3:00 p. m.', body)
-        self.assertIn('Horario anterior:', body)
 
     def test_in_person_shows_the_place(self):
         post = testing.offer(self.tutor, days=8, modality=Post.Modality.IN_PERSON, place='Biblioteca Central, sala 2')

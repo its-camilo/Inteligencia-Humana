@@ -64,7 +64,7 @@ def approve(session, learner):
 
 
 class PaymentRequiredGuardTests(LegacyTestBase):
-    """Guardas de backend: aunque una tutoría sin pago siga programada, no da chat ni reprogramación."""
+    """Guardas de backend: aunque una tutoría sin pago siga programada, no da chat."""
 
     def setUp(self):
         super().setUp()
@@ -87,15 +87,6 @@ class PaymentRequiredGuardTests(LegacyTestBase):
     def test_tutor_keeps_the_chat(self):
         self.as_user(self.tutor)
         self.assertEqual(self.client.get(f'/api/sessions/{self.session.pk}/messages/').status_code, 200)
-
-    def test_reschedule_is_refused_for_the_unpaid_learner(self):
-        self.as_user(self.learner)
-        start = testing.in_days(5, 15)
-        r = self.client.post(f'/api/sessions/{self.session.pk}/reschedule/',
-                             {'starts_at': start.isoformat(), 'ends_at': (start + timedelta(hours=1)).isoformat()},
-                             format='json')
-        self.assertEqual((r.status_code, r.data['code']), (409, 'PAYMENT_REQUIRED'))
-        self.assertFalse(self.session.reschedules.exists())
 
     def test_paid_learner_gets_everything_back(self):
         approve(self.session, self.learner)
