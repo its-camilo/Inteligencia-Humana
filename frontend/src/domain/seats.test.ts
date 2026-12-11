@@ -21,6 +21,11 @@ test('no se entrega un cupo de una clase que ya empezó, ni de una solicitud', (
   assert.equal(canGiveUpSeat({ type: 'REQUEST', startsAt: '2026-12-14T10:00:00-05:00' }, 'ACCEPTED', now), false);
 });
 
+test('no se entrega cupo dentro de los 15 minutos previos al inicio', () => {
+  const soon = new Date('2026-12-10T13:08:00-05:00');
+  assert.equal(canGiveUpSeat(offer('2026-12-10T13:15:00-05:00'), 'ACCEPTED', soon), false);
+});
+
 test('entregar un cupo dice que la administración revisa la devolución, no que es automática', () => {
   const copy = giveUpSeatCopy();
   assert.equal(copy.confirm, 'Sí, entregar mi cupo');

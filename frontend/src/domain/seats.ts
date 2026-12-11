@@ -1,3 +1,4 @@
+import { cancelWindowOpen } from './rules.ts';
 import type { PostView, ResponseStatus } from './types';
 
 /**
@@ -6,7 +7,7 @@ import type { PostView, ResponseStatus } from './types';
  */
 export function canGiveUpSeat(post: Pick<PostView, 'type' | 'startsAt'>, status: ResponseStatus, now: Date): boolean {
   if (post.type !== 'OFFER') return false;
-  if (new Date(post.startsAt) <= now) return false;
+  if (!cancelWindowOpen(post, now).ok) return false;
   return status === 'ACCEPTED';
 }
 

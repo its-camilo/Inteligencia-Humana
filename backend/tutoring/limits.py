@@ -6,6 +6,8 @@ CAPACITY_MIN = 1  # personas por oferta
 CAPACITY_MAX = 40
 # Plazo mínimo antes del inicio para postularse, tomar cupo o confirmar pago (frontend: rules.ts).
 APPLY_DEADLINE_MINUTES = 30
+# Plazo mínimo antes del inicio para cancelar o entregar cupo (frontend: rules.ts).
+CANCEL_DEADLINE_MINUTES = 15
 # Lo que el asistente propone cuando alguien pide "gratis": una publicación no puede costar 0 (ver PRICE_MIN).
 FREE_PRICE_SUGGESTION = 20000
 

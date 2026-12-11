@@ -3,7 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { useRepositories } from '@/application/RepositoriesContext';
 import { useSession } from '@/application/SessionContext';
 import { useAction } from '@/application/useAsync';
-import { applyWindowOpen } from '@/domain/rules';
+import { applyWindowOpen, cancelWindowOpen } from '@/domain/rules';
 import type { PostResponseView, PostView } from '@/domain/types';
 import { Avatar, Button, Notice } from '@/ui/components/controls';
 import { usePostCheckout } from '@/ui/hooks/usePostCheckout';
@@ -22,6 +22,7 @@ export function AuthorPanel({ post, responses, onChange }: { post: PostView; res
   const paid = post.price > 0;
   const accepted = responses.find((r) => r.status === 'ACCEPTED');
   const apply = applyWindowOpen(post);
+  const cancelWindow = cancelWindowOpen(post);
 
   if (!account) return null;
 
@@ -94,10 +95,14 @@ export function AuthorPanel({ post, responses, onChange }: { post: PostView; res
       ) : null}
 
       {post.status === 'OPEN' ? (
-        <Button tone="danger" size="small" disabled={cancel.pending}
-          onClick={async () => { if ((await cancel.run(account.id, post.id)).ok) navigate('/mis-tutorias'); }}>
-          Retirar publicación
-        </Button>
+        cancelWindow.ok ? (
+          <Button tone="danger" size="small" disabled={cancel.pending}
+            onClick={async () => { if ((await cancel.run(account.id, post.id)).ok) navigate('/mis-tutorias'); }}>
+            Retirar publicación
+          </Button>
+        ) : (
+          <p className={s.muted}>{cancelWindow.reason}</p>
+        )
       ) : null}
     </div>
   );
