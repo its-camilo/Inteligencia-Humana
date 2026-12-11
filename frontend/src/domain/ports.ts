@@ -78,6 +78,8 @@ export interface CalendarPort {
   removeEvent(event: Pick<CalendarEvent, 'id' | 'sessionId'>, account: string, opts?: CalendarSyncOptions): Promise<boolean>;
   /** Enlace al evento si esta cuenta ya lo sincronizó desde este navegador. */
   syncedLink(sessionId: string, account: string): string | null;
+  /** Inicio guardado al sincronizar (para detectar reprogramaciones). */
+  syncedStartsAt(sessionId: string, account: string): string | null;
   /** Al cerrar sesión: olvida el permiso de Google de este navegador. */
   forgetAccess(): void;
 }

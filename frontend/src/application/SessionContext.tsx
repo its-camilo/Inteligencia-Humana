@@ -55,8 +55,17 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     return r;
   }, []);
 
-  const signInWithGoogle = useCallback(
-    async (credential: string) => applySignIn(await auth.signInWithGoogle(credential), true), [auth, applySignIn]);
+  const signInWithGoogle = useCallback(async (credential: string) => {
+    const r = applySignIn(await auth.signInWithGoogle(credential), true);
+    if (r.status === 'signed-in' && calendar.enabled) {
+      try {
+        await calendar.connect(r.account.institutionalEmail);
+      } catch {
+        /* El banner en Mis tutorías ofrece reconectar si hace falta. */
+      }
+    }
+    return r;
+  }, [auth, applySignIn, calendar]);
 
   const emailSignIn = useMemo(() => {
     const fn = auth.emailSignIn?.bind(auth);

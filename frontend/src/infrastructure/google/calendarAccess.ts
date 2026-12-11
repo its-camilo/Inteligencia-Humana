@@ -37,15 +37,32 @@ export function createSyncedMarks(storage: KeyValueStorage, key = SYNCED_MARKS_K
     try { storage.setItem(key, JSON.stringify(all)); } catch { /* sin espacio: la marca se pierde y se vuelve a intentar */ }
   };
 
+  const decode = (raw: string): { link: string; startsAt?: string } => {
+    if (raw.startsWith('{')) {
+      try {
+        const parsed = JSON.parse(raw) as { l?: string; s?: string };
+        if (parsed.l) return { link: parsed.l, startsAt: parsed.s };
+      } catch { /* formato antiguo */ }
+    }
+    return { link: raw };
+  };
+
   return {
     /** Enlace del evento si esta cuenta ya lo sincronizó desde este navegador. */
     link(account: string, sessionId: string): string | null {
-      return readAll()[accountKey(account)]?.[sessionId] ?? null;
+      const raw = readAll()[accountKey(account)]?.[sessionId];
+      return raw ? decode(raw).link : null;
     },
-    save(account: string, sessionId: string, link: string): void {
+    /** Hora de inicio con la que se sincronizó por última vez (si se guardó). */
+    startsAt(account: string, sessionId: string): string | null {
+      const raw = readAll()[accountKey(account)]?.[sessionId];
+      return raw ? decode(raw).startsAt ?? null : null;
+    },
+    save(account: string, sessionId: string, link: string, startsAt?: string): void {
       const all = readAll();
       const mine = accountKey(account);
-      all[mine] = { ...(all[mine] ?? {}), [sessionId]: link };
+      const value = startsAt ? JSON.stringify({ l: link, s: startsAt }) : link;
+      all[mine] = { ...(all[mine] ?? {}), [sessionId]: value };
       writeAll(all);
     },
     drop(account: string, sessionId: string): void {

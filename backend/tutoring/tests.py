@@ -113,7 +113,7 @@ class TutoringFlowTests(APITestCase):
         self.assertEqual(TutoringSession.objects.get(post_id=offer).participants.filter(account=self.tutor).count(), 1)
 
     def test_direct_request_accept_and_reject(self):  # HU-08, HU-10
-        slot_for(self.tutor.tutor_profile, self.start - timedelta(hours=1), self.start + timedelta(hours=4)).save()
+        slot_for(self.tutor.tutor_profile, self.start, self.start + timedelta(hours=1)).save()
         body = {'subject_id': self.subject.pk, 'title': 'Repaso de derivadas', 'modality': 'VIRTUAL',
                 'price': 0, 'starts_at': self.start.isoformat(),
                 'ends_at': (self.start + timedelta(hours=1)).isoformat()}

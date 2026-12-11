@@ -4,6 +4,10 @@ PRICE_MIN = 2000  # pesos COP, total de la sesión (tutorías pagas)
 PRICE_MAX = 500000
 CAPACITY_MIN = 1  # personas por oferta
 CAPACITY_MAX = 40
+# Plazo mínimo antes del inicio para postularse, tomar cupo o confirmar pago (frontend: rules.ts).
+APPLY_DEADLINE_MINUTES = 30
+# Plazo mínimo antes del inicio para cancelar o entregar cupo (frontend: rules.ts).
+CANCEL_DEADLINE_MINUTES = 15
 
 
 def _money(n: int) -> str:

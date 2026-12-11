@@ -1,14 +1,14 @@
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useRepositories } from '@/application/RepositoriesContext';
 import { useSession } from '@/application/SessionContext';
 import { useAction, useAsync } from '@/application/useAsync';
 import type { PostStatus, ResponseStatus, SessionView } from '@/domain/types';
 import { sessionToEvent } from '@/domain/calendar';
-import { calendarSyncable, canCancelSession, sessionAccess } from '@/domain/sessionAccess';
-import { useCalendarAutoSync } from '@/application/useCalendarAutoSync';
-import { CalendarActions, appUrl } from '@/ui/components/CalendarActions';
-import { CalendarAutoSync } from '@/ui/components/CalendarAutoSync';
+import { cancelWindowOpen } from '@/domain/rules';
+import { canCancelSession, sessionAccess } from '@/domain/sessionAccess';
+import { CalendarStatus } from '@/ui/components/CalendarStatus';
+import { appUrl } from '@/ui/lib/appUrl';
 import { markPromotionSeen, unseenPromotions } from '@/application/promotions';
 import { ReviewBox } from '@/ui/components/Rating';
 import { PaymentBox } from '@/ui/components/PaymentBox';
@@ -37,11 +37,6 @@ export function MySessionsPage() {
   const gotSeat = unseenPromotions(turns.data ?? []).filter((e) => !dismissed.includes(e.id));
   const dismissSeat = (entryId: string) => { markPromotionSeen(entryId); setDismissed((d) => [...d, entryId]); };
   const agenda = useAsync(() => sessions.mine(id), [sessions, id]);
-  // Memoizado: el hook sincroniza cuando cambia la referencia. Sin memo, cada render crea un arreglo nuevo,
-  // se dispara otra sincronización, y esa actualización de estado vuelve a renderizar: un bucle que bloquea la navegación.
-  const syncable = useMemo(() => (agenda.data ? calendarSyncable(agenda.data) : undefined), [agenda.data]);
-  const autoSync = useCalendarAutoSync(account!, syncable, appUrl());
-  const autoPendingIds = new Set(autoSync.plan.create.map((x) => x.id));
   const myPosts = useAsync(() => posts.list({ authorId: id }), [posts, id]);
   const myResponses = useAsync(() => posts.myResponses(id), [posts, id]);
   const incoming = useAsync(() => posts.incoming(id), [posts, id]);
@@ -111,7 +106,6 @@ export function MySessionsPage() {
 
       <section className={s.section} aria-labelledby="agenda">
         <h2 id="agenda" className={s.h2}>Agenda</h2>
-        <CalendarAutoSync state={autoSync} />
         {agenda.loading && !agenda.data ? <p className={s.muted}>Cargando…</p> : upcoming.length === 0 ? (
           <div className={s.empty}>
             <p>No tienes tutorías agendadas.</p>
@@ -123,7 +117,7 @@ export function MySessionsPage() {
         ) : (
           <ol className={s.agenda}>
             {upcoming.map((x) => (
-              <AgendaItem key={x.id} session={x} onChange={agenda.reload} autoPending={autoSync.active && autoPendingIds.has(x.id)} />
+              <AgendaItem key={x.id} session={x} onChange={agenda.reload} />
             ))}
           </ol>
         )}
@@ -204,7 +198,7 @@ function PastItem({ session: x, onChange }: { session: SessionView; onChange(): 
   );
 }
 
-function AgendaItem({ session, onChange, autoPending }: { session: SessionView; onChange(): void; autoPending: boolean }) {
+function AgendaItem({ session, onChange }: { session: SessionView; onChange(): void }) {
   const { account } = useSession();
   const { sessions, calendar } = useRepositories();
   const cancel = useAction(sessions.cancel);
@@ -216,7 +210,11 @@ function AgendaItem({ session, onChange, autoPending }: { session: SessionView; 
   const teaching = session.myRole === 'TUTOR';
   const others = session.counterparts.map((c) => firstName(c.fullName));
   const access = sessionAccess(session);
-  const cancelable = canCancelSession(session, account!.id, Date.now());
+  const autoPending = access.calendar && calendar.enabled && session.status === 'SCHEDULED'
+    && Date.parse(session.post.startsAt) > Date.now() && !inCalendar;
+  const nowMs = Date.now();
+  const cancelable = canCancelSession(session, account!.id, nowMs);
+  const cancelWindow = cancelWindowOpen(session.post, new Date(nowMs));
 
   return (
     <li className={s.slot}>
@@ -239,7 +237,7 @@ function AgendaItem({ session, onChange, autoPending }: { session: SessionView; 
         {session.counterparts.filter((c) => c.phone).map((c) => (
           <p key={c.id} className={s.meta}>Teléfono de {firstName(c.fullName)}: <a href={`tel:${c.phone}`}>{c.phone}</a></p>
         ))}
-        {access.calendar ? <CalendarActions session={session} autoPending={autoPending} /> : null}
+        {access.calendar ? <CalendarStatus session={session} autoPending={autoPending} /> : null}
         {p.price > 0 ? <PaymentBox session={session} onPaid={onChange} /> : null}
         {!access.calendar ? (
           <Notice>Falta aprobar el pago. El calendario, el chat y el cambio de horario se abren cuando el pago se apruebe.</Notice>
@@ -252,7 +250,9 @@ function AgendaItem({ session, onChange, autoPending }: { session: SessionView; 
         ) : null}
         {chatOpen && access.chat ? <SessionChat sessionId={session.id} canWrite={session.status === 'SCHEDULED'} /> : null}
         {cancel.error ? <Notice tone="error">{cancel.error}</Notice> : null}
-        {!cancelable && session.status === 'SCHEDULED' && p.capacity > 1 && !teaching ? (
+        {!cancelable && session.status === 'SCHEDULED' && !cancelWindow.ok ? (
+          <p className={s.meta}>{cancelWindow.reason}</p>
+        ) : !cancelable && session.status === 'SCHEDULED' && p.capacity > 1 && !teaching ? (
           <p className={s.meta}>Si no puedes asistir, entrega tu cupo desde la publicación. La clase sigue para los demás.</p>
         ) : null}
         {cancelable && asking ? (
