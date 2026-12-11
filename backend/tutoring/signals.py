@@ -9,8 +9,8 @@ from django.dispatch import Signal
 sessions_cancelled = Signal()
 # session_id: int, account_id: int. Un aprendiz entregó su cupo; la tutoría sigue para los demás.
 learner_left = Signal()
-# account_id: int, response_ids: list[int], session_id: int | None. Un aprendiz entregó su cupo o liberó una
-# reserva. Sus pagos de esa clase quedan por reembolsar (el admin lo revisa); nada se devuelve solo.
+# account_id: int, response_ids: list[int], session_id: int | None. Un aprendiz entregó su cupo. Sus pagos de
+# esa clase quedan por reembolsar (el admin lo revisa); nada se devuelve solo.
 seat_given_up = Signal()
 # session_id: int, account_ids: list[int]. Estas personas acaban de quedar agendadas en la tutoría
 # (el tutor solo viene cuando la tutoría se crea; después, cada aprendiz que se inscribe).

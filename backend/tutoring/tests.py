@@ -36,10 +36,14 @@ class TutoringFlowTests(APITestCase):
         return self.client
 
     def publish(self, author, **extra):
+        # La API ya no publica precio 0: se publica con el mínimo y el flujo gratis se fija después en la base.
         body = {'type': 'REQUEST', 'subject_id': self.subject.pk, 'title': 'Integrales por partes',
-                'modality': 'VIRTUAL', 'price': 0, 'capacity': 1,
+                'modality': 'VIRTUAL', 'price': 2000, 'capacity': 1,
                 'starts_at': self.start.isoformat(), 'ends_at': (self.start + timedelta(hours=2)).isoformat(), **extra}
-        return self.as_user(author).post('/api/posts/', body, format='json')
+        r = self.as_user(author).post('/api/posts/', body, format='json')
+        if r.status_code == 201:
+            Post.objects.filter(pk=r.data['id']).update(price=0)  # prueba de flujo gratis (dato sin precio)
+        return r
 
     def apply(self, tutor, post_id):
         return self.as_user(tutor).post(f'/api/posts/{post_id}/responses/',
@@ -115,11 +119,12 @@ class TutoringFlowTests(APITestCase):
     def test_direct_request_accept_and_reject(self):  # HU-08, HU-10
         slot_for(self.tutor.tutor_profile, self.start - timedelta(hours=1), self.start + timedelta(hours=4)).save()
         body = {'subject_id': self.subject.pk, 'title': 'Repaso de derivadas', 'modality': 'VIRTUAL',
-                'price': 0, 'starts_at': self.start.isoformat(),
+                'price': 2000, 'starts_at': self.start.isoformat(),
                 'ends_at': (self.start + timedelta(hours=1)).isoformat()}
         r = self.as_user(self.learner).post(f'/api/tutors/{self.tutor.pk}/requests/', body, format='json')
         self.assertEqual(r.status_code, 201)
         post_id = r.data['id']
+        Post.objects.filter(pk=post_id).update(price=0)  # el flujo de esta prueba es gratis
         self.assertEqual(self.client.get('/api/posts/').data, [])  # no aparece en la cartelera
 
         incoming = self.as_user(self.tutor).get('/api/requests/incoming/').data

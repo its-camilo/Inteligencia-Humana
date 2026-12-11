@@ -25,7 +25,7 @@ export function CalendarActions({ session, autoPending = false }: { session: Ses
   const { account } = useSession();
   const event = useMemo(() => sessionToEvent(session, appUrl()), [session]);
   // Se lee en cada render: la sincronización automática cambia el enlace sin pasar por este componente.
-  const link = calendar.syncedLink(session.id);
+  const link = calendar.syncedLink(session.id, account?.institutionalEmail ?? '');
   const [result, setResult] = useState<CalendarSyncResult | null>(null);
   const add = useAction(calendar.addEvent);
   // Solo se nombra a quien de verdad recibe la invitación.
@@ -42,7 +42,7 @@ export function CalendarActions({ session, autoPending = false }: { session: Ses
   };
 
   const sync = async () => {
-    const r = await add.run(event, account?.institutionalEmail);
+    const r = await add.run(event, account!.institutionalEmail);
     if (r.ok) setResult(r.value);
   };
 

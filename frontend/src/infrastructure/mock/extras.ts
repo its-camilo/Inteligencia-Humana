@@ -6,9 +6,10 @@
 import type {
   ChatRepository, FavoritesRepository, PaymentsRepository, ReschedulesRepository, WaitlistRepository,
 } from '@/domain/ports';
-import type { ChatMessage, ID, PostResponse, TutorCard, WaitlistEntry } from '@/domain/types';
-import { DomainError } from '@/domain/rules';
-import { activateReservation, expireReservations, findResponse, learnerOf } from './reservations';
+import type { ChatMessage, ID, PaymentState, PostResponse, TutorCard, WaitlistEntry } from '@/domain/types';
+import { DomainError } from '../../domain/rules.ts';
+import { confirmSeat, findResponse, hasFreeSeat, learnerOf, scheduleBusy } from './reservations.ts';
+import type { PendingPayment } from './seed';
 import type { MockContext } from './mockContext';
 
 const NEEDS_SERVER = 'Esta función solo está disponible con el servidor real, no en la demo.';
@@ -103,64 +104,94 @@ export function createReschedulesMock(): ReschedulesRepository {
 }
 
 export function createPaymentsMock(ctx: MockContext): PaymentsRepository {
+  const pending = (): PendingPayment[] => (ctx.db.pendingPayments ??= []);
+  const me = () => ctx.db.currentAccountId;
+
   const forSession: PaymentsRepository['forSession'] = async (sessionId) => {
     const s = ctx.db.sessions.find((x) => x.id === sessionId);
     const price = s ? ctx.getPost(s.postId).price : 0;
     return ctx.delay({ sessionId, price, currency: 'COP', payments: [], myStatus: 'NOT_PAID' as const });
   };
 
-  const liveReservation = (responseId: ID): PostResponse => {
-    expireReservations(ctx);
-    const r = findResponse(ctx, responseId);
-    if (r.status !== 'AWAITING_PAYMENT') throw new DomainError('RESERVATION_EXPIRED', 'La reserva ya no está vigente: venció o ya se confirmó.');
-    return r;
+  /** Estado de pago de una publicación con precio, para quien la paga. */
+  const statusOf = (postId: ID): { price: number; myStatus: PaymentState; sessionId: ID | null } => {
+    const p = ctx.getPost(postId);
+    const mineNow = pending().find((x) => x.postId === postId && x.payerId === me());
+    const session = ctx.db.sessions.find((s) => s.postId === postId && s.status === 'SCHEDULED');
+    const confirmed = !!session?.participants.some((pp) => pp.accountId === me() && pp.role === 'LEARNER');
+    let myStatus: PaymentState = 'NOT_PAID';
+    if (confirmed) myStatus = 'PAID';
+    else if (mineNow?.status === 'REFUND_PENDING') myStatus = 'REFUND_PENDING';
+    else if (mineNow?.status === 'REFUNDED') myStatus = 'REFUNDED';
+    else if (mineNow?.status === 'DECLINED') myStatus = 'DECLINED';
+    // Un pago PENDING se muestra como NOT_PAID: no se confirma ni se ocupa el cupo hasta que Wompi apruebe.
+    return { price: p.price, myStatus, sessionId: confirmed ? session!.id : null };
+  };
+
+  const postStatus: PaymentsRepository['postStatus'] = async (postId) => {
+    const { price, myStatus, sessionId } = statusOf(postId);
+    return ctx.delay({ postId, price, currency: 'COP', myStatus, sessionId });
   };
 
   /**
    * Demo: no se cobra nada. El "checkout" lleva a la página de resultado de la demo, que aprueba el pago.
-   * Así se ven los mismos estados que con Wompi (pendiente, pagado, tutoría agendada).
+   * No se toma el cupo ni se agenda nada: eso solo pasa si el pago se aprueba y hay capacidad.
    */
-  const checkoutReservation: PaymentsRepository['checkoutReservation'] = async (responseId) => {
-    const r = liveReservation(responseId);
-    const p = ctx.getPost(r.postId);
-    if (learnerOf(p, r) !== ctx.db.currentAccountId) throw new DomainError('FORBIDDEN', 'Solo quien toma la tutoría la paga.');
+  const startPayment = (postId: ID, responseId: ID | null) => {
+    const p = ctx.getPost(postId);
+    if (p.price <= 0) throw new DomainError('INVALID', 'Esta publicación no tiene precio.');
+    const list = pending();
+    const existing = list.find((x) => x.postId === postId && x.payerId === me());
+    if (existing) { existing.responseId = responseId; existing.status = 'PENDING'; }
+    else list.push({ postId, responseId, payerId: me()!, status: 'PENDING' });
+    ctx.save();
     return ctx.delay({
-      paymentId: `demo-${r.id}`, amount: p.price,
-      checkoutUrl: `/pago/resultado?reserva=${encodeURIComponent(r.id)}&demo=1`,
+      paymentId: `demo-${postId}`, amount: p.price,
+      checkoutUrl: `/pago/resultado?post=${encodeURIComponent(postId)}&demo=1`,
     });
   };
 
-  const confirmReservation: PaymentsRepository['confirmReservation'] = async (responseId) => {
-    expireReservations(ctx);
+  const checkoutOffer: PaymentsRepository['checkoutOffer'] = async (postId) => {
+    const p = ctx.getPost(postId);
+    if (p.type !== 'OFFER') throw new DomainError('INVALID', 'Esta publicación no es una oferta.');
+    return startPayment(postId, null);
+  };
+
+  const checkoutRequest: PaymentsRepository['checkoutRequest'] = async (responseId) => {
     const r = findResponse(ctx, responseId);
     const p = ctx.getPost(r.postId);
-    if (r.status === 'AWAITING_PAYMENT') activateReservation(ctx, r); // el pago demo se aprueba aquí
-    ctx.save();
-    const paid = r.status === 'ACCEPTED';
-    return ctx.delay({
-      responseId, status: r.status, price: p.price, currency: 'COP', paymentDueAt: r.paymentDueAt ?? null,
-      myStatus: paid ? 'PAID' as const : 'NOT_PAID' as const,
-    });
+    if (learnerOf(p, r) !== me()) throw new DomainError('FORBIDDEN', 'Solo quien pidió la tutoría la paga.');
+    return startPayment(p.id, responseId);
   };
 
-  const myReservations: PaymentsRepository['myReservations'] = async () => {
-    expireReservations(ctx);
-    const me = ctx.db.currentAccountId;
-    const rows = ctx.db.responses
-      .filter((r) => r.status === 'AWAITING_PAYMENT' && r.paymentDueAt && new Date(r.paymentDueAt).getTime() > Date.now())
-      .map((r) => ({ r, p: ctx.getPost(r.postId) }))
-      .filter(({ r, p }) => r.responderId === me || p.authorId === me)
-      .sort((a, b) => String(a.r.paymentDueAt).localeCompare(String(b.r.paymentDueAt)));
-    return ctx.delay(rows.map(({ r, p }) => {
-      const learnerId = learnerOf(p, r);
-      const tutorId = learnerId === p.authorId ? r.responderId : p.authorId;
-      return {
-        id: r.id, myRole: learnerId === me ? 'LEARNER' as const : 'TUTOR' as const,
-        status: r.status, price: p.price, currency: 'COP', paymentDueAt: r.paymentDueAt!,
-        post: ctx.viewPost(p), learnerName: ctx.account(learnerId).fullName, tutorName: ctx.account(tutorId).fullName,
-        myStatus: learnerId === me ? 'NOT_PAID' as const : null,
-      };
-    }));
+  /**
+   * Al volver de Wompi (demo): el pago se aprueba. El cupo se confirma solo si hay capacidad y no hay
+   * cruce de horario en ese momento; si no, el pago queda por devolución del administrador (REFUND_PENDING)
+   * y no se agenda nada.
+   */
+  const confirmPost: PaymentsRepository['confirmPost'] = async (postId) => {
+    const p = ctx.getPost(postId);
+    const payment = pending().find((x) => x.postId === postId && x.payerId === me());
+    if (payment && payment.status === 'PENDING') {
+      let response: PostResponse | null = payment.responseId ? findResponse(ctx, payment.responseId) : null;
+      if (p.type === 'OFFER') {
+        // La inscripción se crea al aprobar el pago (no antes).
+        response = { id: ctx.nextId('r'), postId, responderId: payment.payerId, message: '', createdAt: ctx.now(), status: 'PENDING' };
+      }
+      const seatAvailable = p.type === 'OFFER' ? hasFreeSeat(ctx, p) : p.status === 'OPEN' && response?.status === 'PENDING';
+      const learnerId = learnerOf(p, response);
+      const conflict = scheduleBusy(ctx, learnerId, p) || (p.type === 'REQUEST' && response && scheduleBusy(ctx, response.responderId, p));
+      if (seatAvailable && !conflict && response) {
+        if (p.type === 'OFFER') ctx.db.responses.push(response);
+        confirmSeat(ctx, response);
+        payment.status = 'PAID';
+      } else {
+        payment.status = 'REFUND_PENDING';
+      }
+      ctx.save();
+    }
+    const { price, myStatus, sessionId } = statusOf(postId);
+    return ctx.delay({ postId, price, currency: 'COP', myStatus, sessionId });
   };
 
   return {
@@ -169,8 +200,9 @@ export function createPaymentsMock(ctx: MockContext): PaymentsRepository {
     },
     forSession,
     confirm: (sessionId) => forSession(sessionId),
-    checkoutReservation,
-    confirmReservation,
-    myReservations,
+    checkoutOffer,
+    checkoutRequest,
+    postStatus,
+    confirmPost,
   };
 }

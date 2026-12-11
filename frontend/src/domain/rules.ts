@@ -6,6 +6,15 @@ import type { Account, AvailabilitySlot, ISODateTime, Post, PostType, Modality, 
 
 export const INSTITUTIONAL_DOMAIN = '@unal.edu.co';
 
+/** Límites de una publicación nueva. Espejo de backend/tutoring/limits.py. */
+export const PRICE_MIN = 2000; // pesos COP, total de la sesión
+export const PRICE_MAX = 500000;
+export const CAPACITY_MIN = 1; // personas por oferta
+export const CAPACITY_MAX = 40;
+
+/** 2000 → "$2.000" (pesos colombianos con punto de miles). */
+export const formatPesosLimit = (n: number) => `$${n.toLocaleString('es-CO')}`;
+
 export class DomainError extends Error {
   readonly code: string;
 
@@ -74,12 +83,16 @@ export function validatePostDraft(d: PostDraft, now: Date = new Date()): DraftEr
   if (d.modality === 'IN_PERSON' && !d.place?.trim()) {
     errors.place = 'Si es presencial, indica el lugar (edificio, salón o sitio).';
   }
-  if (!Number.isInteger(d.price) || d.price < 0) {
+  if (!Number.isInteger(d.price)) {
     errors.price = 'El valor es un monto total en pesos, sin decimales.';
+  } else if (d.price < PRICE_MIN) {
+    errors.price = `El precio mínimo es ${formatPesosLimit(PRICE_MIN)} COP.`;
+  } else if (d.price > PRICE_MAX) {
+    errors.price = `El precio máximo es ${formatPesosLimit(PRICE_MAX)} COP.`;
   }
   if (d.type === 'REQUEST' && d.capacity !== 1) errors.capacity = 'Una solicitud es para una persona.';
-  if (d.type === 'OFFER' && (d.capacity < 1 || d.capacity > 30)) {
-    errors.capacity = 'El cupo va de 1 a 30 personas.';
+  if (d.type === 'OFFER' && !(Number.isInteger(d.capacity) && d.capacity >= CAPACITY_MIN && d.capacity <= CAPACITY_MAX)) {
+    errors.capacity = `El cupo va de ${CAPACITY_MIN} a ${CAPACITY_MAX} personas.`;
   }
   if (d.date && d.startTime && d.endTime) {
     const start = toDate(d.date, d.startTime);
@@ -157,6 +170,14 @@ export function approvalOf(account: Pick<Account, 'tutorProfile'>): TutorApprova
   const tp = account.tutorProfile;
   if (!tp?.active) return null;
   return tp.approvalStatus ?? 'APPROVED';
+}
+
+/**
+ * Cartelera y búsquedas: las ofertas de un tutor rechazado no aparecen. Si lo aprueban de nuevo, vuelven.
+ * Espejo de backend/tutoring/services.py (on_board).
+ */
+export function isOnBoard(post: Pick<Post, 'type'>, authorApproval: TutorApproval | null | undefined): boolean {
+  return !(post.type === 'OFFER' && authorApproval === 'REJECTED');
 }
 
 /** Tutor activo y aprobado: puede publicar, postularse y recibir solicitudes. */

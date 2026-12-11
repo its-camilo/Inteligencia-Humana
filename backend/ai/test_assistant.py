@@ -15,6 +15,7 @@ from ai import llm
 from ai.assistant import drafts, intents, planner, text as tx
 from ai.models import AssistantProposal
 from config import testing
+from config.errors import DomainError
 from payments.models import Payment
 from payments.tests import KEYS, wompi_data
 from reviews.models import Review
@@ -128,18 +129,18 @@ class ProposalAndConfirmationTests(AssistantBase):
     def test_publish_offer_is_proposed_not_saved_until_confirmed(self):
         before = Post.objects.count()
         self.client.force_authenticate(self.ana)  # solo un tutor activo puede publicar clases
-        r = self.ask('publica una clase de cálculo mañana a las 3 de la tarde por 1 hora gratis virtual')
+        r = self.ask('publica una clase de cálculo mañana a las 3 de la tarde por 1 hora virtual por 25000 pesos')
         card = self.card(r)
         self.assertEqual(card['action'], 'publish_offer')
         self.assertEqual(Post.objects.count(), before)  # nada se guardó todavía
-        self.assertIsNone(card['amount'])  # gratis: sin monto
+        self.assertEqual(card['amount'], 25000)
         labels = [d['label'] for d in card['details']]
         self.assertIn('Cuándo', labels)
         self.assertIn('Precio', labels)
 
     def test_tutor_can_publish_and_confirm_creates_exactly_one_post(self):
         self.client.force_authenticate(self.ana)
-        card = self.card(self.ask('publica una clase de cálculo mañana a las 3 de la tarde por 1 hora gratis virtual'))
+        card = self.card(self.ask('publica una clase de cálculo mañana a las 3 de la tarde por 1 hora virtual por 25000 pesos'))
         self.assertEqual(self.confirm(card['id']).status_code, 200)
         again = self.confirm(card['id'])  # idempotente: misma respuesta, sin segunda publicación
         self.assertEqual(again.status_code, 200)
@@ -267,6 +268,19 @@ class ActionTests(AssistantBase):
             self.assertEqual(r.data['type'], 'message')
             self.assertFalse(PostResponse.objects.filter(responder=self.me).exists())
 
+    def test_priced_offer_sends_to_payment_without_reserving_a_seat(self):
+        offer = testing.offer(self.ana, subj=self.calc, days=2, hour=10, price=20000)
+        card = self.card(self.ask('quiero tomar la clase de cálculo'))
+        self.assertEqual(card['action'], 'book_offer')
+        self.assertTrue(card['checkout'])
+        r = self.confirm(card['id'])
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.data['type'], 'checkout')
+        self.assertTrue(r.data['checkout_url'].startswith('https://checkout.wompi.co/'))
+        # No se toma el cupo ni se agenda nada antes de que Wompi apruebe el pago.
+        self.assertFalse(PostResponse.objects.filter(responder=self.me, post=offer).exists())
+        self.assertFalse(TutoringSession.objects.filter(post=offer).exists())
+
     def test_pay_returns_a_wompi_link_and_charges_nothing(self):
         session = testing.scheduled_session(self.ana, self.me, days=2, price=20000, paid=False)
         card = self.card(self.ask('pagar mi tutoría de cálculo'))
@@ -277,6 +291,26 @@ class ActionTests(AssistantBase):
         self.assertEqual(r.data['type'], 'checkout')
         self.assertTrue(r.data['checkout_url'].startswith('https://checkout.wompi.co/'))
         self.assertFalse(Payment.objects.filter(session=session, status=Payment.Status.APPROVED).exists())
+
+    def test_pay_a_chosen_request_response_goes_to_wompi(self):
+        request_post = services.create_post(self.me, {
+            'type': Post.Type.REQUEST, 'subject': self.calc, 'title': 'Solicitud de cálculo', 'description': '',
+            'modality': Post.Modality.VIRTUAL, 'place': '', 'price': 20000, 'capacity': 1,
+            'starts_at': testing.in_days(3, 10), 'ends_at': testing.in_days(3, 11)})
+        response = services.respond(self.ana, request_post.pk,
+                                    'Puedo ayudarte con cálculo diferencial y ejercicios', charge=False)
+        self.client.force_authenticate(self.me)
+        card = self.card(self.ask('pagar la solicitud de cálculo'))
+        self.assertEqual(card['action'], 'pay')
+        self.assertTrue(card['checkout'])
+        r = self.confirm(card['id'])
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.data['type'], 'checkout')
+        self.assertTrue(r.data['checkout_url'].startswith('https://checkout.wompi.co/'))
+        # Pagar no agenda nada por sí mismo: el cupo se confirma cuando Wompi aprueba.
+        self.assertFalse(TutoringSession.objects.filter(post=request_post).exists())
+        response.refresh_from_db()
+        self.assertEqual(response.status, PostResponse.Status.PENDING)
 
     def test_withdraw_pending_response(self):
         request_post = services.create_post(self.me, {
@@ -538,3 +572,40 @@ class DraftInterruptionTests(AssistantBase):
         self.assertEqual(r.data['type'], 'clarify')
         r2 = self.ask('busco tutor de física', draft=r.data['draft_token'])
         self.assertEqual(r2.data['type'], 'search')
+
+
+class FreePriceSuggestionTests(AssistantBase):
+    """«Gratis» no es un precio válido para publicar: el asistente propone 20.000 y el ejecutor rechaza 0."""
+
+    def _draft_free_class(self):
+        self.client.force_authenticate(self.ana)
+        first = self.ask('publica una clase de cálculo mañana a las 3 de la tarde por 1 hora')
+        return self.ask('gratis virtual', draft=first.data['draft_token'])
+
+    def test_gratis_proposes_the_valid_suggested_price(self):
+        card = self.card(self._draft_free_class())
+        self.assertEqual(card['action'], 'publish_offer')
+        self.assertEqual(card['amount'], 20000)
+        self.assertTrue(any('$20.000' in line for line in card['consequences']), card['consequences'])
+
+    def test_confirming_a_gratis_request_publishes_with_20000(self):
+        card = self.card(self._draft_free_class())
+        self.assertEqual(self.confirm(card['id']).status_code, 200)
+        self.assertEqual(Post.objects.get(author=self.ana, type=Post.Type.OFFER).price, 20000)
+
+    def test_price_prompt_no_longer_invites_zero(self):
+        self.client.force_authenticate(self.ana)
+        r = self.ask('publica una clase de cálculo mañana a las 3 de la tarde por 1 hora virtual')
+        self.assertEqual(r.data['type'], 'clarify')
+        self.assertIn('$2.000', r.data['message'])
+        self.assertNotIn('Escribe 0', r.data['message'])
+
+    def test_executor_refuses_a_zero_price_post(self):
+        from ai.assistant import executors
+        args = {'kind': 'offer', 'subject_id': self.calc.pk, 'title': 'Clase de cálculo', 'modality': 'VIRTUAL',
+                'place': '', 'price': 0, 'capacity': 1,
+                'starts_at': testing.in_days(1, 15).isoformat(), 'ends_at': testing.in_days(1, 16).isoformat()}
+        with self.assertRaises(DomainError) as raised:
+            executors.EXECUTORS['publish_offer'](self.ana, args)
+        self.assertEqual(raised.exception.code, 'PRICE_RANGE')
+        self.assertFalse(Post.objects.filter(author=self.ana).exists())

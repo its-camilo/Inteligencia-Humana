@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react';
 import { useRepositories } from '@/application/RepositoriesContext';
 import { useAction, useAsync } from '@/application/useAsync';
 import type { SessionView } from '@/domain/types';
@@ -6,13 +7,25 @@ import { formatCOP } from '@/ui/lib/format';
 import { isSafeCheckoutUrl, paymentLabel, rememberPaying } from '@/ui/lib/payments';
 import s from './PaymentBox.module.css';
 
-/** Pago de una tutoría con Wompi. El aprendiz paga; el tutor ve cuántos ya pagaron. */
-export function PaymentBox({ session }: { session: SessionView }) {
+/**
+ * Pago de una tutoría con Wompi. El aprendiz paga; el tutor ve cuántos ya pagaron.
+ * `onPaid` se llama una vez cuando el pago pasa a aprobado mientras la página está abierta. Así la agenda se
+ * vuelve a cargar y la tutoría entra al calendario sin recargar la página. No se llama al abrir una tutoría que ya estaba pagada.
+ */
+export function PaymentBox({ session, onPaid }: { session: SessionView; onPaid?: () => void }) {
   const { payments } = useRepositories();
   const price = session.post.price;
   const info = useAsync(() => payments.forSession(session.id), [payments, session.id]);
   const checkout = useAction(payments.checkout);
   const learner = session.myRole === 'LEARNER';
+  const lastState = useRef<string | undefined>(undefined);
+  const myStatus = info.data?.myStatus ?? undefined;
+
+  useEffect(() => {
+    const before = lastState.current;
+    lastState.current = myStatus;
+    if (before !== undefined && before !== 'PAID' && myStatus === 'PAID') onPaid?.();
+  }, [myStatus, onPaid]);
 
   if (price <= 0) return null;
   if (info.error) return <p className={s.box}>No pudimos ver el estado del pago. <button type="button" className={s.link} onClick={info.reload}>Reintentar</button></p>;

@@ -99,6 +99,7 @@ def _tutor_queryset(f: Filters):
 def _offer_queryset(f: Filters):
     qs = (Post.objects.filter(type=Post.Type.OFFER, status=Post.Status.OPEN, target_tutor__isnull=True,
                               starts_at__gt=timezone.now(), author__is_active=True)
+          .exclude(author__tutor_profile__approval_status='REJECTED')  # tutor rechazado: fuera de la cartelera
           .select_related('author__tutor_profile', 'subject__category')
           .annotate(response_count=Count('responses', filter=Q(responses__status__in=['PENDING', 'ACCEPTED', 'REJECTED']),
                                          distinct=True),

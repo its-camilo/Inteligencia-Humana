@@ -1,9 +1,9 @@
 """python manage.py sync_pending_payments — confirma con Wompi los pagos que siguen pendientes.
 
 Cubre el caso en que el webhook se perdió o tardó (p. ej. un PSE que termina minutos después).
-También libera los cupos reservados cuyo plazo de pago venció (tutoring.services.RESERVATION_TTL).
+Un pago pendiente no ocupa cupo: el cupo se confirma solo cuando Wompi aprueba el pago.
 Pensado para un programador de tareas (cron, systemd timer o Render Cron Job) cada 5 a 10 minutos.
-Es idempotente: un pago ya resuelto no se toca. Sin llaves de Wompi solo libera las reservas vencidas.
+Es idempotente: un pago ya resuelto no se toca. Sin llaves de Wompi no hace nada.
 """
 from datetime import timedelta
 
@@ -12,7 +12,6 @@ from django.utils import timezone
 
 from payments import services, wompi
 from payments.models import Payment
-from tutoring import services as tutoring_services
 
 
 class Command(BaseCommand):
@@ -25,8 +24,6 @@ class Command(BaseCommand):
                             help='No consultar pagos más viejos que esto (por defecto 72).')
 
     def handle(self, *args, **options):
-        released = tutoring_services.release_expired_reservations()
-        self.stdout.write(self.style.SUCCESS(f'Reservas vencidas liberadas: {released}.'))
         issues = wompi.configuration_issues()
         if issues:
             self.stdout.write(self.style.WARNING('Wompi sin configurar, nada que sincronizar: ' + '; '.join(issues)))

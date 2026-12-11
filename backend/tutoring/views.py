@@ -15,6 +15,7 @@ from reviews.models import Review
 from reviews.stats import rating_annotations
 
 from . import chat, lifecycle, scheduling, services
+from .services import offer_author_rejected, on_board
 from .models import (Post, PostResponse, RescheduleProposal, TutoringSession, WaitlistEntry,
                      completed_as_tutor)
 from .serializers import (
@@ -23,8 +24,8 @@ from .serializers import (
     RescheduleViewSerializer, SessionViewSerializer, WaitlistViewSerializer,
 )
 
-ACTIVE = Q(responses__status__in=[PostResponse.Status.PENDING, PostResponse.Status.AWAITING_PAYMENT,
-                                  PostResponse.Status.ACCEPTED, PostResponse.Status.REJECTED])
+ACTIVE = Q(responses__status__in=[PostResponse.Status.PENDING, PostResponse.Status.ACCEPTED,
+                                  PostResponse.Status.REJECTED])
 POST_SEARCH_FIELDS = ('title', 'description', 'subject__name', 'subject__category__name', 'author__full_name')
 
 
@@ -52,9 +53,14 @@ def posts_by_id(ids):
 
 
 def visible_post(request, pk) -> Post:
-    """Las solicitudes directas solo las ven quien pide y el tutor elegido."""
+    """Las solicitudes directas solo las ven quien pide y el tutor elegido.
+
+    Una oferta de un tutor rechazado no se muestra a nadie más que a su autor.
+    """
     post = get_object_or_404(post_queryset(), pk=pk)
     if post.target_tutor_id and request.user.pk not in (post.author_id, post.target_tutor_id):
+        raise Http404
+    if post.author_id != request.user.pk and offer_author_rejected(post):
         raise Http404
     return post
 
@@ -78,7 +84,7 @@ class PostList(APIView):
             if str(request.user.pk) != p['author_id']:
                 qs = qs.filter(target_tutor__isnull=True)
         else:
-            qs = qs.filter(status=Post.Status.OPEN, target_tutor__isnull=True)
+            qs = on_board(qs.filter(status=Post.Status.OPEN, target_tutor__isnull=True))
         for field in ('type', 'modality', 'subject_id'):
             if p.get(field):
                 qs = qs.filter(**{field: p[field]})
@@ -131,7 +137,7 @@ class ResponseWithdraw(APIView):
 
 
 class ResponseAccept(APIView):
-    """POST /responses/<id>/accept/ — elijo a esta persona. Con precio, queda reservada hasta que pague."""
+    """POST /responses/<id>/accept/ — elijo a esta persona. Con precio, se elige y se paga en el checkout."""
 
     def post(self, request, pk):
         services.accept(request.user, pk)
@@ -166,11 +172,8 @@ class IncomingRequests(APIView):
 
     def get(self, request):
         services.expire_old_posts()
-        # Una solicitud con tutoría reservada (esperando pago) ya no está pendiente para el tutor.
-        reserved = PostResponse.objects.filter(status=PostResponse.Status.AWAITING_PAYMENT,
-                                               payment_due_at__gt=timezone.now()).values('post_id')
         qs = (post_queryset().filter(target_tutor=request.user, status=Post.Status.OPEN)
-              .exclude(pk__in=reserved).order_by('starts_at'))
+              .order_by('starts_at'))
         return Response(PostViewSerializer(qs, many=True).data)
 
 
@@ -301,7 +304,7 @@ class FavoriteOffers(APIView):
 
     def get(self, request):
         services.expire_old_posts()
-        qs = (post_queryset().filter(type=Post.Type.OFFER, status=Post.Status.OPEN,
-                                     starts_at__gt=timezone.now(), author__followers__account=request.user)
-              .order_by('starts_at'))
+        qs = on_board(post_queryset().filter(type=Post.Type.OFFER, status=Post.Status.OPEN,
+                                             starts_at__gt=timezone.now(), author__followers__account=request.user)
+                      .order_by('starts_at'))
         return Response(PostViewSerializer(qs, many=True).data)

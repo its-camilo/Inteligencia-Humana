@@ -5,8 +5,9 @@ import { useSession } from '@/application/SessionContext';
 import { useAction } from '@/application/useAsync';
 import { useCatalog } from '@/application/useCatalog';
 import { approvalOf, validateAccountDetails } from '@/domain/rules';
+import { mergeSlots, slotsForDays, validateSlotDraft } from '@/domain/weekdaySlots';
 import type { AvailabilitySlot } from '@/domain/types';
-import { Avatar, Button, Notice, SelectField, TextArea, TextField } from '@/ui/components/controls';
+import { Avatar, Button, Notice, TextArea, TextField } from '@/ui/components/controls';
 import { formatSlot, reputationLine, WEEKDAYS } from '@/ui/lib/format';
 import s from './ProfilePage.module.css';
 
@@ -21,9 +22,10 @@ export function ProfilePage() {
   const [bio, setBio] = useState(tp?.bio ?? '');
   const [subjectIds, setSubjectIds] = useState<string[]>(tp?.subjectIds ?? []);
   const [slots, setSlots] = useState<AvailabilitySlot[]>(tp?.availability ?? []);
-  // Día: 'ALL' (todos los días) o '0'..'6' (lunes a domingo). Por defecto, todos los días de 2:00 a 4:00 p. m.
-  const [slot, setSlot] = useState({ day: 'ALL', from: '14:00', to: '16:00' });
-  const slotInvalid = !slot.from || !slot.to || slot.to <= slot.from;
+  // Días marcados (0 = lunes ... 6 = domingo) y horario. Cada día marcado se convierte en una franja.
+  const [slot, setSlot] = useState<{ days: number[]; from: string; to: string }>({ days: [], from: '14:00', to: '16:00' });
+  const [slotTried, setSlotTried] = useState(false);
+  const slotErrors = validateSlotDraft(slot);
   const [saved, setSaved] = useState(false);
   const save = useAction(profiles.saveTutorProfile);
 
@@ -44,11 +46,14 @@ export function ProfilePage() {
   const toggleSubject = (id: string) =>
     setSubjectIds((xs) => (xs.includes(id) ? xs.filter((x) => x !== id) : [...xs, id]));
 
+  const toggleDay = (day: number) =>
+    setSlot((d) => ({ ...d, days: d.days.includes(day) ? d.days.filter((x) => x !== day) : [...d.days, day] }));
+
   const addSlot = () => {
-    if (slotInvalid) return;
-    const weekday = slot.day === 'ALL' ? null : Number(slot.day);
-    setSlots((xs) => [...xs, { id: `new-${Date.now()}`, weekday, startTime: slot.from, endTime: slot.to }]
-      .sort((a, b) => (a.weekday ?? -1) - (b.weekday ?? -1) || a.startTime.localeCompare(b.startTime)));
+    setSlotTried(true);
+    if (Object.keys(slotErrors).length) return;
+    setSlots((xs) => mergeSlots(xs, slotsForDays(slot.days, slot.from, slot.to)));
+    setSlotTried(false);
   };
 
   const submitDetails = async (e: FormEvent) => {
@@ -138,7 +143,7 @@ export function ProfilePage() {
             <p className={s.label}>Disponibilidad</p>
             <p className={s.muted}>
               Horarios que se repiten cada semana, en los que puedes dar tutorías. Se muestran en tu perfil público.
-              Si no eliges un día, la franja aplica todos los días.
+              Marca los días de la franja: se crea una franja por cada día marcado al guardar el perfil.
             </p>
             {slots.length ? (
               <ul className={s.slots}>
@@ -153,14 +158,23 @@ export function ProfilePage() {
               </ul>
             ) : null}
             <div className={s.addSlot}>
-              <SelectField label="Día de la semana" value={slot.day} onChange={(e) => setSlot({ ...slot, day: e.target.value })}>
-                <option value="ALL">Todos los días</option>
-                {WEEKDAYS.map((name, i) => <option key={name} value={String(i)}>{name}</option>)}
-              </SelectField>
+              <fieldset className={s.days} aria-describedby={slotTried && slotErrors.days ? 'slot-days-error' : undefined}>
+                <legend className={s.daysLegend}>Días de la semana</legend>
+                <div className={s.dayList}>
+                  {WEEKDAYS.map((name, i) => (
+                    <label key={name} className={s.day}>
+                      <input type="checkbox" checked={slot.days.includes(i)} onChange={() => toggleDay(i)} />
+                      <span>{name}</span>
+                    </label>
+                  ))}
+                </div>
+                {slotTried && slotErrors.days ? <p id="slot-days-error" className={s.fieldError}>{slotErrors.days}</p> : null}
+              </fieldset>
               <TextField label="Desde" type="time" value={slot.from} onChange={(e) => setSlot({ ...slot, from: e.target.value })} />
-              <TextField label="Hasta" type="time" value={slot.to} error={slotInvalid ? 'Debe ser después de la hora de inicio.' : undefined}
+              <TextField label="Hasta" type="time" value={slot.to}
+                error={slotTried ? slotErrors.time : undefined}
                 onChange={(e) => setSlot({ ...slot, to: e.target.value })} />
-              <Button tone="ghost" onClick={addSlot} disabled={slotInvalid}>Agregar franja</Button>
+              <Button tone="ghost" onClick={addSlot}>Agregar franja</Button>
             </div>
           </div>
         </fieldset>

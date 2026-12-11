@@ -3,43 +3,44 @@
 Las vistas solo traducen HTTP y llaman a estas funciones; aquí no hay nada de HTTP.
 Las reglas BR-xx vienen del Workshop 2 y son las mismas que valida el front en
 frontend/src/domain/rules.ts (el front avisa rápido, el backend garantiza).
-"""
-from datetime import timedelta
-from functools import wraps
 
+Un cupo con precio no se aparta mientras la persona paga. Solo se confirma cuando Wompi aprueba el pago
+(`confirm_paid_seat`), revisando cupo y horario en ese momento.
+"""
 from django.db import transaction
-from django.db.models import Q
 from django.utils import timezone
 from rest_framework import status
 
 from accounts.availability import covers_any
-from accounts.models import Account
-from config.cache import invalidate_public, invalidates_public
+from django.db.models import Q
+
+from accounts.models import Account, TutorProfile
+from config.cache import invalidates_public
 from config.errors import DomainError
-from payments import wompi
 
 from . import lifecycle, signals
+from .limits import CAPACITY_MAX
 from .models import Post, PostResponse, SessionParticipant, TutoringSession, WaitlistEntry
 
-MAX_OFFER_CAPACITY = 30
-# Tiempo que se aparta un cupo mientras la persona paga en Wompi. payments.services usa el mismo valor
-# para reutilizar el checkout abierto.
-RESERVATION_TTL = timedelta(minutes=30)
-AWAITING = PostResponse.Status.AWAITING_PAYMENT
+MAX_OFFER_CAPACITY = CAPACITY_MAX
+# Ofertas de un tutor al que la administración rechazó. Salen de cartelera y búsquedas; si lo aprueban de nuevo, vuelven.
+REJECTED_TUTOR_OFFER = Q(type=Post.Type.OFFER, author__tutor_profile__approval_status=TutorProfile.Approval.REJECTED)
+
+
+def on_board(qs):
+    """Quita de una consulta de publicaciones las ofertas de tutores rechazados (cartelera, búsquedas, favoritos)."""
+    return qs.exclude(REJECTED_TUTOR_OFFER)
+
+
+def offer_author_rejected(post: Post) -> bool:
+    return (post.type == Post.Type.OFFER and TutorProfile.objects.filter(
+        account_id=post.author_id, approval_status=TutorProfile.Approval.REJECTED).exists())
+PENDING = PostResponse.Status.PENDING
+ACCEPTED = PostResponse.Status.ACCEPTED
 
 
 def expire_old_posts() -> None:
     Post.objects.filter(status=Post.Status.OPEN, starts_at__lt=timezone.now()).update(status=Post.Status.EXPIRED)
-    release_expired_reservations()
-
-
-def releases_expired(func):
-    """Libera las reservas vencidas ANTES de la transacción de `func`, para que cuenten bien el cupo."""
-    @wraps(func)
-    def wrapper(*args, **kwargs):
-        release_expired_reservations()
-        return func(*args, **kwargs)
-    return wrapper
 
 
 def validate_post(data: dict) -> None:
@@ -106,23 +107,16 @@ def lock_accounts(*accounts: Account) -> None:
 
 
 def assert_free(account: Account, starts_at, ends_at, who: str, exclude_post: Post | None = None) -> None:
-    """BR-10: nadie puede tener dos tutorías programadas que se crucen.
-
-    Una reserva vigente (esperando pago) también ocupa el horario: así no se paga dos clases que se cruzan.
-    """
+    """BR-10: nadie puede tener dos tutorías programadas que se crucen."""
     busy = SessionParticipant.objects.filter(
         account=account,
         session__status=TutoringSession.Status.SCHEDULED,
         session__post__starts_at__lt=ends_at,
         session__post__ends_at__gt=starts_at,
     )
-    reserved = PostResponse.objects.filter(
-        Q(responder=account) | Q(post__author=account), status=AWAITING, payment_due_at__gt=timezone.now(),
-        post__starts_at__lt=ends_at, post__ends_at__gt=starts_at)
     if exclude_post is not None:
         busy = busy.exclude(session__post=exclude_post)
-        reserved = reserved.exclude(post=exclude_post)
-    if busy.exists() or reserved.exists():
+    if busy.exists():
         raise DomainError('SCHEDULE_CONFLICT',
                           f'{who} ya tiene una tutoría programada que se cruza con este horario.',
                           status.HTTP_409_CONFLICT)
@@ -141,18 +135,19 @@ def _first_name(account: Account) -> str:
 
 
 @invalidates_public
-@releases_expired
 @transaction.atomic
 def respond(actor: Account, post_id: int, message: str, *, charge: bool = True) -> PostResponse:
-    """Postularse a una solicitud abierta o tomar un cupo de una oferta.
+    """Postularse a una solicitud abierta o tomar un cupo gratuito de una oferta.
 
-    En una oferta con precio, el cupo queda reservado mientras la persona paga (ver `reserve_offer_seat`).
-    `charge=False` solo lo usa `seed_demo`: agenda sin cobro, como en los datos de ejemplo.
+    Una oferta con precio no se toma aquí: la persona paga primero y el cupo se confirma al aprobarse
+    el pago (ver `payments.services.create_offer_checkout`). `charge=False` solo lo usa `seed_demo`.
     """
     post = Post.objects.select_for_update().get(pk=post_id)
     if post.author_id == actor.pk:
         raise DomainError('OWN_POST', 'Es tu publicación.')  # BR-08
     if post.status != Post.Status.OPEN or post.target_tutor_id or post.starts_at <= timezone.now():
+        raise DomainError('CLOSED', 'Esta publicación ya no recibe respuestas.')
+    if offer_author_rejected(post):
         raise DomainError('CLOSED', 'Esta publicación ya no recibe respuestas.')
     if post.type == Post.Type.REQUEST and not actor.is_active_tutor:
         raise DomainError('NOT_TUTOR', 'Activa tu perfil de tutor para postularte a solicitudes.')  # BR-06
@@ -177,114 +172,103 @@ def respond(actor: Account, post_id: int, message: str, *, charge: bool = True) 
     # Oferta: el tutor autor también debe estar libre; exclude_post evita chocar con la sesión de esta oferta.
     assert_free(post.author, post.starts_at, post.ends_at, _first_name(post.author), exclude_post=post)
     if seats_taken(post) >= post.capacity:
-        raise DomainError('FULL', 'No quedan cupos: están tomados o reservados por quienes pagan.',
-                          status.HTTP_409_CONFLICT)
+        raise DomainError('FULL', 'No quedan cupos.', status.HTTP_409_CONFLICT)
     if post.price > 0 and charge:
-        return reserve_offer_seat(post, actor, message.strip())
+        raise DomainError('PAYMENT_REQUIRED', 'Esta clase tiene costo. Paga para tomar el cupo.',
+                          status.HTTP_409_CONFLICT)
     return enroll_learner(post, actor, message.strip())
 
 
-# ---------- Cupos y reservas ----------
+# ---------- Cupos y confirmación de pagos ----------
 
-def seats_taken(post: Post, exclude_response_id: int | None = None) -> int:
-    """Cupos ocupados: aprendices ya agendados más reservas vigentes (pagando dentro de su plazo)."""
-    learners = SessionParticipant.objects.filter(
+def seats_taken(post: Post) -> int:
+    """Cupos ocupados: aprendices ya agendados. Un pago en curso no ocupa cupo."""
+    return SessionParticipant.objects.filter(
         session__post=post, session__status=TutoringSession.Status.SCHEDULED,
         role=SessionParticipant.Role.LEARNER).count()
-    live = live_reservations(post)
-    if exclude_response_id is not None:
-        live = live.exclude(pk=exclude_response_id)
-    return learners + live.count()
 
 
-def live_reservations(post: Post):
-    """Reservas de la publicación cuyo plazo de pago todavía no venció."""
-    return post.responses.filter(status=AWAITING, payment_due_at__gt=timezone.now())
+def seat_blocker(post: Post, learner: Account, response: PostResponse | None = None) -> DomainError | None:
+    """Por qué no se puede confirmar este cupo ahora, o None si se puede.
 
-
-def _require_payments() -> None:
-    """Una tutoría con precio no se confirma sin cobro: si Wompi no está configurado, no se reserva."""
-    if not wompi.is_configured():
-        raise DomainError('PAYMENTS_DISABLED',
-                          'Los pagos en línea no están disponibles por ahora. Esta tutoría tiene costo y no se puede confirmar sin pago.',
-                          status.HTTP_503_SERVICE_UNAVAILABLE)
-
-
-def _hold(response: PostResponse, post: Post) -> PostResponse:
-    """Aparta el cupo hasta 30 min o hasta que empiece la tutoría, lo que pase primero."""
+    Lo usan el checkout (aviso antes de cobrar) y la confirmación al aprobarse el pago (decisiva).
+    Quien llama debe tener bloqueada la publicación. Las cuentas se bloquean en `confirm_paid_seat`.
+    Oferta: `response` es None y el cupo lo ocupa la persona que paga.
+    Solicitud: `response` es la postulación o aceptación del tutor, y la persona que paga es quien la pidió.
+    """
     now = timezone.now()
-    response.status = AWAITING
-    response.payment_due_at = min(now + RESERVATION_TTL, post.starts_at)
-    response.responded_at = now
-    response.save(update_fields=['status', 'payment_due_at', 'responded_at'])
-    return response
-
-
-def reserve_offer_seat(post: Post, learner: Account, message: str = '') -> PostResponse:
-    """Oferta con precio: el aprendiz aparta el cupo y debe pagar antes de quedar agendado."""
-    _require_payments()
-    response = PostResponse.objects.create(post=post, responder=learner, message=message)
-    return _hold(response, post)
-
-
-def release_reservation(response: PostResponse) -> None:
-    """Libera una reserva que no se pagó. Quien llama ya bloqueó la publicación.
-
-    Ofertas y solicitudes directas: la reserva pasa a RELEASED y el cupo vuelve a estar libre.
-    Solicitud abierta: el tutor elegido vuelve a la lista de postulaciones pendientes, para que el aprendiz
-    pueda elegirlo otra vez.
-    """
-    post = response.post
-    if post.type == Post.Type.REQUEST and not post.target_tutor_id:
-        response.status = PostResponse.Status.PENDING
-        response.responded_at = None
-    else:
-        response.status = PostResponse.Status.RELEASED
-    response.payment_due_at = None
-    response.save(update_fields=['status', 'payment_due_at', 'responded_at'])
+    if post.status in (Post.Status.CANCELLED, Post.Status.EXPIRED, Post.Status.DECLINED) or post.starts_at <= now:
+        return DomainError('CLOSED', 'Esta publicación ya no recibe respuestas.', status.HTTP_409_CONFLICT)
+    if offer_author_rejected(post):
+        return DomainError('CLOSED', 'Esta publicación ya no recibe respuestas.', status.HTTP_409_CONFLICT)
     if post.type == Post.Type.OFFER:
-        # Quien vino de la fila pierde su turno; puede volver a entrar a la lista si sigue habiendo clase.
-        WaitlistEntry.objects.filter(post=post, account_id=response.responder_id,
-                                     status=WaitlistEntry.Status.PROMOTED).update(
-            status=WaitlistEntry.Status.LEFT, resolved_at=timezone.now())
+        if response is not None:
+            return DomainError('STATE', 'Esta oferta no tiene postulaciones que confirmar.', status.HTTP_409_CONFLICT)
+        already = (post.responses.filter(responder=learner, status=ACCEPTED).exists()
+                   or SessionParticipant.objects.filter(session__post=post, account=learner,
+                                                        session__status=TutoringSession.Status.SCHEDULED,
+                                                        role=SessionParticipant.Role.LEARNER).exists())
+        if already:
+            return DomainError('DUPLICATE', 'Ya tienes un cupo en esta clase.', status.HTTP_409_CONFLICT)
+        if seats_taken(post) >= post.capacity:
+            return DomainError('FULL', 'No quedan cupos.', status.HTTP_409_CONFLICT)
+        tutor = post.author
+    else:
+        if response is None or response.post_id != post.pk or response.status != PENDING or post.status != Post.Status.OPEN:
+            return DomainError('STATE', 'Esta postulación ya no se puede confirmar.', status.HTTP_409_CONFLICT)
+        if post.responses.filter(status=ACCEPTED).exists():
+            return DomainError('STATE', 'Ya se eligió a otra persona para esta solicitud.', status.HTTP_409_CONFLICT)
+        tutor = response.responder
+    try:
+        assert_free(learner, post.starts_at, post.ends_at,
+                    'Tú' if learner.pk == post.author_id else _first_name(learner), exclude_post=post)
+        assert_free(tutor, post.starts_at, post.ends_at,
+                    'Tú' if tutor.pk == post.author_id else _first_name(tutor), exclude_post=post)
+    except DomainError as error:
+        return error
+    return None
 
 
-def release_if_unpaid(response_id: int) -> None:
-    """Wompi rechazó el intento de pago: libera el cupo si la reserva sigue esperando pago.
+def confirm_paid_seat(post_id: int, payer_id: int, response_id: int | None = None):
+    """Wompi aprobó el pago de un cupo: lo confirma si todavía se puede.
 
-    Quien llama ya bloqueó la publicación de la reserva (orden: publicación, luego pago).
+    Devuelve (postulación, tutoría) cuando el cupo queda confirmado. Devuelve None cuando no se puede
+    (cupo lleno, horario cruzado, publicación cerrada o pago que no corresponde). En ese caso el pago
+    queda por reembolsar para que lo revise el administrador. Quien llama debe bloquear la publicación antes.
     """
-    from .scheduling import promote_waitlist  # import tardío: scheduling importa este módulo
+    post = Post.objects.select_for_update().get(pk=post_id)
+    learner = Account.objects.get(pk=payer_id)
+    response = None
+    if response_id is not None:
+        response = PostResponse.objects.select_for_update().select_related('responder').get(pk=response_id)
+        if response.post_id != post.pk or post.author_id != payer_id:
+            return None  # en una solicitud paga quien la pidió
+        tutor = response.responder
+    else:
+        if post.type != Post.Type.OFFER:
+            return None
+        tutor = post.author
+    lock_accounts(learner, tutor)
+    if seat_blocker(post, learner, response) is not None:
+        return None
+    if response is None:
+        response = PostResponse.objects.create(post=post, responder=learner, status=PENDING)
+    session = _activate(post, response)
+    if post.type == Post.Type.OFFER:
+        # Quien estaba en la fila y paga, ya tiene su cupo: sale de la fila.
+        post.waitlist.filter(account=learner, status=WaitlistEntry.Status.WAITING).update(
+            status=WaitlistEntry.Status.PROMOTED, resolved_at=timezone.now())
+    return response, session
 
-    response = PostResponse.objects.select_related('post').select_for_update().get(pk=response_id)
-    if response.status != AWAITING:
-        return
-    release_reservation(response)
-    if response.post.type == Post.Type.OFFER:
-        promote_waitlist(response.post)
 
+def enroll_learner(post: Post, learner: Account, message: str = '') -> PostResponse:
+    """Toma un cupo gratuito de una oferta: queda agendado al instante.
 
-def release_expired_reservations(now=None) -> int:
-    """Libera las reservas cuyo plazo venció sin pago. Idempotente. Devuelve cuántas liberó."""
-    now = now or timezone.now()
-    from .scheduling import promote_waitlist  # import tardío: scheduling importa este módulo
-
-    post_ids = sorted(set(PostResponse.objects.filter(status=AWAITING, payment_due_at__lte=now)
-                          .values_list('post_id', flat=True)))
-    released = 0
-    for post_id in post_ids:
-        with transaction.atomic():
-            post = Post.objects.select_for_update().get(pk=post_id)  # mismo orden de bloqueo: primero la publicación
-            due = list(post.responses.select_for_update().filter(status=AWAITING, payment_due_at__lte=now))
-            for response in due:
-                response.post = post
-                release_reservation(response)
-                released += 1
-            if post.type == Post.Type.OFFER and due:
-                promote_waitlist(post)
-    if released:
-        invalidate_public()  # el conteo de respuestas de la cartelera cambió
-    return released
+    Quien llama ya validó el cruce de horarios y bloqueó las cuentas (ver `respond` y la lista de espera).
+    """
+    response = PostResponse.objects.create(post=post, responder=learner, message=message)
+    _activate(post, response)
+    return response
 
 
 def _activate(post: Post, response: PostResponse) -> TutoringSession:
@@ -294,10 +278,9 @@ def _activate(post: Post, response: PostResponse) -> TutoringSession:
     """
     now = timezone.now()
     if post.type == Post.Type.OFFER:
-        response.status = PostResponse.Status.ACCEPTED
+        response.status = ACCEPTED
         response.responded_at = now
-        response.payment_due_at = None
-        response.save(update_fields=['status', 'responded_at', 'payment_due_at'])
+        response.save(update_fields=['status', 'responded_at'])
         session = _scheduled_session(post)
         _, tutor_is_new = SessionParticipant.objects.get_or_create(
             session=session, account=post.author, defaults={'role': SessionParticipant.Role.TUTOR})
@@ -312,97 +295,33 @@ def _activate(post: Post, response: PostResponse) -> TutoringSession:
         return session
 
     if post.target_tutor_id:  # solicitud directa: el tutor ya la había aceptado
-        response.status = PostResponse.Status.ACCEPTED
+        response.status = ACCEPTED
         response.responded_at = now
-        response.payment_due_at = None
-        response.save(update_fields=['status', 'responded_at', 'payment_due_at'])
+        response.save(update_fields=['status', 'responded_at'])
         session = _schedule_pair(post, tutor=response.responder, learner=post.author)
         signals.direct_request_answered.send(sender=Post, post_id=post.pk, accepted=True)
         return session
 
     # solicitud abierta: el aprendiz eligió a este tutor; los demás postulados quedan descartados
-    others = post.responses.filter(status=PostResponse.Status.PENDING).exclude(pk=response.pk)
+    others = post.responses.filter(status=PENDING).exclude(pk=response.pk)
     rejected_ids = list(others.values_list('pk', flat=True))
     others.update(status=PostResponse.Status.REJECTED, responded_at=now)
-    response.status = PostResponse.Status.ACCEPTED
+    response.status = ACCEPTED
     response.responded_at = now
-    response.payment_due_at = None
-    response.save(update_fields=['status', 'responded_at', 'payment_due_at'])
+    response.save(update_fields=['status', 'responded_at'])
     session = _schedule_pair(post, tutor=response.responder, learner=post.author)
     signals.application_chosen.send(sender=PostResponse, post_id=post.pk, accepted_response_id=response.pk,
                                     rejected_response_ids=rejected_ids)
     return session
 
 
-def _confirmable(post: Post, response: PostResponse) -> bool:
-    """¿Se puede confirmar este cupo ahora? Se revisa al pagar: el horario o el cupo pudieron cambiar."""
-    now = timezone.now()
-    if post.status in (Post.Status.CANCELLED, Post.Status.EXPIRED, Post.Status.DECLINED) or post.starts_at <= now:
-        return False
-    if post.type == Post.Type.OFFER:
-        if seats_taken(post, exclude_response_id=response.pk) >= post.capacity:
-            return False
-        learner, tutor = response.responder, post.author
-    else:
-        if post.status != Post.Status.OPEN:
-            return False
-        if live_reservations(post).exclude(pk=response.pk).exists():
-            return False
-        learner, tutor = post.author, response.responder
-    try:
-        assert_free(learner, post.starts_at, post.ends_at, 'Tú' if learner.pk == post.author_id else _first_name(learner),
-                    exclude_post=post)
-        assert_free(tutor, post.starts_at, post.ends_at, 'Tú' if tutor.pk == post.author_id else _first_name(tutor),
-                    exclude_post=post)
-    except DomainError:
-        return False
-    return True
-
-
-def confirm_paid_reservation(response_id: int, payer_id: int) -> TutoringSession | None:
-    """El pago de la reserva fue aprobado: confirma el cupo. Devuelve la tutoría, o None si ya no se puede.
-
-    None significa que hay que devolver el dinero (el cupo se perdió o el pago no corresponde a la reserva).
-    Quien llama debe haber bloqueado la publicación de la reserva antes.
-    """
-    response = PostResponse.objects.select_related('post').select_for_update().get(pk=response_id)
-    post = response.post
-    learner_id = response.responder_id if post.type == Post.Type.OFFER else post.author_id
-    if payer_id != learner_id or response.status not in (AWAITING, PostResponse.Status.RELEASED,
-                                                         PostResponse.Status.PENDING):
-        return None
-    lock_accounts(post.author, response.responder)
-    if not _confirmable(post, response):
-        return None
-    session = _activate(post, response)
-    if post.type == Post.Type.OFFER and post.price > 0 and post.waitlist.filter(
-            account_id=learner_id, status=WaitlistEntry.Status.PROMOTED).exists():
-        signals.waitlist_promoted.send(sender=WaitlistEntry, post_id=post.pk, account_id=learner_id)
-    return session
-
-
-def enroll_learner(post: Post, learner: Account, message: str = '') -> PostResponse:
-    """Toma un cupo gratuito de una oferta: queda agendado al instante.
-
-    Quien llama ya validó el cruce de horarios y bloqueó las cuentas (ver `respond` y la lista de espera).
-    """
-    response = PostResponse.objects.create(post=post, responder=learner, message=message)
-    _activate(post, response)
-    return response
-
-
-def _live_reservation_exists(post: Post) -> bool:
-    return live_reservations(post).exists()
-
-
 @invalidates_public
-@releases_expired
 @transaction.atomic
 def accept(actor: Account, response_id: int) -> PostResponse:
     """BR-09 y BR-10: el autor elige una postulación; las demás quedan descartadas.
 
-    Con precio, el tutor elegido queda reservado hasta que el aprendiz pague; las demás postulaciones
-    siguen pendientes hasta que la elección se confirme.
+    Sin precio, la elección agenda la tutoría al instante. Con precio, la elección se hace al pagar
+    (ver `payments.services.create_request_checkout`): así no queda un tutor elegido sin cobro.
     """
     # Orden global de locks: primero la Post (el id de la postulación solo sirve para llegar a ella).
     post_id = PostResponse.objects.values_list('post_id', flat=True).get(pk=response_id)
@@ -410,28 +329,27 @@ def accept(actor: Account, response_id: int) -> PostResponse:
     response = PostResponse.objects.select_related('responder').select_for_update().get(pk=response_id)
     if post.author_id != actor.pk:
         raise DomainError('FORBIDDEN', 'Solo quien publicó puede elegir.', status.HTTP_403_FORBIDDEN)
-    if post.status != Post.Status.OPEN or response.status != PostResponse.Status.PENDING:
+    if post.status != Post.Status.OPEN or response.status != PENDING:
         raise DomainError('STATE', 'Esta postulación ya no se puede aceptar.')
-    if _live_reservation_exists(post):
-        raise DomainError('STATE', 'Ya elegiste a alguien y está pendiente de pago.')
+    if post.starts_at <= timezone.now():
+        raise DomainError('EXPIRED', 'La hora de esta solicitud ya pasó: no se puede aceptar.')
+    if post.price > 0:
+        raise DomainError('PAYMENT_REQUIRED', 'Esta tutoría tiene costo: elige y paga en el mismo paso.',
+                          status.HTTP_409_CONFLICT)
     lock_accounts(actor, response.responder)
     assert_free(actor, post.starts_at, post.ends_at, 'Tú', exclude_post=post)
     assert_free(response.responder, post.starts_at, post.ends_at, _first_name(response.responder), exclude_post=post)
-    if post.price > 0:
-        _require_payments()
-        return _hold(response, post)
     _activate(post, response)
     return response
 
 
 @invalidates_public
-@releases_expired
 @transaction.atomic
 def answer_direct_request(tutor: Account, post_id: int, accepted: bool, *, charge: bool = True) -> PostResponse | None:
     """HU-10: el tutor acepta o rechaza una solicitud que le hicieron directamente.
 
-    Al aceptar con precio, la tutoría queda reservada para el aprendiz hasta que pague.
-    `charge=False` solo lo usa `seed_demo` (datos de ejemplo sin cobro).
+    Al aceptar con precio, la aceptación queda pendiente hasta que el aprendiz pague: la tutoría se
+    agenda cuando Wompi aprueba el pago. `charge=False` solo lo usa `seed_demo` (datos sin cobro).
     """
     post = Post.objects.select_for_update().get(pk=post_id)
     if post.target_tutor_id != tutor.pk:
@@ -439,21 +357,22 @@ def answer_direct_request(tutor: Account, post_id: int, accepted: bool, *, charg
     if post.status != Post.Status.OPEN:
         raise DomainError('STATE', 'Esta solicitud ya fue respondida o venció.')
     now = timezone.now()
+    if accepted and post.starts_at <= now:
+        raise DomainError('EXPIRED', 'La hora de esta solicitud ya pasó: no se puede aceptar.')
     if not accepted:
         PostResponse.objects.create(post=post, responder=tutor, status=PostResponse.Status.REJECTED, responded_at=now)
         post.status = Post.Status.DECLINED
         post.save(update_fields=['status'])
         signals.direct_request_answered.send(sender=Post, post_id=post.pk, accepted=False)
         return None
-    if _live_reservation_exists(post):
-        raise DomainError('STATE', 'Esta solicitud ya tiene una tutoría esperando pago.')
+    if post.responses.filter(status=PENDING).exists():
+        raise DomainError('STATE', 'Ya aceptaste esta solicitud. Falta el pago de la persona que la pidió.')
     lock_accounts(tutor, post.author)
     assert_free(tutor, post.starts_at, post.ends_at, 'Tú')
     assert_free(post.author, post.starts_at, post.ends_at, _first_name(post.author))
     response = PostResponse.objects.create(post=post, responder=tutor)
     if post.price > 0 and charge:
-        _require_payments()
-        return _hold(response, post)
+        return response
     _activate(post, response)
     return response
 
@@ -476,28 +395,45 @@ def withdraw(actor: Account, response_id: int) -> None:
     response = PostResponse.objects.get(pk=response_id)
     if response.responder_id != actor.pk:
         raise DomainError('FORBIDDEN', 'No puedes retirar esta postulación.', status.HTTP_403_FORBIDDEN)
-    if response.status != PostResponse.Status.PENDING:
+    if response.status != PENDING:
         raise DomainError('STATE', 'Solo puedes retirar postulaciones pendientes.')
     response.status = PostResponse.Status.WITHDRAWN
     response.save(update_fields=['status'])
 
 
 @invalidates_public
+@lifecycle.closes_due_sessions  # una clase ya realizada pasa a realizada antes de revisar si se puede retirar
 @transaction.atomic
 def cancel_post(actor: Account, post_id: int) -> None:
     post = Post.objects.select_for_update().get(pk=post_id)
     if post.author_id != actor.pk:
         raise DomainError('FORBIDDEN', 'Solo quien publicó puede retirarla.', status.HTTP_403_FORBIDDEN)
+    now = timezone.now()
+    if post.ends_at <= now:
+        raise DomainError('STATE', 'La clase ya terminó y no se puede retirar.')
+    if post.starts_at <= now:
+        raise DomainError('STATE', 'La clase ya empezó y no se puede retirar.')
     post.status = Post.Status.CANCELLED
-    post.save(update_fields=['status'])
-    # Las reservas sin pagar se sueltan. Si el pago llega después, se devuelve (no hay cupo que confirmar).
-    post.responses.filter(status=AWAITING).update(status=PostResponse.Status.RELEASED, payment_due_at=None)
+    post.cancelled_at = now
+    post.save(update_fields=['status', 'cancelled_at'])
     # Una tutoría ya realizada no se cancela: el historial y la reputación quedan como estaban.
     scheduled = post.sessions.filter(status=TutoringSession.Status.SCHEDULED)
     ids = list(scheduled.values_list('pk', flat=True))
-    scheduled.update(status=TutoringSession.Status.CANCELLED)
+    scheduled.update(status=TutoringSession.Status.CANCELLED, cancelled_at=now)
     if ids:
         signals.sessions_cancelled.send(sender=TutoringSession, session_ids=ids, actor_id=actor.pk)
+
+
+def can_cancel_session(actor: Account, session: TutoringSession, participant: SessionParticipant) -> bool:
+    """Quién puede cancelar la tutoría entera.
+
+    En una clase grupal (más de un cupo) solo el tutor o quien publicó cancela la clase para todos.
+    El aprendiz que no puede asistir entrega su cupo (`leave_offer`) y la clase sigue para los demás.
+    En una tutoría de una sola persona, cualquiera de las dos partes puede cancelarla, como antes.
+    """
+    if session.post.capacity <= 1:
+        return True
+    return participant.role == SessionParticipant.Role.TUTOR or actor.pk == session.post.author_id
 
 
 @invalidates_public
@@ -505,13 +441,20 @@ def cancel_post(actor: Account, post_id: int) -> None:
 @transaction.atomic
 def cancel_session(actor: Account, session_id: int) -> None:
     """HU-13 (Release 2, ya disponible): cancelar libera el horario de todos."""
-    session = TutoringSession.objects.select_for_update().get(pk=session_id)
-    if not session.participants.filter(account=actor).exists():
+    session = TutoringSession.objects.select_for_update().select_related('post').get(pk=session_id)
+    participant = session.participants.filter(account=actor).first()
+    if participant is None:
         raise DomainError('FORBIDDEN', 'No participas en esta tutoría.', status.HTTP_403_FORBIDDEN)
     if session.status == TutoringSession.Status.COMPLETED:
         raise DomainError('STATE', 'Esta tutoría ya se realizó y no se puede cancelar.')
     if session.status == TutoringSession.Status.CANCELLED:
         return
+    if not can_cancel_session(actor, session, participant):
+        raise DomainError('FORBIDDEN', 'Solo el tutor o quien publicó puede cancelar la tutoría. '
+                          'Si no puedes asistir a una clase con cupos, entrega tu cupo.', status.HTTP_403_FORBIDDEN)
+    if session.post.starts_at <= timezone.now():
+        raise DomainError('STATE', 'La tutoría ya empezó y no se puede cancelar.')
     session.status = TutoringSession.Status.CANCELLED
-    session.save(update_fields=['status'])
+    session.cancelled_at = timezone.now()
+    session.save(update_fields=['status', 'cancelled_at'])
     signals.sessions_cancelled.send(sender=TutoringSession, session_ids=[session.pk], actor_id=actor.pk)

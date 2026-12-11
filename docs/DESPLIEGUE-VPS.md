@@ -91,7 +91,7 @@ Los timers ejecutan los comandos dentro del contenedor `api`:
 |---|---|---|
 | `ih-send-notifications` | `send_due_notifications`: correos por Gmail y recordatorios dentro de la app | cada 5 min |
 | `ih-send-payout-emails` | `send_payout_emails`: correos de pagos a tutores y pasa a revisión las solicitudes que ya tienen todas las opiniones | cada 5 min |
-| `ih-sync-payments` | `sync_pending_payments`: libera las reservas de cupo vencidas (sin pago) y confirma con Wompi los pagos pendientes | cada 5 min |
+| `ih-sync-payments` | `sync_pending_payments`: confirma con Wompi los pagos pendientes | cada 5 min |
 | `ih-close-sessions` | `close_sessions`: pasa a "realizada" las tutorías que terminaron | cada 15 min |
 | `ih-backup` | `deploy/backup.sh` | todos los días 03:30 |
 | `ih-monitor` | `deploy/monitor.sh` | cada 5 min |
