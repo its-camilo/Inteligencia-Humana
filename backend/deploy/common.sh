@@ -93,9 +93,9 @@ alert_failure() {
 alert_recovered() {
     _state_read
     if [ "$MONITOR_STATE_STATUS" = "failing" ]; then
-        message="Recuperación: el monitoreo del VPS volvió a OK ($(date -u +%FT%TZ))."
+        message="el monitoreo del VPS volvió a OK ($(date -u +%FT%TZ))."
         echo "RECUPERACIÓN: $message" >&2
-        _alert_deliver "$message"
+        _alert_deliver "Recuperación: $message"
     fi
     _state_write ok ""
 }
