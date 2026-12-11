@@ -7,8 +7,8 @@ set -u
 problems=""
 fail() { problems="$problems; $1"; }
 
-# 1. Los tres servicios deben estar corriendo (y sanos, si tienen health check).
-for service in db api caddy; do
+# 1. Los servicios deben estar corriendo (y sanos, si tienen health check).
+for service in db redis api caddy; do
     state="$(compose ps --format '{{.State}} {{.Health}}' "$service" 2>/dev/null | head -n 1)"
     case "$state" in
         "running healthy"|"running ") ;;

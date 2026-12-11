@@ -3,7 +3,7 @@ from django.utils.cache import patch_cache_control
 from rest_framework import generics
 from rest_framework.response import Response
 
-from config.cache import CATALOG_TTL
+from config.cache import CATALOG_CATEGORIES_KEY, CATALOG_SUBJECTS_KEY, CATALOG_TTL
 
 from .models import Category, Subject
 from .serializers import CategorySerializer, SubjectSerializer
@@ -28,10 +28,10 @@ class CachedCatalogList(generics.ListAPIView):
 class CategoryList(CachedCatalogList):
     queryset = Category.objects.all()
     serializer_class = CategorySerializer
-    cache_key = 'ih:catalog:categories'
+    cache_key = CATALOG_CATEGORIES_KEY
 
 
 class SubjectList(CachedCatalogList):
     queryset = Subject.objects.all()
     serializer_class = SubjectSerializer
-    cache_key = 'ih:catalog:subjects'
+    cache_key = CATALOG_SUBJECTS_KEY

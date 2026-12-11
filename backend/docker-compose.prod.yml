@@ -1,4 +1,4 @@
-# Producción en un VPS: API (Django + gunicorn), PostgreSQL interno y Caddy con HTTPS automático.
+# Producción en un VPS: API (Django + gunicorn), PostgreSQL y Redis internos, Caddy con HTTPS automático.
 # El frontend va aparte (Vercel, ver frontend/vercel.json).
 #
 #   cp .env.prod.example .env.prod      # y completa los valores (el archivo NO se sube al repo)
@@ -24,6 +24,21 @@ services:
       timeout: 5s
       retries: 10
 
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?Define REDIS_PASSWORD en .env.prod}
+    command: ['redis-server', '--appendonly', 'yes', '--requirepass', '${REDIS_PASSWORD:?Define REDIS_PASSWORD en .env.prod}']
+    volumes:
+      - redisdata:/data
+    # Sin "ports": solo la red interna de compose.
+    healthcheck:
+      test: ['CMD-SHELL', 'redis-cli -a "$$REDIS_PASSWORD" ping | grep -q PONG']
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
   api:
     build:
       context: .
@@ -34,6 +49,8 @@ services:
     depends_on:
       db:
         condition: service_healthy
+      redis:
+        condition: service_healthy
     env_file: .env.prod
     environment:
       DEBUG: "false"
@@ -41,6 +58,7 @@ services:
       # Postgres interno: no habla SSL, y la conexión nunca sale del host. Para uno externo, quita esta línea.
       DATABASE_SSL_REQUIRE: "false"
       DATABASE_URL: postgresql://${POSTGRES_USER:-ih}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-inteligencia_humana}
+      REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379/0
       # api, 127.0.0.1 y localhost: los usan los health checks internos de Docker y de Caddy.
       ALLOWED_HOSTS: ${API_DOMAIN:?Define API_DOMAIN en .env.prod},api,127.0.0.1,localhost
       CSRF_TRUSTED_ORIGINS: https://${API_DOMAIN}
@@ -76,6 +94,7 @@ services:
       - caddy_config:/config
 
 volumes:
+  redisdata:
   pgdata:
   payout_evidence:    # fotos y documentos de pagos a tutores: respaldarlo junto con pgdata (ver docs/DESPLIEGUE-VPS.md)
   caddy_data:

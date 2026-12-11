@@ -1,16 +1,18 @@
-"""Caché del servidor (LocMem) para lo que no depende de quién pregunta.
+"""Caché del servidor para lo que no depende de quién pregunta.
 
-- Catálogo (categorías y materias): 1 hora. Cambia solo al cargar el fixture.
+Backend: Redis (`REDIS_URL`) en producción; LocMem en desarrollo y CI sin Redis.
+
+- Catálogo (categorías y materias): 1 hora. Se invalida al cambiar modelos o tras `loaddata catalog`.
 - Listas públicas (cartelera y tutores): 30 segundos, SOLO para peticiones anónimas sin
   `author_id`. Una respuesta autenticada puede ser personalizada, así que nunca se comparte.
 
 Invalidación: todas las listas públicas llevan una versión. Cada mutación que cambia lo que
 se ve en la cartelera o en la búsqueda de tutores cambia esa versión, y las entradas viejas
 dejan de encontrarse. Un token nuevo (no un contador) evita que una versión reciclada revele
-datos viejos cuando LocMem expulsa una clave.
+datos viejos si una entrada expira.
 
-LocMem vive en cada proceso. Con un solo worker de gunicorn (el valor por defecto en Render)
-la invalidación es exacta; con varios procesos, cada uno tendría su propia versión.
+Sin Redis, LocMem vive en cada proceso; con un solo worker de gunicorn la invalidación es exacta.
+Con Redis, la caché y el throttling de DRF se comparten entre procesos.
 """
 import functools
 import hashlib
@@ -25,7 +27,13 @@ from .search import query_words
 
 CATALOG_TTL = 60 * 60
 PUBLIC_LIST_TTL = 30
+CATALOG_CATEGORIES_KEY = 'ih:catalog:categories'
+CATALOG_SUBJECTS_KEY = 'ih:catalog:subjects'
 _VERSION_KEY = 'ih:public:version'
+
+
+def invalidate_catalog() -> None:
+    cache.delete_many([CATALOG_CATEGORIES_KEY, CATALOG_SUBJECTS_KEY])
 
 
 def public_version() -> str:
