@@ -20,6 +20,12 @@ def html_for_row(row: PayoutEmail) -> str:
         return payout_messages.opinion_request(payout, learner).html
     if not key.startswith('payout:'):
         return ''
-    status = key.split(':')[2]
+    parts = key.split(':')
+    if len(parts) < 3:
+        return ''
+    status = parts[2]
+    valid = {s.value for s in PayoutRequest.Status}
+    if status not in valid:
+        return ''
     pending = _pending_opinions(payout) if status == PayoutRequest.Status.PENDING_OPINIONS else 0
     return payout_messages.for_tutor(payout, status, pending).html

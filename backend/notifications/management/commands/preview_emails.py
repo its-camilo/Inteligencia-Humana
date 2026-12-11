@@ -4,6 +4,7 @@ Uso:
   python manage.py preview_emails
   python manage.py preview_emails --output-dir /ruta/salida
 """
+import uuid
 from datetime import timedelta
 from pathlib import Path
 

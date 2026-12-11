@@ -9,7 +9,10 @@ def _brand_context(**extra) -> dict:
     c = {**email_brand.COLORS, 'font_stack': email_brand.FONT_STACK, 'logo_url': email_brand.LOGO_URL}
     c.update(extra)
     tone_key = extra.get('tone', 'scheduled')
-    c['tone_color'] = email_brand.TONE.get(tone_key, email_brand.COLORS['pen'])
+    if tone_key not in email_brand.TONE:
+        tone_key = 'scheduled'
+    c['tone_slug'] = tone_key
+    c['tone_color'] = email_brand.TONE[tone_key]
     c['wall'] = email_brand.COLORS['wall']
     c['paper'] = email_brand.COLORS['paper']
     c['ink'] = email_brand.COLORS['ink']
