@@ -89,8 +89,8 @@ class GmailSender:
             raise GmailError('Respuesta de Google no válida al renovar el token.', retryable=True)
         return self._token
 
-    def send(self, to: str, subject: str, body: str) -> str:
-        """Envía un correo de texto. Devuelve el id del mensaje en Gmail."""
+    def send(self, to: str, subject: str, body: str, *, html_body: str | None = None) -> str:
+        """Envía multipart/alternative (texto plano + HTML opcional). Devuelve el id del mensaje en Gmail."""
         message = EmailMessage()
         try:
             message['From'] = formataddr((SENDER_NAME, settings.GMAIL_SENDER))
@@ -100,6 +100,8 @@ class GmailSender:
         except ValueError:
             raise GmailError('Dirección o asunto no válidos.', retryable=False)
         message.set_content(body)
+        if html_body:
+            message.add_alternative(html_body, subtype='html')
         raw = base64.urlsafe_b64encode(message.as_bytes()).decode('ascii')
 
         for attempt in (1, 2):

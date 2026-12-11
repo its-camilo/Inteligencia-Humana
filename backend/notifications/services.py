@@ -199,11 +199,11 @@ def deliver_due(now=None, limit=200, sender=None) -> Report:
             continue
         try:
             try:
-                subject, body = messages.render(n)
+                subject, body, html_body = messages.render(n)
             except Exception as e:  # noqa: BLE001  un correo con datos raros no debe frenar a los demás
                 log.exception('notifications: no se pudo armar el correo %s', pk)
                 raise gmail.GmailError(f'No se pudo armar el correo: {type(e).__name__}', retryable=False)
-            message_id = sender.send(n.to_email, subject, body)
+            message_id = sender.send(n.to_email, subject, body, html_body=html_body)
         except gmail.GmailAuthError as e:
             # Configuración, no el correo: se devuelve a la cola sin gastar el intento y se corta la corrida.
             Notification.objects.filter(pk=pk).update(status=S.PENDING, attempts=F('attempts') - 1, claimed_at=None)

@@ -14,6 +14,7 @@ from django.utils import timezone
 from notifications import gmail
 from notifications.services import is_demo
 
+from . import payout_email_html
 from .models import PayoutEmail
 
 log = logging.getLogger(__name__)
@@ -55,7 +56,8 @@ def deliver_due(now=None, limit: int = 100, sender=None) -> dict:
             continue
         row = PayoutEmail.objects.get(pk=pk)
         try:
-            message_id = sender.send(row.to_email, row.subject, row.body)
+            html_body = payout_email_html.html_for_row(row)
+            message_id = sender.send(row.to_email, row.subject, row.body, html_body=html_body or None)
         except gmail.GmailAuthError as e:
             # Credenciales malas: no tiene sentido gastar intentos de todos los correos.
             PayoutEmail.objects.filter(pk=pk).update(status=S.PENDING, last_error=str(e)[:200],

@@ -48,10 +48,10 @@ class FakeSender:
     def __init__(self, errors=()):
         self.sent, self._errors = [], list(errors)
 
-    def send(self, to, subject, body):
+    def send(self, to, subject, body, *, html_body=None):
         if self._errors:
             raise self._errors.pop(0)
-        self.sent.append((to, subject, body))
+        self.sent.append((to, subject, body, html_body))
         return f'msg-{len(self.sent)}'
 
 
