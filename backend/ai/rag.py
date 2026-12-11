@@ -44,6 +44,7 @@ Responde en español, en máximo 3 frases. Usa SOLO los datos de "datos". Reglas
 Responde SOLO un objeto JSON con estas claves:
   "answer": texto breve para la persona,
   "picks": lista (máximo 5) de los mejores resultados, cada uno {{"kind": "tutor" o "offer", "id": id exacto de "datos", "why": motivo breve}}.
+- En answer no escribas IDs numéricos ni el campo id: usa solo nombres, materias y horarios de datos. Los IDs solo van en picks.
 Hoy es {today}.'''
 
 # Palabras que pueden empezar frase o ir en mayúscula sin ser nombres.

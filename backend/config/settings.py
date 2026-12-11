@@ -181,6 +181,7 @@ OPENROUTER_API_KEY = os.getenv('OPENROUTER_API_KEY', '')
 OPENROUTER_BASE_URL = os.getenv('OPENROUTER_BASE_URL', 'https://openrouter.ai/api/v1')
 OPENROUTER_MODEL = os.getenv('OPENROUTER_MODEL', 'openrouter/free')
 OPENROUTER_TIMEOUT_SECONDS = int(os.getenv('OPENROUTER_TIMEOUT_SECONDS', '20'))
+OPENROUTER_MAX_TOKENS = int(os.getenv("OPENROUTER_MAX_TOKENS", "600"))
 
 # Correos de recordatorio por Gmail API (app notifications). Sin estas cuatro variables los correos quedan
 # en cola y no se envía nada. El refresh token es un secreto: solo por entorno, nunca en el repo ni en logs.
