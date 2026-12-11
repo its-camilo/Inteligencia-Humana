@@ -12,7 +12,7 @@ import s from './AssistantPage.module.css';
 const EXAMPLES = [
   'Tutor de cálculo mañana en la tarde',
   'Cancela mi tutoría de física',
-  'Publica una clase de cálculo mañana a las 3 de la tarde por 1 hora gratis virtual',
+  'Publica una clase de cálculo mañana a las 3 de la tarde por 1 hora a 20000 pesos virtual',
   'Agrega a Ana a favoritos',
 ];
 
