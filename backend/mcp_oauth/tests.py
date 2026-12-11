@@ -9,6 +9,9 @@ from urllib.parse import parse_qs, urlparse
 
 from django.contrib.auth import get_user_model
 from django.test import Client, TestCase, override_settings
+from rest_framework_simplejwt.tokens import UntypedToken
+
+from accounts import services
 
 from .models import OAuthClient
 from .pkce import verify_pkce
@@ -43,12 +46,33 @@ class OAuthFlowTests(TestCase):
         r = self.client.get('/.well-known/oauth-authorization-server')
         self.assertEqual(r.status_code, 200)
         data = r.json()
+        self.assertEqual(data['issuer'], 'http://testserver')
+        self.assertFalse(data['issuer'].endswith('/'))
         self.assertEqual(data['code_challenge_methods_supported'], ['S256'])
         self.assertIn('authorization_code', data['grant_types_supported'])
 
         pr = self.client.get('/.well-known/oauth-protected-resource/mcp')
         self.assertEqual(pr.status_code, 200)
-        self.assertEqual(pr.json()['resource'], 'http://testserver/mcp')
+        pr_data = pr.json()
+        self.assertEqual(pr_data['resource'], 'http://testserver/mcp')
+        self.assertEqual(pr_data['authorization_servers'], ['http://testserver'])
+
+    def test_access_without_iss_accepted_when_mcp_issuer_configured(self):
+        """MCP_OAUTH_ISSUER no debe forzar validación de `iss` en JWT de la web."""
+        from django.conf import settings
+
+        self.assertEqual(settings.MCP_OAUTH_ISSUER, 'http://testserver')
+        self.assertNotIn('ISSUER', settings.SIMPLE_JWT)
+
+        access = services.tokens_for(self.user)['access']
+        payload = UntypedToken(access).payload
+        self.assertIsNone(payload.get('iss'))
+
+        authed = Client()
+        authed.defaults['HTTP_AUTHORIZATION'] = f'Bearer {access}'
+        me = authed.get('/api/accounts/me/')
+        self.assertEqual(me.status_code, 200)
+        self.assertEqual(me.json()['id'], str(self.user.pk))
 
     def test_dynamic_registration_rejects_bad_redirect(self):
         r = self.client.post(

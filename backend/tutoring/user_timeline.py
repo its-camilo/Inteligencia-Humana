@@ -55,10 +55,20 @@ def _money(n: int) -> str:
     return f'$ {n:,}'.replace(',', '.')
 
 
+def _finish_sentence(text: str) -> str:
+    """Un solo punto final (las horas en es-CO ya traen «a. m.» / «p. m.»)."""
+    text = text.rstrip()
+    if text.endswith('..'):
+        return text[:-1]
+    if not text.endswith('.'):
+        return f'{text}.'
+    return text
+
+
 def _add(events: list[dict], at: datetime | None, kind: str, text: str) -> None:
     if at is None:
         return
-    events.append({'at': at.isoformat(), 'kind': kind, 'text': text})
+    events.append({'at': at.isoformat(), 'kind': kind, 'text': _finish_sentence(text)})
 
 
 def _range_label(starts_at: datetime, ends_at: datetime, *, with_year: bool = True) -> str:

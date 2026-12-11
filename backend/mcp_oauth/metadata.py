@@ -7,7 +7,7 @@ from .conf import SCOPE_READ, issuer_url, resource_url
 def authorization_server_metadata() -> dict:
     base = issuer_url()
     return {
-        'issuer': f'{base}/',
+        'issuer': base,
         'authorization_endpoint': f'{base}/oauth/authorize',
         'token_endpoint': f'{base}/oauth/token',
         'registration_endpoint': f'{base}/oauth/register',
@@ -23,7 +23,7 @@ def authorization_server_metadata() -> dict:
 def protected_resource_metadata() -> dict:
     return {
         'resource': resource_url(),
-        'authorization_servers': [f'{issuer_url()}/'],
+        'authorization_servers': [issuer_url()],
         'scopes_supported': [SCOPE_READ],
         'bearer_methods_supported': ['header'],
         'resource_name': 'Inteligencia Humana MCP',

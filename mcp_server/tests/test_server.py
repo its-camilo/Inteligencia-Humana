@@ -26,6 +26,24 @@ class McpToolsTests(unittest.IsolatedAsyncioTestCase):
             for bad in forbidden:
                 self.assertNotIn(bad, lowered)
 
+    async def test_quien_soy_maps_institutional_email(self):
+        mcp = create_server()
+        tool = mcp._tool_manager.get_tool('quien_soy')
+        assert tool is not None
+        mock_client = unittest.mock.MagicMock()
+        mock_client.get = AsyncMock(
+            return_value={
+                'id': '1',
+                'institutional_email': 'a@unal.edu.co',
+                'full_name': 'Ana',
+                'faculty': 'Ingeniería',
+                'active_role': 'LEARNER',
+            }
+        )
+        with patch('mcp_server.server._client', return_value=mock_client):
+            result = await tool.run({})
+        self.assertIn('a@unal.edu.co', result)
+
     async def test_quien_soy_without_token_raises(self):
         mcp = create_server()
         tool = mcp._tool_manager.get_tool('quien_soy')

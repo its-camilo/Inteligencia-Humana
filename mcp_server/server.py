@@ -50,7 +50,7 @@ def create_server() -> FastMCP:
     issuer = MCP_OAUTH_ISSUER or 'http://127.0.0.1:8000'
     resource = MCP_RESOURCE_URL or f'{issuer.rstrip("/")}/mcp'
     auth = AuthSettings(
-        issuer_url=AnyHttpUrl(issuer if issuer.endswith('/') else f'{issuer}/'),
+        issuer_url=AnyHttpUrl(issuer.rstrip('/')),
         resource_server_url=AnyHttpUrl(resource),
         validate_token_resource=False,
         required_scopes=None,
@@ -188,7 +188,7 @@ def create_server() -> FastMCP:
             raise ToolError('Respuesta inesperada de la API.')
         return _dump({
             'id': data.get('id'),
-            'email': data.get('email'),
+            'email': data.get('institutional_email') or data.get('email'),
             'full_name': data.get('full_name'),
             'faculty': data.get('faculty'),
             'active_role': data.get('active_role'),

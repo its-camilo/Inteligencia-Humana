@@ -45,6 +45,15 @@ class UserTimelineTests(APITestCase):
         times = [e['at'] for e in events]
         self.assertEqual(times, sorted(times))
 
+    def test_event_texts_avoid_double_terminal_period(self):
+        events = self.fetch(self.learner).data['events']
+        self.assertGreater(len(events), 0)
+        for event in events:
+            text = event['text']
+            self.assertFalse(text.endswith('..'), text)
+            self.assertNotIn('a. m..', text)
+            self.assertNotIn('p. m..', text)
+
     def test_cancelled_by_shows_name_in_second_person(self):
         services.cancel_session(self.learner, self.session.pk)
         data = self.fetch(self.tutor).data
