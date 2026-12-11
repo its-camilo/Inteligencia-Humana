@@ -132,7 +132,7 @@ export function createGoogleCalendar(clientId: string | undefined): CalendarPort
       return guard(async () => {
         const calendarId = await ensureTutoriasCalendar(http, calendarIds, account);
         const { status, event } = await syncEvent(http, calendarId, e.id, toBody(e));
-        if (event.htmlLink) marks.save(account, e.sessionId, event.htmlLink);
+        if (event.htmlLink) marks.save(account, e.sessionId, event.htmlLink, e.startsAt);
         return { status, link: event.htmlLink, meetLink: event.hangoutLink };
       });
     },
@@ -151,6 +151,8 @@ export function createGoogleCalendar(clientId: string | undefined): CalendarPort
     },
 
     syncedLink: (sessionId, account) => marks.link(account, sessionId),
+
+    syncedStartsAt: (sessionId, account) => marks.startsAt(account, sessionId),
 
     forgetAccess() {
       vault.clear();

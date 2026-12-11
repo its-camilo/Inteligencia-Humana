@@ -5,6 +5,7 @@ import { usePendingCount } from '@/application/usePendingCount';
 import { useUnreadNotifications } from '@/application/useUnreadNotifications';
 import { ButtonLink } from '@/ui/components/controls';
 import { firstName } from '@/ui/lib/format';
+import { CalendarSyncBanner } from './CalendarSyncBanner';
 import { RouteBoundary } from './RouteBoundary';
 import s from './AppLayout.module.css';
 
@@ -75,6 +76,7 @@ export function AppLayout() {
       </header>
 
       <main id="contenido" className={s.main}>
+        <div className="container">{account ? <CalendarSyncBanner /> : null}</div>
         <RouteBoundary resetKey={pathname}>
           <Suspense fallback={<p className={s.loading} role="status">Cargando…</p>}>
             <Outlet />

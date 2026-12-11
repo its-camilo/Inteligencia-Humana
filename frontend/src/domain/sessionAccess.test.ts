@@ -45,3 +45,8 @@ test('nadie cancela una tutoría que ya empezó o ya terminó', () => {
   assert.equal(canCancelSession(cancelSession({ myRole: 'TUTOR', status: 'COMPLETED' }), 'tutor-1', NOW), false);
   assert.equal(canCancelSession(cancelSession({ myRole: 'TUTOR', status: 'CANCELLED' }), 'tutor-1', NOW), false);
 });
+
+test('nadie cancela dentro de los 15 minutos previos al inicio', () => {
+  const insideWindow = '2026-12-09T09:12:00-05:00';
+  assert.equal(canCancelSession(cancelSession({ myRole: 'TUTOR', startsAt: insideWindow }), 'tutor-1', NOW), false);
+});

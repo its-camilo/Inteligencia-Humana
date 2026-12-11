@@ -3,8 +3,8 @@ import { Button, Notice } from './controls';
 import s from './CalendarAutoSync.module.css';
 
 /**
- * Avisos de la sincronización con Google Calendar. No tiene controles: la sincronización corre sola en las
- * cuentas que entraron con Google. Solo aparece cuando hay algo que decir, y nunca bloquea la página.
+ * Avisos de la sincronización con Google Calendar. La sincronización corre sola cuando hay permiso.
+ * Solo aparece cuando hay algo que decir.
  */
 export function CalendarAutoSync({ state }: { state: AutoSyncState }) {
   if (!state.active) return null;
