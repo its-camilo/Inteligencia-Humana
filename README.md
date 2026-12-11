@@ -76,4 +76,6 @@ Las filas indican la release de cada historia.
 
 Despliegue en un VPS arm64 con Docker, Postgres y Caddy (HTTPS): [docs/DESPLIEGUE-VPS.md](docs/DESPLIEGUE-VPS.md).
 
+Servidor MCP (solo lectura, OAuth + `/mcp`): [docs/MCP.md](docs/MCP.md).
+
 Decisiones y diferencias entre entregas: [REVISION-REPOSITORIO.md](REVISION-REPOSITORIO.md).
