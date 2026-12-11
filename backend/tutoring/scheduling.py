@@ -143,7 +143,8 @@ def leave_offer(actor: Account, post_id: int) -> None:
         else:
             session.status = TutoringSession.Status.CANCELLED  # sin aprendices no queda tutoría que agendar
             session.cancelled_at = now
-            session.save(update_fields=['status', 'cancelled_at'])
+            session.cancelled_by = actor
+            session.save(update_fields=['status', 'cancelled_at', 'cancelled_by'])
             signals.sessions_cancelled.send(sender=TutoringSession, session_ids=[session.pk], actor_id=actor.pk)
     signals.seat_given_up.send(sender=PostResponse, account_id=actor.pk,
                                response_ids=[r.pk for r in responses],

@@ -108,9 +108,14 @@ class ReservationResultSerializer(serializers.ModelSerializer):
 
 class MyResponseSerializer(PostResponseViewSerializer):
     post = serializers.SerializerMethodField()
+    status_changed_at = serializers.SerializerMethodField()
 
     class Meta(PostResponseViewSerializer.Meta):
-        fields = PostResponseViewSerializer.Meta.fields + ['post']
+        fields = PostResponseViewSerializer.Meta.fields + ['post', 'status_changed_at']
+
+    def get_status_changed_at(self, obj):
+        at = obj.responded_at or obj.created_at
+        return at.isoformat() if at else None
 
     def get_post(self, obj):
         return PostViewSerializer(self.context['posts'][obj.post_id]).data
@@ -136,12 +141,17 @@ class SessionViewSerializer(serializers.ModelSerializer):
     pending_reschedule = serializers.SerializerMethodField()
     my_review = serializers.SerializerMethodField()
     payment_required = serializers.SerializerMethodField()
+    timeline = serializers.SerializerMethodField()
 
     class Meta:
         model = TutoringSession
         fields = ['id', 'post_id', 'participants', 'place_or_link', 'status', 'created_at',
                   'completed_at', 'completion', 'post', 'counterparts', 'my_role', 'i_confirmed',
-                  'pending_reschedule', 'my_review', 'payment_required']
+                  'pending_reschedule', 'my_review', 'payment_required', 'timeline']
+
+    def get_timeline(self, obj):
+        timelines = self.context.get('timelines') or {}
+        return timelines.get(str(obj.pk))
 
     def get_payment_required(self, obj) -> bool:
         """Para el aprendiz real que aún no pagó: no hay calendario, chat ni reprogramación (ver payments/guard.py).

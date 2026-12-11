@@ -141,6 +141,8 @@ export interface PostResponse {
   status: ResponseStatus;
   createdAt: ISODateTime;
   respondedAt?: ISODateTime;
+  /** Último cambio de estado (desde /responses/mine/). */
+  statusChangedAt?: ISODateTime;
 }
 
 /** Lo que devuelve postularse a una solicitud o tomar un cupo gratis de una oferta. */
@@ -168,6 +170,20 @@ export interface TutoringSession {
   createdAt: ISODateTime;
 }
 
+/** Línea de tiempo de una tutoría en Historial (solo pasadas/canceladas en /sessions/mine/). */
+export interface SessionTimelineEvent {
+  at: ISODateTime;
+  kind: string;
+  text: string;
+}
+
+export interface SessionTimeline {
+  scheduledLabel: string;
+  subjectName: string;
+  tutorLabel: string;
+  events: SessionTimelineEvent[];
+}
+
 /** Publicación enriquecida para pintar en la UI. */
 export interface PostView extends Post {
   author: PublicAccount;
@@ -193,6 +209,7 @@ export interface SessionView extends TutoringSession {
   post: PostView;
   counterparts: SessionCounterpart[];
   myRole: ParticipantRole;
+  timeline?: SessionTimeline | null;
   /**
    * Aprendiz real con una tutoría de precio aún sin pagar: no hay calendario, chat ni reprogramación.
    * Lo calcula el backend (payments/guard.py). Sin la marca se trata como abierta.

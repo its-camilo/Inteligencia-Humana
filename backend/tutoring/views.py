@@ -14,7 +14,7 @@ from payments.guard import payment_pending_ids
 from reviews.models import Review
 from reviews.stats import rating_annotations
 
-from . import chat, lifecycle, scheduling, services
+from . import chat, lifecycle, scheduling, services, user_timeline
 from .services import offer_author_rejected, on_board
 from .models import (Post, PostResponse, RescheduleProposal, TutoringSession, WaitlistEntry,
                      completed_as_tutor)
@@ -199,8 +199,24 @@ class MySessions(APIView):
         posts = posts_by_id(s.post_id for s in qs)
         sessions = sorted(qs, key=lambda s: posts[s.post_id].starts_at)
         pending = payment_pending_ids([s.pk for s in sessions], request.user)  # sin pago, sin calendario ni chat
-        context = {'request': request, 'posts': posts, 'payment_pending': pending}
+        past = [s for s in sessions if s.status != TutoringSession.Status.SCHEDULED]
+        timelines = user_timeline.timelines_for_sessions(past, request.user) if past else {}
+        context = {'request': request, 'posts': posts, 'payment_pending': pending, 'timelines': timelines}
         return Response(SessionViewSerializer(sessions, many=True, context=context).data)
+
+
+class SessionTimeline(APIView):
+    """GET /sessions/<id>/timeline/ — línea de tiempo de la tutoría para quien participa."""
+
+    permission_classes = [permissions.IsAuthenticated]
+
+    def get(self, request, pk):
+        session = get_object_or_404(
+            TutoringSession.objects.select_related('post__subject', 'post__author', 'post__target_tutor', 'cancelled_by')
+            .prefetch_related('participants__account'),
+            pk=pk, participants__account=request.user,
+        )
+        return Response(user_timeline.session_timeline(session, request.user))
 
 
 class SessionCancel(APIView):
