@@ -7,6 +7,8 @@ frontend/src/domain/rules.ts (el front avisa rápido, el backend garantiza).
 Un cupo con precio no se aparta mientras la persona paga. Solo se confirma cuando Wompi aprueba el pago
 (`confirm_paid_seat`), revisando cupo y horario en ese momento.
 """
+from datetime import timedelta
+
 from django.db import transaction
 from django.utils import timezone
 from rest_framework import status
@@ -19,10 +21,11 @@ from config.cache import invalidates_public
 from config.errors import DomainError
 
 from . import lifecycle, signals
-from .limits import CAPACITY_MAX
+from .limits import APPLY_DEADLINE_MINUTES, CAPACITY_MAX
 from .models import Post, PostResponse, SessionParticipant, TutoringSession, WaitlistEntry
 
 MAX_OFFER_CAPACITY = CAPACITY_MAX
+APPLY_DEADLINE = timedelta(minutes=APPLY_DEADLINE_MINUTES)
 # Ofertas de un tutor al que la administración rechazó. Salen de cartelera y búsquedas; si lo aprueban de nuevo, vuelven.
 REJECTED_TUTOR_OFFER = Q(type=Post.Type.OFFER, author__tutor_profile__approval_status=TutorProfile.Approval.REJECTED)
 
@@ -41,6 +44,24 @@ ACCEPTED = PostResponse.Status.ACCEPTED
 
 def expire_old_posts() -> None:
     Post.objects.filter(status=Post.Status.OPEN, starts_at__lt=timezone.now()).update(status=Post.Status.EXPIRED)
+
+
+def assert_apply_open(post: Post) -> None:
+    """No se aceptan postulaciones ni cupos en los últimos 30 minutos antes del inicio."""
+    now = timezone.now()
+    if post.starts_at <= now:
+        raise DomainError('CLOSED', 'Esta publicación ya no recibe respuestas.')
+    assert_apply_window(post)
+
+
+def assert_apply_window(post: Post) -> None:
+    """Solo el margen de 30 minutos (la publicación ya debe ser futura)."""
+    if post.starts_at - timezone.now() < APPLY_DEADLINE:
+        raise DomainError(
+            'APPLY_CLOSED',
+            'Ya no se aceptan postulaciones ni cupos con menos de 30 minutos para el inicio.',
+            status.HTTP_409_CONFLICT,
+        )
 
 
 def validate_post(data: dict) -> None:
@@ -73,6 +94,12 @@ def create_direct_request(author: Account, tutor: Account, data: dict) -> Post:
     """HU-08: pedirle la tutoría a un tutor concreto, dentro de su disponibilidad."""
     data = {**data, 'type': Post.Type.REQUEST, 'capacity': 1}
     validate_post(data)
+    if data['starts_at'] - timezone.now() < APPLY_DEADLINE:
+        raise DomainError(
+            'APPLY_CLOSED',
+            'Ya no se pueden pedir tutorías con menos de 30 minutos para el inicio.',
+            status.HTTP_409_CONFLICT,
+        )
     if tutor.pk == author.pk:
         raise DomainError('OWN_PROFILE', 'No puedes pedirte una tutoría a ti mismo.')
     profile = tutor.tutor_profile
@@ -145,8 +172,9 @@ def respond(actor: Account, post_id: int, message: str, *, charge: bool = True) 
     post = Post.objects.select_for_update().get(pk=post_id)
     if post.author_id == actor.pk:
         raise DomainError('OWN_POST', 'Es tu publicación.')  # BR-08
-    if post.status != Post.Status.OPEN or post.target_tutor_id or post.starts_at <= timezone.now():
+    if post.status != Post.Status.OPEN or post.target_tutor_id:
         raise DomainError('CLOSED', 'Esta publicación ya no recibe respuestas.')
+    assert_apply_open(post)
     if offer_author_rejected(post):
         raise DomainError('CLOSED', 'Esta publicación ya no recibe respuestas.')
     if post.type == Post.Type.REQUEST and not actor.is_active_tutor:
@@ -197,8 +225,12 @@ def seat_blocker(post: Post, learner: Account, response: PostResponse | None = N
     Solicitud: `response` es la postulación o aceptación del tutor, y la persona que paga es quien la pidió.
     """
     now = timezone.now()
-    if post.status in (Post.Status.CANCELLED, Post.Status.EXPIRED, Post.Status.DECLINED) or post.starts_at <= now:
+    if post.status in (Post.Status.CANCELLED, Post.Status.EXPIRED, Post.Status.DECLINED):
         return DomainError('CLOSED', 'Esta publicación ya no recibe respuestas.', status.HTTP_409_CONFLICT)
+    try:
+        assert_apply_open(post)
+    except DomainError as error:
+        return error
     if offer_author_rejected(post):
         return DomainError('CLOSED', 'Esta publicación ya no recibe respuestas.', status.HTTP_409_CONFLICT)
     if post.type == Post.Type.OFFER:
@@ -266,6 +298,7 @@ def enroll_learner(post: Post, learner: Account, message: str = '') -> PostRespo
 
     Quien llama ya validó el cruce de horarios y bloqueó las cuentas (ver `respond` y la lista de espera).
     """
+    assert_apply_open(post)
     response = PostResponse.objects.create(post=post, responder=learner, message=message)
     _activate(post, response)
     return response
@@ -333,6 +366,7 @@ def accept(actor: Account, response_id: int) -> PostResponse:
         raise DomainError('STATE', 'Esta postulación ya no se puede aceptar.')
     if post.starts_at <= timezone.now():
         raise DomainError('EXPIRED', 'La hora de esta solicitud ya pasó: no se puede aceptar.')
+    assert_apply_window(post)
     if post.price > 0:
         raise DomainError('PAYMENT_REQUIRED', 'Esta tutoría tiene costo: elige y paga en el mismo paso.',
                           status.HTTP_409_CONFLICT)
@@ -357,8 +391,10 @@ def answer_direct_request(tutor: Account, post_id: int, accepted: bool, *, charg
     if post.status != Post.Status.OPEN:
         raise DomainError('STATE', 'Esta solicitud ya fue respondida o venció.')
     now = timezone.now()
-    if accepted and post.starts_at <= now:
-        raise DomainError('EXPIRED', 'La hora de esta solicitud ya pasó: no se puede aceptar.')
+    if accepted:
+        if post.starts_at <= now:
+            raise DomainError('EXPIRED', 'La hora de esta solicitud ya pasó: no se puede aceptar.')
+        assert_apply_window(post)
     if not accepted:
         PostResponse.objects.create(post=post, responder=tutor, status=PostResponse.Status.REJECTED, responded_at=now)
         post.status = Post.Status.DECLINED

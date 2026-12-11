@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { isOnBoard, validatePostDraft, type PostDraft } from './rules.ts';
+import { applyWindowOpen, isOnBoard, validatePostDraft, type PostDraft } from './rules.ts';
+import type { Post } from './types.ts';
 
 // Lunes 14 de diciembre de 2026, 10:00. La sesión de prueba es el día siguiente, así que es futura.
 const NOW = new Date(2026, 11, 14, 10, 0);
@@ -41,6 +42,13 @@ test('una solicitud siempre es para una persona', () => {
 test('un precio fuera de rango no afecta a los demás campos válidos', () => {
   const errors = validatePostDraft(base({ price: 900 }), NOW);
   assert.deepEqual(Object.keys(errors), ['price']);
+});
+
+test('no se aceptan postulaciones con menos de 30 minutos para el inicio', () => {
+  const post = { startsAt: new Date(NOW.getTime() + 20 * 60_000).toISOString() } as Pick<Post, 'startsAt'>;
+  assert.equal(applyWindowOpen(post, NOW).ok, false);
+  const ok = { startsAt: new Date(NOW.getTime() + 45 * 60_000).toISOString() } as Pick<Post, 'startsAt'>;
+  assert.equal(applyWindowOpen(ok, NOW).ok, true);
 });
 
 test('las ofertas de un tutor rechazado salen de la cartelera; sus solicitudes no', () => {

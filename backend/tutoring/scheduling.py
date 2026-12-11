@@ -178,10 +178,10 @@ def promote_waitlist(post: Post) -> list[WaitlistEntry]:
             services.lock_accounts(entry.account, post.author)
             services.assert_free(entry.account, post.starts_at, post.ends_at, 'Tú')
             services.assert_free(post.author, post.starts_at, post.ends_at, 'El tutor', exclude_post=post)
+            services.enroll_learner(post, entry.account)
         except DomainError:
             entry.status = WaitlistEntry.Status.SKIPPED
         else:
-            services.enroll_learner(post, entry.account)
             signals.waitlist_promoted.send(sender=WaitlistEntry, post_id=post.pk, account_id=entry.account_id)
             entry.status = WaitlistEntry.Status.PROMOTED
             promoted.append(entry)
@@ -197,8 +197,9 @@ def join_waitlist(actor: Account, post_id: int) -> WaitlistEntry:
         raise DomainError('NOT_OFFER', 'La lista de espera es solo para clases con cupo.')
     if post.author_id == actor.pk:
         raise DomainError('OWN_POST', 'Es tu publicación.')
-    if post.status not in (Post.Status.OPEN, Post.Status.FULL) or post.starts_at <= timezone.now():
+    if post.status not in (Post.Status.OPEN, Post.Status.FULL):
         raise DomainError('CLOSED', 'Esta clase ya no recibe personas.')
+    services.assert_apply_open(post)
     if services.seats_taken(post) < post.capacity:
         raise DomainError('HAS_SEATS', 'Todavía hay cupo: tómalo directamente.')
     if post.responses.filter(responder=actor, status=PostResponse.Status.ACCEPTED).exists():

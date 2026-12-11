@@ -132,9 +132,10 @@ def send_due_reminders(now=None, account: Account | None = None) -> int:
     created = 0
     for session in sessions.prefetch_related('participants'):
         start = session.post.starts_at
-        # 24 h: solo si falta cerca de un día; una tutoría agendada con 3 h de margen no recibe "es mañana".
+        # 24 h: ventana estrecha alrededor de «falta un día»; quien se une después no recibe un recordatorio tardío.
         kinds = []
-        if start - now >= timedelta(hours=24) - REMINDER_24H_WINDOW:
+        until = start - now
+        if timedelta(hours=22) < until <= timedelta(hours=24):
             kinds.append((K.REMINDER_24H, 'Tu tutoría es mañana'))
         if start - now <= timedelta(hours=1):
             kinds.append((K.REMINDER_1H, 'Tu tutoría empieza en menos de una hora'))

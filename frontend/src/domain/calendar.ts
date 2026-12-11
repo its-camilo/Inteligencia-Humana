@@ -63,14 +63,27 @@ export function sessionToEvent(session: SessionView, appUrl: string): CalendarEv
 export interface CalendarSyncPlan {
   /** Programadas y futuras que aún no están en este calendario. */
   create: SessionView[];
+  /** Programadas, ya sincronizadas, pero con horario distinto al guardado (reprogramación). */
+  update: SessionView[];
   /** Canceladas que sí están en este calendario. */
   remove: SessionView[];
 }
 
 /** Qué falta sincronizar. Pura: el adaptador decide si puede hacerlo sin pedir permiso. */
-export function planCalendarSync(sessions: SessionView[], isSynced: (sessionId: string) => boolean, nowMs: number): CalendarSyncPlan {
+export function planCalendarSync(
+  sessions: SessionView[],
+  isSynced: (sessionId: string) => boolean,
+  syncedStartsAt: (sessionId: string) => string | null,
+  nowMs: number,
+): CalendarSyncPlan {
+  const future = (x: SessionView) => x.status === 'SCHEDULED' && Date.parse(x.post.startsAt) > nowMs;
   return {
-    create: sessions.filter((x) => x.status === 'SCHEDULED' && Date.parse(x.post.startsAt) > nowMs && !isSynced(x.id)),
+    create: sessions.filter((x) => future(x) && !isSynced(x.id)),
+    update: sessions.filter((x) => {
+      if (!future(x) || !isSynced(x.id)) return false;
+      const saved = syncedStartsAt(x.id);
+      return saved !== null && saved !== x.post.startsAt;
+    }),
     remove: sessions.filter((x) => x.status === 'CANCELLED' && isSynced(x.id)),
   };
 }

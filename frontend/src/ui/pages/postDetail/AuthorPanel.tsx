@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { useRepositories } from '@/application/RepositoriesContext';
 import { useSession } from '@/application/SessionContext';
 import { useAction } from '@/application/useAsync';
+import { applyWindowOpen } from '@/domain/rules';
 import type { PostResponseView, PostView } from '@/domain/types';
 import { Avatar, Button, Notice } from '@/ui/components/controls';
 import { usePostCheckout } from '@/ui/hooks/usePostCheckout';
@@ -20,6 +21,7 @@ export function AuthorPanel({ post, responses, onChange }: { post: PostView; res
   const isOffer = post.type === 'OFFER';
   const paid = post.price > 0;
   const accepted = responses.find((r) => r.status === 'ACCEPTED');
+  const apply = applyWindowOpen(post);
 
   if (!account) return null;
 
@@ -54,7 +56,7 @@ export function AuthorPanel({ post, responses, onChange }: { post: PostView; res
                 </div>
               </div>
               {r.message ? <p className={s.message}>{r.message}</p> : null}
-              {!isOffer && r.status === 'PENDING' && post.status === 'OPEN' && !accepted ? (
+              {!isOffer && r.status === 'PENDING' && post.status === 'OPEN' && !accepted && apply.ok ? (
                 confirming === r.id ? (
                   <div className={s.confirm}>
                     <p>
@@ -76,7 +78,10 @@ export function AuthorPanel({ post, responses, onChange }: { post: PostView; res
                     Elegir a {firstName(r.responder.fullName)}
                   </Button>
                 )
-              ) : r.status === 'REJECTED' ? <p className={s.muted}>No elegida</p> : null}
+              ) : r.status === 'REJECTED' ? <p className={s.muted}>No elegida</p>
+              : !isOffer && r.status === 'PENDING' && post.status === 'OPEN' && !accepted && !apply.ok ? (
+                <p className={s.muted}>{apply.reason}</p>
+              ) : null}
             </li>
           ))}
         </ul>
@@ -85,7 +90,7 @@ export function AuthorPanel({ post, responses, onChange }: { post: PostView; res
       {accept.error ? <Notice tone="error">{accept.error}</Notice> : null}
       {payment.error ? <Notice tone="error">{payment.error}</Notice> : null}
       {accepted && !isOffer ? (
-        <Notice tone="success">Tutoría agendada. En <Link to="/mis-tutorias">Mis tutorías</Link> puedes llevarla a tu Google Calendar e invitar a quien elegiste.</Notice>
+        <Notice tone="success">Tutoría agendada. En <Link to="/mis-tutorias">Mis tutorías</Link> aparece y se sincroniza sola con tu Google Calendar cuando tienes el permiso conectado.</Notice>
       ) : null}
 
       {post.status === 'OPEN' ? (
