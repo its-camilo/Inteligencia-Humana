@@ -6,7 +6,7 @@ from catalog.serializers import CategorySerializer, SubjectSerializer
 from payments.guard import payment_pending_ids
 from reviews.serializers import MyReviewSerializer
 
-from .limits import CAPACITY_MAX, CAPACITY_MIN, PRICE_MAX, PRICE_MIN
+from .limits import CAPACITY_MAX, CAPACITY_MIN, PRICE_MAX, validate_publish_price
 from .models import (Post, PostResponse, RescheduleProposal, SessionMessage, SessionParticipant,
                      TutoringSession, WaitlistEntry)
 
@@ -19,10 +19,20 @@ def _money(n: int) -> str:
 class PostInputSerializer(serializers.ModelSerializer):
     """Lo que llega al publicar (BR-03: todos estos campos son obligatorios).
 
-    Precio: entre PRICE_MIN y PRICE_MAX pesos, total de la sesión. Cupo: de 1 a 40 en una oferta.
+    Precio: 0 (gratuita) o entre 2.000 y 500.000 COP, total de la sesión. Cupo: de 1 a 40 en una oferta.
     Estos límites solo se revisan al recibir datos nuevos: lo que ya está guardado se sigue leyendo.
     """
     subject_id = serializers.PrimaryKeyRelatedField(source='subject', queryset=Subject.objects.all())
+
+    def validate_price(self, value: int) -> int:
+        try:
+            validate_publish_price(value)
+        except Exception as exc:
+            from config.errors import DomainError
+            if isinstance(exc, DomainError):
+                raise serializers.ValidationError(exc.detail) from exc
+            raise
+        return value
 
     class Meta:
         model = Post
@@ -32,9 +42,8 @@ class PostInputSerializer(serializers.ModelSerializer):
             'place': {'required': False, 'allow_blank': True},
             'description': {'required': False, 'allow_blank': True},
             'price': {
-                'min_value': PRICE_MIN, 'max_value': PRICE_MAX,
+                'min_value': 0, 'max_value': PRICE_MAX,
                 'error_messages': {
-                    'min_value': f'El precio mínimo es ${_money(PRICE_MIN)} COP.',
                     'max_value': f'El precio máximo es ${_money(PRICE_MAX)} COP.',
                     'invalid': 'El precio debe ser un monto entero en pesos.',
                 },

@@ -133,12 +133,26 @@ export function PublishPage() {
           </fieldset>
 
           <div className={s.two}>
-            <TextField
-              label={isOffer ? 'Valor por persona (COP)' : 'Pago total de la sesión (COP)'}
-              hint={`Entre ${formatPesosLimit(PRICE_MIN)} y ${formatPesosLimit(PRICE_MAX)} COP. ${isOffer ? 'Valor por persona.' : 'Es lo que pagas por toda la sesión, no por hora.'}`}
-              type="number" inputMode="numeric" min={PRICE_MIN} max={PRICE_MAX} step={1000}
-              value={Number.isNaN(draft.price) ? '' : draft.price} error={show('price')}
-              onChange={(e) => set('price', e.target.value === '' ? 0 : Math.round(Number(e.target.value)))} />
+            <div className={s.priceBlock}>
+              <label className={s.freeRow}>
+                <input
+                  type="checkbox"
+                  checked={draft.price === 0}
+                  onChange={(e) => set('price', e.target.checked ? 0 : PRICE_MIN)}
+                />
+                Tutoría gratuita (sin pago en Wompi)
+              </label>
+              {draft.price === 0 ? (
+                <p className={s.hint}>Los participantes se inscriben sin pasar por el pago en línea.</p>
+              ) : (
+                <TextField
+                  label={isOffer ? 'Valor por persona (COP)' : 'Pago total de la sesión (COP)'}
+                  hint={`Gratis ($0) o entre ${formatPesosLimit(PRICE_MIN)} y ${formatPesosLimit(PRICE_MAX)} COP. ${isOffer ? 'Valor por persona.' : 'Es lo que pagas por toda la sesión, no por hora.'}`}
+                  type="number" inputMode="numeric" min={PRICE_MIN} max={PRICE_MAX} step={1000}
+                  value={Number.isNaN(draft.price) ? '' : draft.price} error={show('price')}
+                  onChange={(e) => set('price', e.target.value === '' ? PRICE_MIN : Math.round(Number(e.target.value)))} />
+              )}
+            </div>
             {isOffer ? (
               <TextField label="Cupo" type="number" min={CAPACITY_MIN} max={CAPACITY_MAX} value={draft.capacity} error={show('capacity')}
                 onChange={(e) => set('capacity', Math.round(Number(e.target.value)))} />

@@ -10,7 +10,7 @@ from accounts.models import TutorProfile
 from config import testing
 from config.errors import DomainError
 from tutoring import services
-from tutoring.limits import check_publish_limits
+from tutoring.limits import check_publish_limits, validate_publish_price
 from tutoring.models import Post
 
 
@@ -39,13 +39,16 @@ class PublishLimitsApiTests(APITestCase):
         self.assertEqual(self.publish(price=2000).status_code, 201)
         self.assertEqual(self.publish(price=500000).status_code, 201)
 
-    def test_price_below_minimum_is_refused_with_a_clear_message(self):
+    def test_price_between_one_and_1999_is_refused_with_a_clear_message(self):
         r = self.publish(price=1999)
         self.assertEqual(r.status_code, 400)
         self.assertIn('$2.000', r.data['detail'])
+        r2 = self.publish(price=1500)
+        self.assertEqual(r2.status_code, 400)
+        self.assertIn('gratuito', r2.data['detail'].lower())
 
-    def test_free_class_is_refused_now(self):
-        self.assertEqual(self.publish(price=0).status_code, 400)
+    def test_free_class_can_be_published(self):
+        self.assertEqual(self.publish(price=0).status_code, 201)
 
     def test_price_above_maximum_is_refused(self):
         r = self.publish(price=500001)
@@ -72,6 +75,8 @@ class PublishLimitsApiTests(APITestCase):
         self.assertIn('$2.000', r.data['detail'])
 
     def test_service_layer_limits_helper_refuses_out_of_range(self):
+        validate_publish_price(0)
+        check_publish_limits(0, 1)
         check_publish_limits(2000, 1)
         check_publish_limits(500000, 40)
         with self.assertRaises(DomainError) as ctx:
@@ -80,6 +85,15 @@ class PublishLimitsApiTests(APITestCase):
         with self.assertRaises(DomainError) as ctx:
             check_publish_limits(2000, 41)
         self.assertEqual(ctx.exception.code, 'CAPACITY_RANGE')
+
+    def test_free_offer_enrollment_needs_no_payment(self):
+        from tutoring.models import TutoringSession
+        learner = testing.account('toma-gratis@unal.edu.co')
+        free = self.publish(price=0, capacity=2).data
+        self.client.force_authenticate(learner)
+        r = self.client.post(f'/api/posts/{free["id"]}/responses/', {'message': ''}, format='json')
+        self.assertEqual(r.status_code, 201)
+        self.assertTrue(TutoringSession.objects.filter(post_id=free['id'], status='SCHEDULED').exists())
 
     def test_existing_data_outside_the_range_is_still_readable(self):
         # Una oferta vieja, creada antes de los límites: precio gratis y 50 cupos.

@@ -141,13 +141,13 @@ test('un tutor que publica con datos completos ve la tarjeta, y solo al confirma
   const r = await assistant.message({ text: 'publica una clase de cálculo mañana a las 3 de la tarde por 1 hora gratis virtual' });
   if (r.type !== 'proposal') assert.fail(`se esperaba tarjeta, llegó ${r.type}`);
   assert.equal(counts.created.length, 0);
-  assert.equal(r.card.amount, 20000);  // «gratis» no es un precio válido: se propone 20.000
+  assert.equal(r.card.amount, null);
   await assistant.confirm(r.card.id);
   await assistant.confirm(r.card.id);  // repetir no publica otra vez
   assert.equal(counts.created.length, 1);
   const created = counts.created[0] as { type: string; price: number };
   assert.equal(created.type, 'OFFER');
-  assert.equal(created.price, 20000);
+  assert.equal(created.price, 0);
 });
 
 test('un estudiante que no es tutor no recibe tarjeta de publicación', async () => {

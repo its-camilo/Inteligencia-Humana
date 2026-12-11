@@ -166,10 +166,22 @@ function RequestForm({ tutor, slots }: { tutor: TutorCard; slots: AvailabilitySl
         <TextField label="Lugar" value={draft.place} error={show('place')} maxLength={150}
           placeholder="Edificio, salón o punto de encuentro" onChange={(e) => set('place', e.target.value)} />
       ) : null}
-      <TextField label="Pago total de la sesión (COP)" type="number" inputMode="numeric" min={PRICE_MIN} max={PRICE_MAX} step={1000}
-        hint={`Entre ${formatPesosLimit(PRICE_MIN)} y ${formatPesosLimit(PRICE_MAX)} COP.`}
-        value={draft.price} error={show('price')}
-        onChange={(e) => set('price', e.target.value === '' ? 0 : Math.round(Number(e.target.value)))} />
+      <label className={s.freeRow}>
+        <input
+          type="checkbox"
+          checked={draft.price === 0}
+          onChange={(e) => set('price', e.target.checked ? 0 : PRICE_MIN)}
+        />
+        Tutoría gratuita (sin pago en Wompi)
+      </label>
+      {draft.price === 0 ? (
+        <p className={s.muted}>Al aceptar, la tutoría queda agendada sin pasar por el pago en línea.</p>
+      ) : (
+        <TextField label="Pago total de la sesión (COP)" type="number" inputMode="numeric" min={PRICE_MIN} max={PRICE_MAX} step={1000}
+          hint={`Gratis ($0) o entre ${formatPesosLimit(PRICE_MIN)} y ${formatPesosLimit(PRICE_MAX)} COP.`}
+          value={draft.price} error={show('price')}
+          onChange={(e) => set('price', e.target.value === '' ? PRICE_MIN : Math.round(Number(e.target.value)))} />
+      )}
 
       {send.error ? <Notice tone="error">{send.error}</Notice> : null}
       <Button type="submit" tone="primary" block disabled={send.pending}>
@@ -193,9 +205,9 @@ function plusHour(hhmm: string, limit: string): string {
 }
 
 function fromSlot(slot: AvailabilitySlot | undefined, subjectId = ''): DirectRequestDraft {
-  if (!slot) return { subjectId, title: '', description: '', modality: 'VIRTUAL', place: '', price: 0, date: '', startTime: '14:00', endTime: '15:00' };
+  if (!slot) return { subjectId, title: '', description: '', modality: 'VIRTUAL', place: '', price: PRICE_MIN, date: '', startTime: '14:00', endTime: '15:00' };
   return {
-    subjectId, title: '', description: '', modality: 'VIRTUAL', place: '', price: 0,
+    subjectId, title: '', description: '', modality: 'VIRTUAL', place: '', price: PRICE_MIN,
     date: nextDateFor(slot.weekday), startTime: slot.startTime, endTime: plusHour(slot.startTime, slot.endTime),
   };
 }

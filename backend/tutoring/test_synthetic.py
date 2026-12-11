@@ -12,9 +12,9 @@ from tutoring.models import Post
 from . import synthetic
 
 URL = '/api/admin/synthetic-data/'
-# Publicaciones demo de seed_demo (sin Camilo; con él también suman 80, porque el seed completa hasta 80).
+# Publicaciones demo de seed_demo (sin Camilo; el bulk completa hasta TOTAL_POSTS en _demo_bulk).
 DEMO_ACCOUNTS = 40
-DEMO_POSTS = 80
+DEMO_POSTS = 81
 
 
 class SyntheticDataTests(APITestCase):

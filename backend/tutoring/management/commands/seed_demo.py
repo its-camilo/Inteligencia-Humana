@@ -4,7 +4,7 @@ Personas ficticias. Correos con el prefijo "demo." para no confundirlos con real
 Se puede correr varias veces: borra y vuelve a crear lo que creó.
 
 Hay 40 cuentas demo de 6 facultades, con tutores de materias académicas, artísticas y deportivas.
-Hay 80 publicaciones de cuentas demo (sin contar las de Camilo): abiertas a futuro con postulaciones
+Hay 81 publicaciones de cuentas demo (sin contar las de Camilo): abiertas a futuro con postulaciones
 pendientes y cupos parciales, tutorías realizadas con sus reseñas, pagos aprobados, pendientes y
 rechazados, y algunas solicitudes directas aceptadas, rechazadas o pendientes. Una tutoría retirada
 muestra un pago devuelto.
@@ -13,8 +13,8 @@ Valeria Rojas Peña (demo.vrojas) es el perfil de referencia: cuatro tutorías r
 una como aprendiza, dos programadas como tutora y dos como aprendiza, además de solicitudes
 pendientes, postulaciones y solicitudes directas.
 
-Si existe la cuenta real clagosm@unal.edu.co (Camilo), también la enriquece: perfil de tutor, dos
-publicaciones propias abiertas, cuatro tutorías realizadas como tutor, tres programadas, postulaciones
+Si existe la cuenta real clagosm@unal.edu.co (Camilo), también la enriquece: perfil de tutor, tres
+publicaciones propias abiertas (incluye una oferta gratuita), cuatro tutorías realizadas como tutor, tres programadas, postulaciones
 propias y recibidas pendientes, y solicitudes directas. Nunca la crea. Correr de nuevo reemplaza solo
 lo sembrado.
 """

@@ -19,6 +19,18 @@ export const CANCEL_DEADLINE_MINUTES = 15;
 /** 2000 → "$2.000" (pesos colombianos con punto de miles). */
 export const formatPesosLimit = (n: number) => `$${n.toLocaleString('es-CO')}`;
 
+/** Precio 0 o entre PRICE_MIN y PRICE_MAX. Entre 1 y PRICE_MIN - 1 devuelve mensaje de error. */
+export function validatePublishPrice(price: number): string | undefined {
+  if (!Number.isInteger(price)) return 'El valor es un monto total en pesos, sin decimales.';
+  if (price === 0) return undefined;
+  if (price >= PRICE_MIN && price <= PRICE_MAX) return undefined;
+  if (price >= 1 && price < PRICE_MIN) {
+    return `El precio puede ser gratuito ($0) o mínimo ${formatPesosLimit(PRICE_MIN)} COP.`;
+  }
+  if (price > PRICE_MAX) return `El precio máximo es ${formatPesosLimit(PRICE_MAX)} COP.`;
+  return 'El valor es un monto total en pesos, sin decimales.';
+}
+
 export class DomainError extends Error {
   readonly code: string;
 
@@ -87,13 +99,8 @@ export function validatePostDraft(d: PostDraft, now: Date = new Date()): DraftEr
   if (d.modality === 'IN_PERSON' && !d.place?.trim()) {
     errors.place = 'Si es presencial, indica el lugar (edificio, salón o sitio).';
   }
-  if (!Number.isInteger(d.price)) {
-    errors.price = 'El valor es un monto total en pesos, sin decimales.';
-  } else if (d.price < PRICE_MIN) {
-    errors.price = `El precio mínimo es ${formatPesosLimit(PRICE_MIN)} COP.`;
-  } else if (d.price > PRICE_MAX) {
-    errors.price = `El precio máximo es ${formatPesosLimit(PRICE_MAX)} COP.`;
-  }
+  const priceError = validatePublishPrice(d.price);
+  if (priceError) errors.price = priceError;
   if (d.type === 'REQUEST' && d.capacity !== 1) errors.capacity = 'Una solicitud es para una persona.';
   if (d.type === 'OFFER' && !(Number.isInteger(d.capacity) && d.capacity >= CAPACITY_MIN && d.capacity <= CAPACITY_MAX)) {
     errors.capacity = `El cupo va de ${CAPACITY_MIN} a ${CAPACITY_MAX} personas.`;

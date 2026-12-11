@@ -11,15 +11,16 @@ const base = (over: Partial<PostDraft> = {}): PostDraft => ({
   price: 20000, capacity: 4, date: '2026-12-15', startTime: '14:00', endTime: '16:00', ...over,
 });
 
-test('el precio mínimo es 2000 y el máximo 500000 pesos', () => {
+test('el precio mínimo pagado es 2000 y el máximo 500000 pesos', () => {
   assert.equal(validatePostDraft(base({ price: 2000 }), NOW).price, undefined);
   assert.equal(validatePostDraft(base({ price: 500000 }), NOW).price, undefined);
-  assert.match(validatePostDraft(base({ price: 1999 }), NOW).price ?? '', /mínimo es \$2.000/);
+  assert.match(validatePostDraft(base({ price: 1999 }), NOW).price ?? '', /gratuito.*\$2\.000/i);
+  assert.match(validatePostDraft(base({ price: 1500 }), NOW).price ?? '', /gratuito/i);
   assert.match(validatePostDraft(base({ price: 500001 }), NOW).price ?? '', /máximo es \$500.000/);
 });
 
-test('gratis (precio 0) ya no se puede publicar', () => {
-  assert.ok(validatePostDraft(base({ price: 0 }), NOW).price);
+test('gratis (precio 0) se puede publicar', () => {
+  assert.equal(validatePostDraft(base({ price: 0 }), NOW).price, undefined);
 });
 
 test('el precio debe ser entero en pesos', () => {

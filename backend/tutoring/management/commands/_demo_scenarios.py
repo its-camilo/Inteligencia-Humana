@@ -7,7 +7,7 @@ from tutoring.demo_data import (
     at, CAMILO_BIO, CAMILO_FACULTY, CAMILO_INTERESTS, CAMILO_NAME, CAMILO_PROGRAM, CAMILO_SEMESTER,
     CAMILO_SUBJECTS, CAMILO_PAST_DETERMINANTS_TITLE, CAMILO_PAST_DICTIONARIES_TITLE,
     CAMILO_PAST_INTEGRAL_TITLE, CAMILO_PAST_LIMITS_TITLE, CAMILO_REQUEST_TITLE, CAMILO_OFFER_TITLE,
-    CAMILO_AVAILABILITY,
+    CAMILO_FREE_OFFER_TITLE, CAMILO_AVAILABILITY,
 )
 from tutoring import synthetic
 from accounts.availability import slot_for
@@ -35,6 +35,11 @@ def seed_community(seed) -> None:
         description='Resolvemos el parcial del semestre pasado paso a paso.',
         modality='IN_PERSON', place='Edificio 404, salón 205', price=15000, capacity=8,
         starts_at=at(3, 14), ends_at=at(3, 16))
+    seed.posts['free_demo'] = seed.post(
+        P['demo.jcastano'], type='OFFER', subject='Cálculo diferencial',
+        title='Tutoría gratuita de prueba (demo)',
+        description='Oferta sin costo para probar inscripción sin Wompi.',
+        modality='VIRTUAL', price=0, capacity=6, starts_at=at(4, 16), ends_at=at(4, 18))
     seed.posts['s1'] = seed.post(
         P['demo.smora'], type='OFFER', subject='Física mecánica',
         title='Dinámica: diagramas de cuerpo libre',
@@ -196,6 +201,9 @@ def seed_camilo(seed) -> None:
     seed.post(camilo, type='OFFER', subject='Programación', title=CAMILO_OFFER_TITLE,
               description='Condicionales, ciclos for y while con ejercicios cortos. Trae tu computador.',
               modality='VIRTUAL', price=12000, capacity=4, starts_at=at(9, 10), ends_at=at(9, 12))
+    seed.post(camilo, type='OFFER', subject='Programación', title=CAMILO_FREE_OFFER_TITLE,
+              description='Cupos sin pago para probar el flujo gratuito.',
+              modality='VIRTUAL', price=0, capacity=8, starts_at=at(10, 16), ends_at=at(10, 18))
     request = seed.post(camilo, type='REQUEST', subject='Álgebra lineal', title=CAMILO_REQUEST_TITLE,
                         description='Entiendo las operaciones, pero no sé demostrar que un subconjunto es subespacio.',
                         modality='VIRTUAL', price=25000, starts_at=at(7, 14), ends_at=at(7, 16))
