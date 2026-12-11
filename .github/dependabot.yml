@@ -13,3 +13,11 @@ updates:
       interval: weekly
     open-pull-requests-limit: 5
     labels: [dependencies, frontend]
+
+  - package-ecosystem: npm
+    directory: /mobile
+    schedule:
+      interval: weekly
+    target-branch: develop
+    open-pull-requests-limit: 5
+    labels: [dependencies, mobile]
