@@ -3,6 +3,7 @@ from dataclasses import dataclass
 
 from django.conf import settings
 
+from notifications import email_render
 from notifications.messages import when
 from notifications.models import InAppNotification
 
@@ -23,7 +24,8 @@ class Message:
     title: str  # aviso dentro de la app (máx. 120)
     body: str  # aviso dentro de la app (máx. 300)
     subject: str  # asunto del correo
-    text: str  # cuerpo del correo
+    text: str  # cuerpo del correo (texto plano)
+    html: str  # cuerpo del correo (HTML)
 
 
 def money(pesos: int) -> str:
@@ -37,16 +39,55 @@ def _footer() -> list[str]:
                     'Inteligencia Humana · Universidad Nacional de Colombia']
 
 
-def _details(payout: PayoutRequest) -> list[str]:
+def _detail_rows(payout: PayoutRequest) -> list[tuple[str, str]]:
     post = payout.session.post
-    return [f'Tutoría: {post.title}', f'Materia: {post.subject.name}',
-            f'Cuándo: {when(post.starts_at, post.ends_at)}', f'Monto cobrado: {money(payout.amount)}']
+    return [('Tutoría', post.title), ('Materia', post.subject.name),
+            ('Cuándo', when(post.starts_at, post.ends_at)), ('Monto cobrado', money(payout.amount))]
 
 
-def _email(greeting_name: str, title: str, lead: str, payout: PayoutRequest, extra: list[str] = ()) -> tuple[str, str]:
+def _details(payout: PayoutRequest) -> list[str]:
+    return [f'{label}: {value}' for label, value in _detail_rows(payout)]
+
+
+def _tone_for_status(status: str) -> str:
+    if status == P.REJECTED:
+        return 'payment_rejected'
+    if status in (P.APPROVED, P.SENT):
+        return 'payment_ok' if status == P.APPROVED else 'payment_sent'
+    if status == P.PENDING_OPINIONS:
+        return 'payment'
+    return 'payment'
+
+
+def _html(greeting_name: str, title: str, lead: str, payout: PayoutRequest, extra: list[str], tone: str) -> str:
+    rows = [{'label': label, 'value': value} for label, value in _detail_rows(payout)]
+    for line in extra:
+        if ':' in line:
+            label, _, value = line.partition(':')
+            rows.append({'label': label.strip(), 'value': value.strip()})
+        else:
+            pass  # párrafos sueltos van en extra_paragraphs
+    extra_paragraphs = [line for line in extra if ':' not in line or line.startswith('Déjala')]
+    cta = f'{settings.APP_URL.rstrip("/")}{LINK}' if settings.APP_URL else ''
+    return email_render.render_transactional(
+        greeting=f'Hola {greeting_name},',
+        headline_title=title,
+        headline_lead=lead,
+        tone=tone,
+        rows=rows,
+        extra_paragraphs=extra_paragraphs,
+        preheader=f'{title} — {payout.session.post.title}',
+        cta_url=cta,
+    )
+
+
+def _email(greeting_name: str, title: str, lead: str, payout: PayoutRequest, extra: list[str] = (),
+           *, tone: str) -> tuple[str, str, str]:
     subject = f'{title}: {payout.session.post.title}'
     lines = [f'Hola {greeting_name},', '', lead, '', *_details(payout), *extra, '', *_footer()]
-    return subject, '\n'.join(lines)
+    text = '\n'.join(lines)
+    html = _html(greeting_name, title, lead, payout, list(extra), tone)
+    return subject, text, html
 
 
 def for_tutor(payout: PayoutRequest, status: str, pending_opinions: int = 0) -> Message:
@@ -76,8 +117,8 @@ def for_tutor(payout: PayoutRequest, status: str, pending_opinions: int = 0) -> 
         extra = [f'Fecha de envío: {payout.sent_on.isoformat()}', f'Referencia: {payout.transfer_reference}']
     else:
         raise ValueError(f'Sin aviso para el estado {status}')
-    subject, text = _email(first, title, lead, payout, extra)
-    return Message(TUTOR_KIND[status], title, body[:300], subject, text)
+    subject, text, html = _email(first, title, lead, payout, extra, tone=_tone_for_status(status))
+    return Message(TUTOR_KIND[status], title, body[:300], subject, text, html)
 
 
 def opinion_request(payout: PayoutRequest, learner) -> Message:
@@ -86,5 +127,6 @@ def opinion_request(payout: PayoutRequest, learner) -> Message:
     title = 'Cuéntanos cómo fue tu tutoría'
     body = f'{payout.session.post.title} · tu opinión ayuda a liberar el pago del tutor'
     lead = ('Tu opinión y tu calificación al tutor son necesarias para que el pago de la tutoría avance a revisión.')
-    subject, text = _email(first, title, lead, payout, ['Déjala desde Mis tutorías, en la tutoría realizada.'])
-    return Message(K.OPINION_REQUESTED, title, body[:300], subject, text)
+    extra = ['Déjala desde Mis tutorías, en la tutoría realizada.']
+    subject, text, html = _email(first, title, lead, payout, extra, tone='opinion')
+    return Message(K.OPINION_REQUESTED, title, body[:300], subject, text, html)

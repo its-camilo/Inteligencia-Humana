@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="es" xmlns="http://www.w3.org/1999/xhtml">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="light dark">
+  <meta name="supported-color-schemes" content="light dark">
+  <title>{{ headline_title }}</title>
+  <style type="text/css">
+    body { margin: 0; padding: 0; width: 100% !important; -webkit-text-size-adjust: 100%; }
+    .preheader { display: none !important; visibility: hidden; opacity: 0; color: transparent;
+      height: 0; width: 0; max-height: 0; max-width: 0; overflow: hidden; mso-hide: all; }
+    @media (prefers-color-scheme: dark) {
+      .email-outer { background-color: #12152e !important; }
+      .email-card { background-color: #1c2148 !important; border-color: #3a4070 !important; }
+      .email-ink { color: #eef0fa !important; }
+      .email-muted { color: #b4b9d6 !important; }
+      .email-rows { background-color: #12152e !important; border-color: #3a4070 !important; }
+      .email-row-border { border-color: #3a4070 !important; }
+      .email-tone-scheduled { color: #5ecf8f !important; }
+      .email-tone-reminder { color: #6ecde8 !important; }
+      .email-tone-cancelled { color: #f08078 !important; }
+      .email-tone-rescheduled { color: #7aa8e8 !important; }
+      .email-tone-payment { color: #7aa8e8 !important; }
+      .email-tone-payment_ok { color: #5ecf8f !important; }
+      .email-tone-payment_rejected { color: #f08078 !important; }
+      .email-tone-payment_sent { color: #5ecf8f !important; }
+      .email-tone-opinion { color: #7aa8e8 !important; }
+    }
+    @media only screen and (max-width: 480px) {
+      .email-card-pad { padding-left: 16px !important; padding-right: 16px !important; }
+      .email-cta a { display: block !important; width: 100% !important; box-sizing: border-box !important; }
+    }
+  </style>
+</head>
+<body class="email-ink" style="margin:0;padding:0;background-color:{{ wall }};font-family:{{ font_stack }};font-size:16px;line-height:1.5;color:{{ ink }};">
+  <span class="preheader">{{ preheader }}</span>
+  <table role="presentation" class="email-outer" cellpadding="0" cellspacing="0" border="0" width="100%" style="background-color:{{ wall }};">
+    <tr>
+      <td align="center" style="padding:24px 16px;">
+        <table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="max-width:600px;">
+          <!-- Encabezado -->
+          <tr>
+            <td style="padding:0 0 20px 0;">
+              <table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%">
+                <tr>
+                  <td width="40" valign="middle" style="padding-right:12px;">
+                    <img src="{{ logo_url }}" alt="Inteligencia Humana" width="32" height="32" style="display:block;border:0;">
+                  </td>
+                  <td valign="middle" style="font-size:18px;font-weight:700;color:{{ ink }};letter-spacing:-0.01em;">
+                    Inteligencia Humana
+                  </td>
+                </tr>
+              </table>
+            </td>
+          </tr>
+          <!-- Tarjeta -->
+          <tr>
+            <td class="email-card" style="background-color:{{ paper }};border-radius:8px;border:1px solid {{ line }};
+              box-shadow:0 1px 0 rgba(21,26,77,0.08),0 8px 18px -10px rgba(21,26,77,0.35);">
+              <table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%">
+                <tr>
+                  <td class="email-ink" style="padding:28px 24px 8px 24px;font-size:16px;color:{{ ink }};">
+                    {{ greeting }}
+                  </td>
+                </tr>
+                <tr>
+                  <td style="padding:8px 24px 4px 24px;">
+                    <p class="email-headline email-tone-{{ tone_slug }}" role="heading" aria-level="2"
+                      style="margin:0;font-size:20px;font-weight:700;line-height:1.25;color:{{ tone_color }};">{{ headline_title }}</p>
+                  </td>
+                </tr>
+                {% if headline_lead %}
+                <tr>
+                  <td class="email-muted" style="padding:4px 24px 16px 24px;font-size:16px;color:{{ ink_soft }};">
+                    {{ headline_lead }}
+                  </td>
+                </tr>
+                {% endif %}
+                {% if extra_paragraphs %}
+                {% for para in extra_paragraphs %}
+                <tr>
+                  <td class="email-muted email-card-pad" style="padding:0 24px 12px 24px;font-size:15px;color:{{ ink_soft }};">{{ para }}</td>
+                </tr>
+                {% endfor %}
+                {% endif %}
+                {% if rows %}
+                <tr>
+                  <td style="padding:8px 24px 20px 24px;">
+                    <table role="presentation" class="email-rows" cellpadding="0" cellspacing="0" border="0" width="100%"
+                      style="background-color:{{ wall }};border-radius:6px;border:1px solid {{ line }};">
+                      {% for row in rows %}
+                      <tr>
+                        <td class="{% if not forloop.last %}email-row-border{% endif %}" style="padding:12px 16px;{% if not forloop.last %}border-bottom:1px solid {{ line }};{% endif %}font-size:14px;">
+                          <span class="email-muted" style="display:block;color:{{ ink_soft }};font-size:12px;font-weight:600;text-transform:uppercase;letter-spacing:0.04em;margin-bottom:2px;">{{ row.label }}</span>
+                          <span class="email-ink" style="display:block;color:{{ ink }};font-size:15px;">{{ row.value }}</span>
+                        </td>
+                      </tr>
+                      {% endfor %}
+                    </table>
+                  </td>
+                </tr>
+                {% endif %}
+                {% if cta_url %}
+                <tr>
+                  <td class="email-cta" align="center" style="padding:4px 24px 28px 24px;">
+                    <table role="presentation" cellpadding="0" cellspacing="0" border="0">
+                      <tr>
+                        <td align="center" style="border-radius:6px;background-color:{{ pen }};">
+                          <a href="{{ cta_url }}" target="_blank" rel="noopener noreferrer"
+                            style="display:inline-block;padding:12px 28px;font-size:16px;font-weight:600;color:#ffffff;text-decoration:none;border-radius:6px;mso-padding-alt:12px 28px;">
+                            {{ cta_label }}
+                          </a>
+                        </td>
+                      </tr>
+                    </table>
+                  </td>
+                </tr>
+                {% endif %}
+              </table>
+            </td>
+          </tr>
+          <!-- Pie -->
+          <tr>
+            <td style="padding:24px 8px 8px 8px;text-align:center;font-size:13px;line-height:1.5;color:{{ ink_soft }};">
+              <p style="margin:0 0 8px 0;">Este mensaje es automático, no respondas a este correo.</p>
+              <p style="margin:0;font-weight:600;color:{{ ink }};">Inteligencia Humana · Universidad Nacional de Colombia</p>
+            </td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>

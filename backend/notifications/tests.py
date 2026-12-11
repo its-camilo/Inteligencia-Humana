@@ -34,10 +34,10 @@ class FakeSender:
     def __init__(self, error=None):
         self.sent, self.error = [], error
 
-    def send(self, to, subject, body):
+    def send(self, to, subject, body, *, html_body=None):
         if self.error:
             raise self.error
-        self.sent.append((to, subject, body))
+        self.sent.append((to, subject, body, html_body))
         return f'msg-{len(self.sent)}'
 
 
@@ -207,7 +207,7 @@ class DeliveryTests(Base):
     def test_sends_what_is_due_and_marks_it_sent(self):
         report, sender = self.run_at(timezone.now() + timedelta(minutes=1))
         self.assertEqual((report.sent, report.failed), (2, 0))  # las dos confirmaciones
-        self.assertEqual({to for to, _, _ in sender.sent}, {'tutor@unal.edu.co', 'aprendiz@unal.edu.co'})
+        self.assertEqual({to for to, *_ in sender.sent}, {'tutor@unal.edu.co', 'aprendiz@unal.edu.co'})
         row = self.rows(kind=K.CONFIRMATION, recipient=self.learner).get()
         self.assertEqual((row.status, row.attempts), (S.SENT, 1))
         self.assertTrue(row.provider_message_id.startswith('msg-'))
@@ -225,10 +225,10 @@ class DeliveryTests(Base):
         self.assertEqual(early.sent, [])
         _, day = self.run_at(self.start - timedelta(hours=23, minutes=55))
         self.assertEqual(len(day.sent), 2)
-        self.assertTrue(all('24 horas' in subject for _, subject, _ in day.sent))
+        self.assertTrue(all('24 horas' in subject for _, subject, *_ in day.sent))
         _, hour = self.run_at(self.start - timedelta(minutes=55))
         self.assertEqual(len(hour.sent), 2)
-        self.assertTrue(all('1 hora' in subject for _, subject, _ in hour.sent))
+        self.assertTrue(all('1 hora' in subject for _, subject, *_ in hour.sent))
 
     def test_limit_caps_one_run(self):
         report, _ = self.run_at(timezone.now() + timedelta(minutes=1), limit=1)
@@ -237,7 +237,7 @@ class DeliveryTests(Base):
     def test_cancelled_session_drops_its_pending_reminders_but_sends_the_notice(self):
         tutoring_services.cancel_session(self.tutor, self.session.pk)
         report, sender = self.run_at(self.start - timedelta(hours=23, minutes=55))
-        subjects = [s for _, s, _ in sender.sent]
+        subjects = [s for _, s, *_ in sender.sent]
         self.assertTrue(all(s.startswith('Tutoría cancelada') for s in subjects), subjects)
         self.assertEqual(len(subjects), 2)
         self.assertEqual(self.rows(kind=K.REMINDER_24H, status=S.SKIPPED).count(), 2)
@@ -247,7 +247,7 @@ class DeliveryTests(Base):
         report, sender = self.run_at(self.start - timedelta(minutes=10))  # el 1 h llega 50 min tarde
         reminders = self.rows(kind=K.REMINDER_1H)
         self.assertTrue(all(r.status == S.SKIPPED for r in reminders))
-        self.assertFalse([s for _, s, _ in sender.sent if '1 hora' in s])
+        self.assertFalse([s for _, s, *_ in sender.sent if '1 hora' in s])
 
     def test_a_person_who_left_does_not_get_reminders(self):
         post = testing.offer(self.tutor, days=9, capacity=2)
@@ -256,14 +256,14 @@ class DeliveryTests(Base):
             tutoring_services.respond(who, post.pk, '')
         scheduling.leave_offer(other, post.pk)
         _, sender = self.run_at(post.starts_at - timedelta(hours=23, minutes=55))
-        reminders_to_other = [1 for to, s, _ in sender.sent if to == 'otra@unal.edu.co' and 'horas' in s]
+        reminders_to_other = [1 for to, s, *_ in sender.sent if to == 'otra@unal.edu.co' and 'horas' in s]
         self.assertEqual(reminders_to_other, [])
 
     def test_demo_rows_are_skipped_even_if_they_exist(self):
         row = self.rows(kind=K.CONFIRMATION, recipient=self.learner).get()
         Notification.objects.filter(pk=row.pk).update(to_email='demo.alguien@unal.edu.co')
         _, sender = self.run_at(timezone.now() + timedelta(minutes=1))
-        self.assertNotIn('demo.alguien@unal.edu.co', [to for to, _, _ in sender.sent])
+        self.assertNotIn('demo.alguien@unal.edu.co', [to for to, *_ in sender.sent])
         self.assertEqual(Notification.objects.get(pk=row.pk).status, S.SKIPPED)
 
     def test_temporary_failure_is_retried_later_with_backoff(self):
@@ -290,7 +290,7 @@ class DeliveryTests(Base):
         self.assertEqual(report.failed, 2)
         _, sender = self.run_at(now)
         # Los recordatorios de 24 h pueden vencer en este salto; la confirmación fallida no se reintenta.
-        self.assertEqual([s for _, s, _ in sender.sent if s.startswith('Tutoría agendada')], [])
+        self.assertEqual([s for _, s, *_ in sender.sent if s.startswith('Tutoría agendada')], [])
 
     def test_permanent_failure_is_not_retried(self):
         report, _ = self.run_at(timezone.now() + timedelta(minutes=1), FakeSender(gmail.GmailError('400', retryable=False)))
@@ -318,7 +318,7 @@ class DeliveryTests(Base):
 
     def test_a_broken_email_does_not_stop_the_others(self):
         sender = FakeSender()
-        with mock.patch('notifications.messages.render', side_effect=[KeyError('x'), ('Asunto', 'Cuerpo')]), \
+        with mock.patch('notifications.messages.render', side_effect=[KeyError('x'), ('Asunto', 'Cuerpo', '<p></p>')]), \
                 self.assertLogs('notifications.services', 'ERROR'):
             report, _ = self.run_at(timezone.now() + timedelta(minutes=1), sender)
         self.assertEqual((report.failed, report.sent), (1, 1))
@@ -394,7 +394,7 @@ class ContentTests(Base):
                                if not extra else row)
 
     def test_confirmation_has_title_colombian_time_role_and_link(self):
-        subject, body = self.render(K.CONFIRMATION)
+        subject, body, html = self.render(K.CONFIRMATION)
         self.assertEqual(subject, 'Tutoría agendada: Clase de prueba')
         local = timezone.localtime(self.start)
         self.assertIn(f'{local.day} de ', body)
@@ -403,6 +403,21 @@ class ContentTests(Base):
         self.assertIn('Tu rol: aprendiz', body)
         self.assertIn('Con: Tutora Uno', body)
         self.assertIn('https://app.example/mis-tutorias', body)
+        self.assertIn('https://app.example/mis-tutorias', html)
+        self.assertIn('Tutoría agendada', html)
+        self.assertIn('Clase de prueba', html)
+        self.assertIn('Tu rol', html)
+        self.assertIn('Aprendiz', html)
+
+    def test_scheduled_kinds_include_plain_and_html(self):
+        for kind in (K.CONFIRMATION, K.REMINDER_24H, K.REMINDER_1H):
+            subject, text, html = self.render(kind)
+            self.assertTrue(subject)
+            self.assertIn('Hola Aprendiz', text)
+            self.assertIn('Inteligencia Humana', text)
+            self.assertIn('<html', html.lower())
+            self.assertIn('mis-tutorias', html)
+            self.assertNotIn('<script', html.lower())
 
     def test_time_is_shown_in_bogota_whatever_the_server_zone(self):
         utc = datetime(2026, 12, 14, 20, 0, tzinfo=dt_timezone.utc)  # 3:00 p. m. en Bogotá
@@ -420,7 +435,7 @@ class ContentTests(Base):
         for who in (a, b, self.tutor):
             n = Notification.objects.select_related('session__post__subject', 'recipient').get(
                 session=group, kind=K.CONFIRMATION, recipient=who)
-            _, body = messages.render(n)
+            _, body, _html = messages.render(n)
             self.assertNotIn('3001234567', body)
             self.assertNotIn('@unal.edu.co', body.replace(who.email, ''))
             if who is a:
@@ -435,8 +450,9 @@ class ContentTests(Base):
         scheduling.answer_reschedule(self.tutor, proposal.pk, True)
         n = Notification.objects.select_related('session__post__subject', 'recipient').get(
             session=self.session, kind=K.RESCHEDULED, recipient=self.tutor)
-        subject, body = messages.render(n)
+        subject, body, html = messages.render(n)
         self.assertTrue(subject.startswith('Nuevo horario'))
+        self.assertIn('Horario anterior', html)
         self.assertIn('3:00 p. m.', body)
         self.assertIn('Horario anterior:', body)
 
@@ -445,7 +461,9 @@ class ContentTests(Base):
         tutoring_services.respond(self.learner, post.pk, '')
         n = Notification.objects.select_related('session__post__subject', 'recipient').get(
             session__post=post, kind=K.CONFIRMATION, recipient=self.learner)
-        self.assertIn('Lugar: Biblioteca Central, sala 2', messages.render(n)[1])
+        _subject, body, html = messages.render(n)
+        self.assertIn('Lugar: Biblioteca Central, sala 2', body)
+        self.assertIn('Biblioteca Central', html)
 
 
 def google_post(token=None, send=None):
@@ -477,7 +495,19 @@ class GmailClientTests(TestCase):
         self.assertEqual(msg['To'], 'a@unal.edu.co')
         self.assertIn('tutorias@example.com', msg['From'])
         self.assertEqual(email.header.decode_header(msg['Subject'])[0][0].decode(), 'Tutoría agendada: Cálculo')
-        self.assertIn('ñandú', msg.get_payload(decode=True).decode())
+        payloads = msg.get_payload() if msg.is_multipart() else [msg]
+        plain = next(p for p in payloads if p.get_content_type() == 'text/plain')
+        self.assertIn('ñandú', plain.get_payload(decode=True).decode())
+
+    def test_html_alternative_is_included_when_provided(self):
+        with google_post() as post:
+            gmail.GmailSender().send('a@unal.edu.co', 'Asunto', 'Texto', html_body='<p>Hola <b>mundo</b></p>')
+        msg = self.sent_message(post)
+        self.assertTrue(msg.is_multipart())
+        types = {p.get_content_type() for p in msg.get_payload()}
+        self.assertEqual(types, {'text/plain', 'text/html'})
+        html = next(p for p in msg.get_payload() if p.get_content_type() == 'text/html')
+        self.assertIn(b'mundo', html.get_payload(decode=True))
 
     def test_the_access_token_is_reused_between_emails(self):
         sender = gmail.GmailSender()
