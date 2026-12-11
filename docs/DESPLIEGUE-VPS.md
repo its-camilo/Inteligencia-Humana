@@ -19,6 +19,7 @@ Vercel (frontend, vercel.json) ──────────── llama a http
 | `backend/deploy/entrypoint.sh` | Al arrancar: `migrate`, `loaddata catalog`, invalidar caché del catálogo, `create_local_admin --from-env`. |
 | `backend/deploy/backup.sh` | Respaldo con `pg_dump` y rotación. |
 | `backend/deploy/monitor.sh` | Monitoreo básico. |
+| `backend/deploy/upgrade-api.sh` | Actualiza `api` pausando `ih-monitor.timer` (evita alertas falsas). |
 | `backend/deploy/systemd/*.service`, `*.timer` | Timers de `send_due_notifications`, `send_payout_emails`, `sync_pending_payments`, `close_sessions`, respaldo y monitoreo. |
 | `frontend/vercel.json` | Reescritura SPA (las rutas de React Router no dan 404) y caché de `/assets/`. |
 
@@ -43,13 +44,13 @@ Si aún no tienes override, créalo vacío o quita `-f docker-compose.override.y
 ## 2. Instalar
 
 ```bash
-sudo useradd --system --create-home --shell /bin/bash --groups docker ih
-sudo mkdir -p /opt/inteligencia-humana /var/backups/inteligencia-humana
-sudo chown ih:ih /opt/inteligencia-humana /var/backups/inteligencia-humana
-sudo -iu ih git clone <URL-DEL-REPOSITORIO> /opt/inteligencia-humana
+mkdir -p /opt/inteligencia-humana /var/backups/inteligencia-humana /var/lib/inteligencia-humana
+git clone <URL-DEL-REPOSITORIO> /opt/inteligencia-humana
 cd /opt/inteligencia-humana/backend
 cp .env.prod.example .env.prod && chmod 600 .env.prod
 ```
+
+Las unidades systemd del repo no fijan `User=` (corren como **root**, como en el VPS habitual). Si prefieres un usuario dedicado, créalo en el grupo `docker`, ajusta permisos de las rutas y añade `User=` / `Group=docker` en los `.service`.
 
 Edita `.env.prod`. Lo mínimo para arrancar:
 
@@ -115,7 +116,7 @@ systemctl list-timers 'ih-*'
 journalctl -u ih-send-notifications.service -n 20      # salida de la última corrida
 ```
 
-Las unidades suponen el usuario `ih`, la ruta `/opt/inteligencia-humana/backend` (`IH_DIR`) y los scripts en `/usr/local/lib/ih/` (ver sección 6). Si usas otras rutas, cámbialas en los `.service` y en la copia de `deploy/*.sh`.
+Las unidades corren como root, suponen la ruta `/opt/inteligencia-humana/backend` (`IH_DIR`) y los scripts en `/usr/local/lib/ih/` (ver sección 6). Si usas otras rutas, cámbialas en los `.service` y en la copia de `deploy/*.sh`.
 Sin credenciales de Gmail o de Wompi, esos comandos terminan bien y no hacen nada.
 
 ## 5. Respaldos
@@ -125,7 +126,7 @@ comprueba que el archivo se pueda leer con `pg_restore --list` y borra los de m�
 Los archivos quedan en `BACKUP_DIR` (`/var/backups/inteligencia-humana`) con permiso 600, porque tienen datos personales.
 
 ```bash
-sudo -iu ih /opt/inteligencia-humana/backend/deploy/backup.sh     # respaldo manual
+/usr/local/lib/ih/backup.sh     # respaldo manual (si ya copiaste deploy/ a /usr/local/lib/ih/)
 ```
 
 Restaurar (en una base vacía o aceptando que se reemplaza):
@@ -172,13 +173,13 @@ Los scripts del host (`monitor.sh`, `backup.sh`, `common.sh`) conviene instalarl
 
 ```bash
 sudo mkdir -p /usr/local/lib/ih
-sudo cp /opt/inteligencia-humana/backend/deploy/common.sh \
-       /opt/inteligencia-humana/backend/deploy/monitor.sh \
-       /opt/inteligencia-humana/backend/deploy/backup.sh \
-       /usr/local/lib/ih/
-sudo chmod 755 /usr/local/lib/ih/*.sh
-sudo mkdir -p /var/lib/inteligencia-humana
-sudo chown ih:ih /var/lib/inteligencia-humana
+cp /opt/inteligencia-humana/backend/deploy/common.sh \
+   /opt/inteligencia-humana/backend/deploy/monitor.sh \
+   /opt/inteligencia-humana/backend/deploy/backup.sh \
+   /opt/inteligencia-humana/backend/deploy/upgrade-api.sh \
+   /usr/local/lib/ih/
+chmod 755 /usr/local/lib/ih/*.sh
+mkdir -p /var/lib/inteligencia-humana
 ```
 
 Las unidades `ih-monitor.service` e `ih-backup.service` del repo ya apuntan a `/usr/local/lib/ih/…` y exportan `COMPOSE_PROJECT` y `COMPOSE_FILES` (proyecto `inteligencia-humana` y ambos archivos compose). Tras copiar scripts o unidades:
@@ -196,7 +197,7 @@ Agrega en `.env.prod` (y despliega la API para que el contenedor vea la variable
 ALERT_EMAIL=admin@unal.edu.co,otro@unal.edu.co
 ```
 
-Prueba manual (como usuario `ih`):
+Prueba manual:
 
 ```bash
 export IH_DIR=/opt/inteligencia-humana/backend
@@ -211,9 +212,23 @@ Para un monitoreo desde afuera del servidor, apunta un servicio como UptimeRobot
 
 ## 7. Actualizar
 
+Durante un `up --build` de la API, `ih-monitor` puede ver `api` caído o *unhealthy* y mandar un correo de falsa alarma. Pausa el timer antes del despliegue y vuelve a activarlo al terminar.
+
+**Recomendado** (usa `upgrade-api.sh`, que hace `stop` del timer/servicio, `compose up -d --build api` y `start` del timer con `trap` por si falla el build):
+
 ```bash
 cd /opt/inteligencia-humana && git pull
-cd backend && docker compose -p inteligencia-humana -f docker-compose.prod.yml -f docker-compose.override.yml --env-file .env.prod up -d --build
+cp backend/deploy/upgrade-api.sh /usr/local/lib/ih/   # si cambió el script
+/usr/local/lib/ih/upgrade-api.sh
+```
+
+**Manual** (equivalente):
+
+```bash
+systemctl stop ih-monitor.timer ih-monitor.service
+cd /opt/inteligencia-humana/backend
+docker compose -p inteligencia-humana -f docker-compose.prod.yml -f docker-compose.override.yml --env-file .env.prod up -d --build api
+systemctl start ih-monitor.timer
 ```
 
 Las migraciones corren solas al arrancar el contenedor. Haz un respaldo antes de actualizar si el cambio trae migraciones.

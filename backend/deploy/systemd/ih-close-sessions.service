@@ -5,8 +5,6 @@ Requires=docker.service
 
 [Service]
 Type=oneshot
-User=ih
-Group=docker
 # Carpeta del backend en el VPS. Si la instalaste en otra ruta, cámbiala aquí y en las líneas ExecStart.
 Environment=IH_DIR=/opt/inteligencia-humana/backend
 ExecStart=/usr/bin/docker compose -f ${IH_DIR}/docker-compose.prod.yml --env-file ${IH_DIR}/.env.prod exec -T api python manage.py close_sessions
