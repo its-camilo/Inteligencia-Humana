@@ -47,6 +47,10 @@ jobs:
         working-directory: backend
         run: python manage.py makemigrations --check --dry-run
 
+      - name: Paso del entrypoint sin DJANGO_SETTINGS_MODULE en el entorno
+        working-directory: backend
+        run: env -u DJANGO_SETTINGS_MODULE DB_ENGINE=sqlite SECRET_KEY=ci-entrypoint-check python manage.py shell -c "from config.cache import invalidate_catalog; invalidate_catalog()"
+
   frontend:
     name: Frontend (React)
     runs-on: ubuntu-latest

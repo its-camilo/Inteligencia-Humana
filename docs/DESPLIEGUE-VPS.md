@@ -16,13 +16,22 @@ Vercel (frontend, vercel.json) ──────────── llama a http
 | `backend/docker-compose.prod.yml` | `db` (Postgres 16), `redis` (7), `api` y `caddy`. La base y Redis no publican puertos. |
 | `backend/deploy/Caddyfile` | HTTPS por subdominio. El dominio sale de `API_DOMAIN`. |
 | `backend/.env.prod.example` | Plantilla de variables. Se copia a `.env.prod` (ignorado por git). |
-| `backend/deploy/entrypoint.sh` | Al arrancar: `migrate`, `loaddata catalog`, `create_local_admin --from-env`. |
+| `backend/deploy/entrypoint.sh` | Al arrancar: `migrate`, `loaddata catalog`, invalidar caché del catálogo, `create_local_admin --from-env`. |
 | `backend/deploy/backup.sh` | Respaldo con `pg_dump` y rotación. |
 | `backend/deploy/monitor.sh` | Monitoreo básico. |
 | `backend/deploy/systemd/*.service`, `*.timer` | Timers de `send_due_notifications`, `send_payout_emails`, `sync_pending_payments`, `close_sessions`, respaldo y monitoreo. |
 | `frontend/vercel.json` | Reescritura SPA (las rutas de React Router no dan 404) y caché de `/assets/`. |
 
 No hay secretos en el repositorio: todo sale de `.env.prod`, que solo existe en el servidor.
+
+En el VPS se usa el **nombre de proyecto** del compose (`inteligencia-humana`, ver `name:` en `docker-compose.prod.yml`) y, si existe,
+un `docker-compose.override.yml` local (no va en el repo). Desde `backend/`:
+
+```bash
+COMPOSE="docker compose -p inteligencia-humana -f docker-compose.prod.yml -f docker-compose.override.yml --env-file .env.prod"
+```
+
+Si aún no tienes override, créalo vacío o quita `-f docker-compose.override.yml` hasta que lo necesites.
 
 ## 1. Antes de empezar
 
@@ -60,12 +69,13 @@ Wompi, Gmail y la IA son opcionales: sin sus variables esas funciones quedan apa
 Levanta todo:
 
 ```bash
-docker compose -f docker-compose.prod.yml --env-file .env.prod up -d --build
-docker compose -f docker-compose.prod.yml --env-file .env.prod ps     # los cuatro servicios en "running"
+COMPOSE="docker compose -p inteligencia-humana -f docker-compose.prod.yml -f docker-compose.override.yml --env-file .env.prod"
+$COMPOSE up -d --build
+$COMPOSE ps     # los cuatro servicios en "running"
 curl -i https://api.tudominio.com/api/categories/                      # 200
 ```
 
-La primera vez, Caddy tarda unos segundos en emitir el certificado. Si falla, mira `docker compose ... logs caddy`
+La primera vez, Caddy tarda unos segundos en emitir el certificado. Si falla, mira `$COMPOSE logs caddy`
 (casi siempre es el DNS o un puerto cerrado).
 
 ### Conexión a la base de datos (SSL)
@@ -80,7 +90,7 @@ define `DATABASE_URL` en `.env.prod`, quita `DATABASE_SSL_REQUIRE` del compose, 
 2. Variables de entorno del proyecto: `VITE_API_URL=https://api.tudominio.com/api` y `VITE_GOOGLE_CLIENT_ID=<ID de cliente de Google>`.
 3. En Google Cloud, agrega la URL de Vercel a los orígenes autorizados del cliente OAuth.
 4. Pon esa misma URL en `CORS_ALLOWED_ORIGINS` (y `APP_URL`, para los enlaces de los correos) y reinicia la API:
-   `docker compose -f docker-compose.prod.yml --env-file .env.prod up -d`.
+   `docker compose -p inteligencia-humana -f docker-compose.prod.yml -f docker-compose.override.yml --env-file .env.prod up -d`.
 
 Vite 8 necesita Node 20.19 o superior (o 22.12+). Vercel usa una versión compatible por defecto.
 
@@ -122,7 +132,7 @@ Restaurar (en una base vacía o aceptando que se reemplaza):
 
 ```bash
 cd /opt/inteligencia-humana/backend
-C="docker compose -f docker-compose.prod.yml --env-file .env.prod"
+C="docker compose -p inteligencia-humana -f docker-compose.prod.yml -f docker-compose.override.yml --env-file .env.prod"
 $C stop api
 $C exec -T db sh -c 'pg_restore -U "$POSTGRES_USER" -d "$POSTGRES_DB" --clean --if-exists --no-owner' < /var/backups/inteligencia-humana/ih-AAAAMMDDTHHMMSSZ.dump
 $C start api
@@ -154,7 +164,7 @@ Para un monitoreo desde afuera del servidor, apunta un servicio como UptimeRobot
 
 ```bash
 cd /opt/inteligencia-humana && git pull
-cd backend && docker compose -f docker-compose.prod.yml --env-file .env.prod up -d --build
+cd backend && docker compose -p inteligencia-humana -f docker-compose.prod.yml -f docker-compose.override.yml --env-file .env.prod up -d --build
 ```
 
 Las migraciones corren solas al arrancar el contenedor. Haz un respaldo antes de actualizar si el cambio trae migraciones.
@@ -163,6 +173,7 @@ Las migraciones corren solas al arrancar el contenedor. Haz un respaldo antes de
 
 - La API corre con **un solo worker** de gunicorn con hilos. La caché usa **Redis** (`REDIS_URL` en el compose); así los límites de DRF y las
   listas públicas se comparten si más adelante subes workers. El volumen `redisdata` guarda la persistencia AOF de Redis (no sustituye respaldos de Postgres).
-- Si en el VPS usas un `docker-compose.override.yml` local, mantén ahí ajustes propios del servidor; no lo subas al repo.
+- El `docker-compose.override.yml` es local del servidor (puertos, ajustes); no lo subas al repo. Los comandos de esta guía ya lo incluyen.
+- No hace falta poner `DJANGO_SETTINGS_MODULE` en `.env.prod`: `manage.py` y la imagen Docker ya cargan `config.settings`.
 - `ALLOWED_HOSTS` incluye `api`, `127.0.0.1` y `localhost` además del dominio, porque los health checks de Docker y de Caddy llaman por esos nombres.
 - Para construir la imagen desde una máquina x86: `docker buildx build --platform linux/arm64 -t inteligencia-humana-api backend`.
