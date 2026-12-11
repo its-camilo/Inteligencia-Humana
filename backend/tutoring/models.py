@@ -99,6 +99,8 @@ class TutoringSession(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
     completed_at = models.DateTimeField(null=True, blank=True)
     cancelled_at = models.DateTimeField(null=True, blank=True, help_text='Cuándo se canceló.')
+    cancelled_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL,
+                                     related_name='+', help_text='Quién canceló la tutoría (si se sabe).')
     # Cómo se cerró. Las reseñas pueden exigir CONFIRMED si quieren una prueba más fuerte que AUTO.
     completion = models.CharField(max_length=9, choices=Completion.choices, blank=True)
 

@@ -471,7 +471,7 @@ def cancel_post(actor: Account, post_id: int) -> None:
     # Una tutoría ya realizada no se cancela: el historial y la reputación quedan como estaban.
     scheduled = post.sessions.filter(status=TutoringSession.Status.SCHEDULED)
     ids = list(scheduled.values_list('pk', flat=True))
-    scheduled.update(status=TutoringSession.Status.CANCELLED, cancelled_at=now)
+    scheduled.update(status=TutoringSession.Status.CANCELLED, cancelled_at=now, cancelled_by_id=actor.pk)
     if ids:
         signals.sessions_cancelled.send(sender=TutoringSession, session_ids=ids, actor_id=actor.pk)
 
@@ -509,5 +509,6 @@ def cancel_session(actor: Account, session_id: int) -> None:
     assert_cancel_window(session.post)
     session.status = TutoringSession.Status.CANCELLED
     session.cancelled_at = timezone.now()
-    session.save(update_fields=['status', 'cancelled_at'])
+    session.cancelled_by = actor
+    session.save(update_fields=['status', 'cancelled_at', 'cancelled_by'])
     signals.sessions_cancelled.send(sender=TutoringSession, session_ids=[session.pk], actor_id=actor.pk)

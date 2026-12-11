@@ -14,6 +14,7 @@ urlpatterns = [
     path('tutors/<int:pk>/requests/', views.DirectRequestCreate.as_view()),
     path('requests/incoming/', views.IncomingRequests.as_view()),
     path('sessions/mine/', views.MySessions.as_view()),
+    path('sessions/<int:pk>/timeline/', views.SessionTimeline.as_view()),
     path('sessions/<int:pk>/cancel/', views.SessionCancel.as_view()),
     path('sessions/<int:pk>/confirm/', views.SessionConfirm.as_view()),
     path('sessions/<int:pk>/messages/', views.SessionMessages.as_view()),

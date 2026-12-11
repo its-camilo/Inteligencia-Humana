@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { useRepositories } from '@/application/RepositoriesContext';
 import { useSession } from '@/application/SessionContext';
 import { useAction, useAsync } from '@/application/useAsync';
-import type { PostStatus, ResponseStatus, SessionView } from '@/domain/types';
+import type { PostStatus, SessionView } from '@/domain/types';
 import { sessionToEvent } from '@/domain/calendar';
 import { cancelWindowOpen } from '@/domain/rules';
 import { canCancelSession, sessionAccess } from '@/domain/sessionAccess';
@@ -18,16 +18,13 @@ import { ReschedulePanel, canReschedule } from '@/ui/components/ReschedulePanel'
 import { SessionChat } from '@/ui/components/SessionChat';
 import { Button, ButtonLink, Notice } from '@/ui/components/controls';
 import { firstName, formatCOP, formatDay, formatRange, modalityLabel, postTypeLabel } from '@/ui/lib/format';
+import { postulationMetaLine } from '@/ui/lib/postulationMeta';
+import { SessionTimelineList } from '@/ui/pages/SessionTimelineList';
 import s from './MySessionsPage.module.css';
 
 const POST_STATUS: Record<PostStatus, string> = {
   OPEN: 'Abierta', FULL: 'Agendada', CANCELLED: 'Retirada', EXPIRED: 'Vencida', DECLINED: 'Rechazada por el tutor',
 };
-const RESPONSE_STATUS: Record<ResponseStatus, string> = {
-  PENDING: 'Esperando respuesta', ACCEPTED: 'Confirmada', REJECTED: 'No elegida',
-  WITHDRAWN: 'Retirada', RELEASED: 'Liberada',
-};
-
 export function MySessionsPage() {
   const { account } = useSession();
   const { sessions, posts, waitlist } = useRepositories();
@@ -154,7 +151,8 @@ export function MySessionsPage() {
                   <Link to={`/publicaciones/${r.post.id}`} className={s.item}>
                     <span className={s.itemTitle}>{r.post.title}</span>
                     <span className={s.meta} data-status={r.status}>
-                      {firstName(r.post.author.fullName)}, {r.post.subject.name}. {RESPONSE_STATUS[r.status]}
+                      {firstName(r.post.author.fullName)}, {r.post.subject.name}.{' '}
+                      {postulationMetaLine(r.status, r.statusChangedAt ?? r.respondedAt ?? r.createdAt)}
                     </span>
                   </Link>
                 </li>
@@ -180,13 +178,15 @@ function PastItem({ session: x, onChange }: { session: SessionView; onChange(): 
   const { calendar } = useRepositories();
   const { account } = useSession();
   const [open, setOpen] = useState(false);
+  const role = x.myRole === 'TUTOR' ? 'Enseñaste' : 'Aprendiste';
   return (
     <li className={s.item}>
       <span className={s.itemTitle}>{x.post.title}</span>
       <span className={s.meta}>
-        {x.status === 'CANCELLED' ? 'Cancelada' : 'Finalizada'}
+        {role} · {x.status === 'CANCELLED' ? 'Cancelada' : 'Finalizada'}
         {x.status === 'CANCELLED' && calendar.syncedLink(x.id, account!.institutionalEmail) ? ' · Sigue en tu Google Calendar; se quitará al reconectar' : ''}
       </span>
+      {x.timeline ? <SessionTimelineList timeline={x.timeline} /> : null}
       {x.post.price > 0 && x.myRole === 'TUTOR' ? <TutorPayoutBox session={x} /> : null}
       {x.post.price > 0 && x.myRole === 'LEARNER' ? <LearnerPayoutNote session={x} /> : null}
       <ReviewBox session={x} onDone={onChange} />
