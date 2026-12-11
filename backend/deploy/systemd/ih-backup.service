@@ -9,7 +9,9 @@ User=ih
 Group=docker
 # Carpeta del backend en el VPS. Si la instalaste en otra ruta, cámbiala aquí y en las líneas ExecStart.
 Environment=IH_DIR=/opt/inteligencia-humana/backend
-ExecStart=/opt/inteligencia-humana/backend/deploy/backup.sh
+Environment=COMPOSE_PROJECT=inteligencia-humana
+Environment=COMPOSE_FILES=docker-compose.prod.yml docker-compose.override.yml
+ExecStart=/usr/local/lib/ih/backup.sh
 TimeoutStartSec=10min
 # El comando no necesita más que hablar con Docker.
 NoNewPrivileges=true

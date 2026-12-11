@@ -115,7 +115,7 @@ systemctl list-timers 'ih-*'
 journalctl -u ih-send-notifications.service -n 20      # salida de la última corrida
 ```
 
-Las unidades suponen el usuario `ih` y la ruta `/opt/inteligencia-humana/backend`. Si usas otras, cámbialas en los `.service`.
+Las unidades suponen el usuario `ih`, la ruta `/opt/inteligencia-humana/backend` (`IH_DIR`) y los scripts en `/usr/local/lib/ih/` (ver sección 6). Si usas otras rutas, cámbialas en los `.service` y en la copia de `deploy/*.sh`.
 Sin credenciales de Gmail o de Wompi, esos comandos terminan bien y no hacen nada.
 
 ## 5. Respaldos
@@ -157,7 +157,56 @@ El nombre del volumen depende del nombre del proyecto (`name:` en el compose); r
 
 `monitor.sh` revisa: los cuatro contenedores sanos, que `https://API_DOMAIN/api/categories/` responda 200, disco por debajo de 85 %,
 certificado con más de 14 días de vigencia y un respaldo de las últimas 36 horas. Si algo falla, sale con código 1 (el timer queda en
-*failed*: `systemctl --failed`), escribe en el journal y, si defines `ALERT_WEBHOOK_URL`, envía un aviso a ese webhook (Discord o Slack).
+*failed*: `systemctl --failed`) y escribe en el journal.
+
+### Alertas por correo y webhook
+
+| Variable | Uso |
+|---|---|
+| `ALERT_EMAIL` | Lista de correos separados por comas. El monitor ejecuta `manage.py send_ops_alert` dentro de un contenedor efímero (`compose run --rm --no-deps api`), así el aviso sale aunque el servicio `api` esté caído. Usa las mismas credenciales `GMAIL_*` que los recordatorios de tutorías. |
+| `ALERT_WEBHOOK_URL` | Opcional. POST JSON a Discord o Slack (igual que antes). |
+
+Si defines ambas, se usan las dos. Para no inundar la bandeja, el monitor guarda estado en `ALERT_STATE_FILE` (por defecto `/var/lib/inteligencia-humana/monitor-alert.state`): envía un correo al **empezar** un fallo (o si cambia el texto del fallo) y otro cuando **todo vuelve a OK**. Un fallo al enviar no tumba el script de monitoreo.
+
+Los scripts del host (`monitor.sh`, `backup.sh`, `common.sh`) conviene instalarlos fuera del clon de git, para que un `git pull` no los pise antes de que los revises:
+
+```bash
+sudo mkdir -p /usr/local/lib/ih
+sudo cp /opt/inteligencia-humana/backend/deploy/common.sh \
+       /opt/inteligencia-humana/backend/deploy/monitor.sh \
+       /opt/inteligencia-humana/backend/deploy/backup.sh \
+       /usr/local/lib/ih/
+sudo chmod 755 /usr/local/lib/ih/*.sh
+sudo mkdir -p /var/lib/inteligencia-humana
+sudo chown ih:ih /var/lib/inteligencia-humana
+```
+
+Las unidades `ih-monitor.service` e `ih-backup.service` del repo ya apuntan a `/usr/local/lib/ih/…` y exportan `COMPOSE_PROJECT` y `COMPOSE_FILES` (proyecto `inteligencia-humana` y ambos archivos compose). Tras copiar scripts o unidades:
+
+```bash
+sudo cp /opt/inteligencia-humana/backend/deploy/systemd/ih-monitor.service \
+       /opt/inteligencia-humana/backend/deploy/systemd/ih-backup.service \
+       /etc/systemd/system/
+sudo systemctl daemon-reload
+```
+
+Agrega en `.env.prod` (y despliega la API para que el contenedor vea la variable):
+
+```bash
+ALERT_EMAIL=admin@unal.edu.co,otro@unal.edu.co
+```
+
+Prueba manual (como usuario `ih`):
+
+```bash
+export IH_DIR=/opt/inteligencia-humana/backend
+export COMPOSE_PROJECT=inteligencia-humana
+export COMPOSE_FILES="docker-compose.prod.yml docker-compose.override.yml"
+/usr/local/lib/ih/monitor.sh --test-alert
+```
+
+Deberías recibir el correo de prueba y ver salida en `journalctl -u ih-monitor.service`.
+
 Para un monitoreo desde afuera del servidor, apunta un servicio como UptimeRobot a `https://API_DOMAIN/api/categories/`.
 
 ## 7. Actualizar

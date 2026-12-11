@@ -1,8 +1,13 @@
 #!/bin/sh
 # Monitoreo básico: contenedores, API por HTTPS, espacio en disco, vigencia del certificado y edad del último respaldo.
-# Lo ejecuta ih-monitor.timer cada 5 minutos. Sale con código 1 si algo falla (el timer queda en "failed" y se envía ALERT_WEBHOOK_URL).
+# Lo ejecuta ih-monitor.timer cada 5 minutos. Sale con código 1 si algo falla (journalctl + alertas por correo/webhook).
 set -u
 . "$(dirname "$0")/common.sh"
+
+if [ "${1:-}" = "--test-alert" ]; then
+    alert_test
+    exit 0
+fi
 
 problems=""
 fail() { problems="$problems; $1"; }
@@ -42,7 +47,8 @@ if [ -z "$(find "$backup_dir" -maxdepth 1 -name 'ih-*.dump' -mmin -2160 2>/dev/n
 fi
 
 if [ -n "$problems" ]; then
-    alert "${problems#; }"
+    alert_failure "${problems#; }"
     exit 1
 fi
+alert_recovered
 echo "OK $(date -u +%FT%TZ)"
