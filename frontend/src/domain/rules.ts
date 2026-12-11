@@ -13,6 +13,8 @@ export const CAPACITY_MIN = 1; // personas por oferta
 export const CAPACITY_MAX = 40;
 /** Plazo mínimo antes del inicio para postularse o tomar cupo. Espejo de backend/tutoring/limits.py. */
 export const APPLY_DEADLINE_MINUTES = 30;
+/** Plazo mínimo antes del inicio para cancelar o entregar cupo. Espejo de backend/tutoring/limits.py. */
+export const CANCEL_DEADLINE_MINUTES = 15;
 
 /** 2000 → "$2.000" (pesos colombianos con punto de miles). */
 export const formatPesosLimit = (n: number) => `$${n.toLocaleString('es-CO')}`;
@@ -140,6 +142,22 @@ export function validateDirectRequest(
 
 export function toDate(date: string, time: string): Date {
   return new Date(`${date}T${time}:00`);
+}
+
+/** ¿Aún se puede cancelar la tutoría o entregar el cupo? (15 min antes del inicio). */
+export function cancelWindowOpen(post: Pick<Post, 'startsAt'>, now: Date = new Date()): { ok: boolean; reason?: string } {
+  const start = new Date(post.startsAt);
+  if (start.getTime() <= now.getTime()) {
+    return { ok: false, reason: 'La tutoría ya empezó y no se puede cancelar.' };
+  }
+  const deadline = start.getTime() - CANCEL_DEADLINE_MINUTES * 60_000;
+  if (now.getTime() >= deadline) {
+    return {
+      ok: false,
+      reason: 'Ya no se pueden cancelar ni entregar cupos con menos de 15 minutos para el inicio.',
+    };
+  }
+  return { ok: true };
 }
 
 /** ¿Aún se puede postular o tomar cupo? (30 min antes del inicio, como en el backend). */

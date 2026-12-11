@@ -3,6 +3,7 @@
  * calendario, chat ni reprogramación. El backend marca `paymentRequired` (ver backend/payments/guard.py);
  * aquí solo se lee esa marca.
  */
+import { cancelWindowOpen } from './rules.ts';
 import type { SessionView } from './types';
 
 export interface SessionAccess {
@@ -28,7 +29,7 @@ export function calendarSyncable<T extends Pick<SessionView, 'paymentRequired'>>
  */
 export function canCancelSession(session: Pick<SessionView, 'status' | 'myRole' | 'post'>, accountId: string, nowMs: number): boolean {
   if (session.status !== 'SCHEDULED') return false;
-  if (Date.parse(session.post.startsAt) <= nowMs) return false;
+  if (!cancelWindowOpen(session.post, new Date(nowMs)).ok) return false;
   if (session.post.capacity <= 1) return true;
   return session.myRole === 'TUTOR' || session.post.authorId === accountId;
 }

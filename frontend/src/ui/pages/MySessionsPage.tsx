@@ -5,6 +5,7 @@ import { useSession } from '@/application/SessionContext';
 import { useAction, useAsync } from '@/application/useAsync';
 import type { PostStatus, ResponseStatus, SessionView } from '@/domain/types';
 import { sessionToEvent } from '@/domain/calendar';
+import { cancelWindowOpen } from '@/domain/rules';
 import { canCancelSession, sessionAccess } from '@/domain/sessionAccess';
 import { CalendarStatus } from '@/ui/components/CalendarStatus';
 import { appUrl } from '@/ui/lib/appUrl';
@@ -211,7 +212,9 @@ function AgendaItem({ session, onChange }: { session: SessionView; onChange(): v
   const access = sessionAccess(session);
   const autoPending = access.calendar && calendar.enabled && session.status === 'SCHEDULED'
     && Date.parse(session.post.startsAt) > Date.now() && !inCalendar;
-  const cancelable = canCancelSession(session, account!.id, Date.now());
+  const nowMs = Date.now();
+  const cancelable = canCancelSession(session, account!.id, nowMs);
+  const cancelWindow = cancelWindowOpen(session.post, new Date(nowMs));
 
   return (
     <li className={s.slot}>
@@ -247,7 +250,9 @@ function AgendaItem({ session, onChange }: { session: SessionView; onChange(): v
         ) : null}
         {chatOpen && access.chat ? <SessionChat sessionId={session.id} canWrite={session.status === 'SCHEDULED'} /> : null}
         {cancel.error ? <Notice tone="error">{cancel.error}</Notice> : null}
-        {!cancelable && session.status === 'SCHEDULED' && p.capacity > 1 && !teaching ? (
+        {!cancelable && session.status === 'SCHEDULED' && !cancelWindow.ok ? (
+          <p className={s.meta}>{cancelWindow.reason}</p>
+        ) : !cancelable && session.status === 'SCHEDULED' && p.capacity > 1 && !teaching ? (
           <p className={s.meta}>Si no puedes asistir, entrega tu cupo desde la publicación. La clase sigue para los demás.</p>
         ) : null}
         {cancelable && asking ? (

@@ -125,6 +125,7 @@ def leave_offer(actor: Account, post_id: int) -> None:
         raise DomainError('NOT_ENROLLED', 'No tienes un cupo en esta clase.')
     if post.starts_at <= timezone.now():
         raise DomainError('STATE', 'La clase ya empezó. Si no puedes asistir, cancela la tutoría.')
+    services.assert_cancel_window(post)
 
     now = timezone.now()
     for response in responses:

@@ -4,6 +4,7 @@ import { useRepositories } from '@/application/RepositoriesContext';
 import { useSession } from '@/application/SessionContext';
 import { useAction } from '@/application/useAsync';
 import type { PostResponseView, PostView } from '@/domain/types';
+import { cancelWindowOpen } from '@/domain/rules';
 import { canGiveUpSeat, giveUpSeatCopy } from '@/domain/seats';
 import { Button, Notice } from '@/ui/components/controls';
 import { firstName } from '@/ui/lib/format';
@@ -16,7 +17,9 @@ export function MyResponsePanel({ post, response, onChange }: { post: PostView; 
   const withdraw = useAction(posts.withdraw);
   const giveUp = useAction(waitlist.giveUpSeat);
   const [asking, setAsking] = useState(false);
-  const canGiveUp = canGiveUpSeat(post, response.status, new Date());
+  const now = new Date();
+  const cancelWindow = cancelWindowOpen(post, now);
+  const canGiveUp = canGiveUpSeat(post, response.status, now);
   const giveUpCopy = giveUpSeatCopy();
   const label = {
     PENDING: 'Postulación enviada',
@@ -42,6 +45,9 @@ export function MyResponsePanel({ post, response, onChange }: { post: PostView; 
       {response.message ? <blockquote className={s.quote}>{response.message}</blockquote> : null}
       {withdraw.error ? <Notice tone="error">{withdraw.error}</Notice> : null}
       {giveUp.error ? <Notice tone="error">{giveUp.error}</Notice> : null}
+      {response.status === 'ACCEPTED' && post.type === 'OFFER' && !canGiveUp && !cancelWindow.ok ? (
+        <p className={s.muted}>{cancelWindow.reason}</p>
+      ) : null}
       {canGiveUp ? (
         asking ? (
           <div className={s.muted}>

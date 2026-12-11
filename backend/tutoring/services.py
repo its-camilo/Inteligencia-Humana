@@ -21,11 +21,12 @@ from config.cache import invalidates_public
 from config.errors import DomainError
 
 from . import lifecycle, signals
-from .limits import APPLY_DEADLINE_MINUTES, CAPACITY_MAX
+from .limits import APPLY_DEADLINE_MINUTES, CANCEL_DEADLINE_MINUTES, CAPACITY_MAX
 from .models import Post, PostResponse, SessionParticipant, TutoringSession, WaitlistEntry
 
 MAX_OFFER_CAPACITY = CAPACITY_MAX
 APPLY_DEADLINE = timedelta(minutes=APPLY_DEADLINE_MINUTES)
+CANCEL_DEADLINE = timedelta(minutes=CANCEL_DEADLINE_MINUTES)
 # Ofertas de un tutor al que la administración rechazó. Salen de cartelera y búsquedas; si lo aprueban de nuevo, vuelven.
 REJECTED_TUTOR_OFFER = Q(type=Post.Type.OFFER, author__tutor_profile__approval_status=TutorProfile.Approval.REJECTED)
 
@@ -60,6 +61,16 @@ def assert_apply_window(post: Post) -> None:
         raise DomainError(
             'APPLY_CLOSED',
             'Ya no se aceptan postulaciones ni cupos con menos de 30 minutos para el inicio.',
+            status.HTTP_409_CONFLICT,
+        )
+
+
+def assert_cancel_window(post: Post) -> None:
+    """Solo el margen de 15 minutos (la publicación ya debe ser futura)."""
+    if post.starts_at - timezone.now() < CANCEL_DEADLINE:
+        raise DomainError(
+            'CANCEL_CLOSED',
+            'Ya no se pueden cancelar ni entregar cupos con menos de 15 minutos para el inicio.',
             status.HTTP_409_CONFLICT,
         )
 
@@ -449,6 +460,7 @@ def cancel_post(actor: Account, post_id: int) -> None:
         raise DomainError('STATE', 'La clase ya terminó y no se puede retirar.')
     if post.starts_at <= now:
         raise DomainError('STATE', 'La clase ya empezó y no se puede retirar.')
+    assert_cancel_window(post)
     post.status = Post.Status.CANCELLED
     post.cancelled_at = now
     post.save(update_fields=['status', 'cancelled_at'])
@@ -490,6 +502,7 @@ def cancel_session(actor: Account, session_id: int) -> None:
                           'Si no puedes asistir a una clase con cupos, entrega tu cupo.', status.HTTP_403_FORBIDDEN)
     if session.post.starts_at <= timezone.now():
         raise DomainError('STATE', 'La tutoría ya empezó y no se puede cancelar.')
+    assert_cancel_window(session.post)
     session.status = TutoringSession.Status.CANCELLED
     session.cancelled_at = timezone.now()
     session.save(update_fields=['status', 'cancelled_at'])
