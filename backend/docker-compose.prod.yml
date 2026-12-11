@@ -62,6 +62,9 @@ services:
       # api, 127.0.0.1 y localhost: los usan los health checks internos de Docker y de Caddy.
       ALLOWED_HOSTS: ${API_DOMAIN:?Define API_DOMAIN en .env.prod},api,127.0.0.1,localhost
       CSRF_TRUSTED_ORIGINS: https://${API_DOMAIN}
+      MCP_OAUTH_ISSUER: https://${API_DOMAIN}
+      MCP_RESOURCE_URL: https://${API_DOMAIN}/mcp
+      API_DOMAIN: ${API_DOMAIN}
       # Fotos y PDF de las solicitudes de pago a tutores. Datos personales: solo en este volumen, nunca por URL pública.
       PAYOUT_EVIDENCE_ROOT: /var/lib/inteligencia-humana/payouts
     volumes:
@@ -75,11 +78,38 @@ services:
       retries: 3
       start_period: 40s
 
+  mcp:
+    build:
+      context: ../mcp_server
+      dockerfile: Dockerfile
+      platforms: [linux/arm64]
+    image: inteligencia-humana-mcp:latest
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_healthy
+    environment:
+      IH_API_BASE_URL: http://api:8000
+      MCP_OAUTH_ISSUER: https://${API_DOMAIN}
+      MCP_RESOURCE_URL: https://${API_DOMAIN}/mcp
+      MCP_HOST: 0.0.0.0
+      MCP_PORT: "8080"
+    expose:
+      - "8080"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/health', timeout=5)"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 15s
+
   caddy:
     image: caddy:2-alpine
     restart: unless-stopped
     depends_on:
       api:
+        condition: service_healthy
+      mcp:
         condition: service_healthy
     ports:
       - "80:80"

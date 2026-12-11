@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>{% block title %}Inteligencia Humana{% endblock %}</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --wall: #ebf1f6;
+      --paper: #ffffff;
+      --ink: #151a4d;
+      --ink-soft: #4a5273;
+      --pen: #1f4fa8;
+      --accent: #3fb3d4;
+      --highlight: #f6c03e;
+      --alert: #c8372d;
+      --line: #c7cbd6;
+      --font: 'Archivo', system-ui, sans-serif;
+      --r-control: 6px;
+      --shadow-paper: 0 1px 0 rgba(21, 26, 77, 0.08), 0 8px 18px -10px rgba(21, 26, 77, 0.35);
+    }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    min-height: 100vh;
+    font-family: var(--font);
+    color: var(--ink);
+    background: linear-gradient(160deg, var(--wall), #dfe9f3);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 24px;
+  }
+  .card {
+    background: var(--paper);
+    border: 1px solid var(--line);
+    border-radius: var(--r-control);
+    box-shadow: var(--shadow-paper);
+    max-width: 440px;
+    width: 100%;
+    padding: 32px;
+  }
+  h1 {
+    margin: 0 0 8px;
+    font-size: 1.5rem;
+    font-stretch: ultra-condensed;
+  }
+  p.lead { margin: 0 0 24px; color: var(--ink-soft); line-height: 1.5; }
+  .error {
+    background: #fdecea;
+    color: var(--alert);
+    padding: 12px;
+    border-radius: var(--r-control);
+    margin-bottom: 16px;
+    font-size: 0.9rem;
+  }
+  label { display: block; font-size: 0.875rem; margin-bottom: 6px; color: var(--ink-soft); }
+  input[type=email] {
+    width: 100%;
+    padding: 12px;
+    border: 1px solid var(--line);
+    border-radius: var(--r-control);
+    font: inherit;
+    margin-bottom: 12px;
+  }
+  button, .btn {
+    display: inline-block;
+    width: 100%;
+    padding: 12px 16px;
+    border: none;
+    border-radius: var(--r-control);
+    font: inherit;
+    font-weight: 600;
+    cursor: pointer;
+    text-align: center;
+    text-decoration: none;
+  }
+  .btn-primary { background: var(--pen); color: #fff; }
+  .btn-secondary { background: #eef3f9; color: var(--ink); margin-top: 12px; }
+  .btn-deny { background: transparent; border: 1px solid var(--line); margin-top: 12px; }
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 20px;
+  }
+  .brand-dot {
+    width: 12px; height: 12px; border-radius: 50%;
+    background: var(--highlight);
+    box-shadow: 0 0 0 3px var(--accent);
+  }
+  </style>
+  {% block extra_head %}{% endblock %}
+</head>
+<body>
+  <div class="card">
+    <div class="brand">
+      <span class="brand-dot" aria-hidden="true"></span>
+      <strong>Inteligencia Humana</strong>
+    </div>
+    {% block content %}{% endblock %}
+  </div>
+</body>
+</html>

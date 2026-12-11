@@ -15,10 +15,19 @@
 		-Server
 	}
 
+	# MCP (Streamable HTTP). OAuth y /.well-known van a Django en el bloque por defecto.
+	handle /mcp* {
+		reverse_proxy mcp:8080 {
+			flush_interval -1
+		}
+	}
+
 	# Caddy agrega X-Forwarded-Proto: https, que Django usa para saber que la conexión es segura.
-	reverse_proxy api:8000 {
-		health_uri /api/categories/
-		health_interval 30s
+	handle {
+		reverse_proxy api:8000 {
+			health_uri /api/categories/
+			health_interval 30s
+		}
 	}
 
 	log {

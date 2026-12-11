@@ -38,6 +38,7 @@ INSTALLED_APPS = [
     'notifications',
     'reviews',
     'ai',
+    'mcp_oauth',
 ]
 
 MIDDLEWARE = [
@@ -202,3 +203,8 @@ GMAIL_CLIENT_SECRET = os.getenv('GMAIL_CLIENT_SECRET', '')
 GMAIL_REFRESH_TOKEN = os.getenv('GMAIL_REFRESH_TOKEN', '')
 # Dirección pública del front, para el enlace "Ver mi tutoría" de los correos (opcional).
 APP_URL = os.getenv('APP_URL', '').rstrip('/')
+
+# OAuth / MCP (solo lectura). En producción: https://<API_DOMAIN> y https://<API_DOMAIN>/mcp
+MCP_OAUTH_ISSUER = os.getenv('MCP_OAUTH_ISSUER', '').rstrip('/')
+MCP_RESOURCE_URL = os.getenv('MCP_RESOURCE_URL', '').rstrip('/')
+API_DOMAIN = os.getenv('API_DOMAIN', '').strip()

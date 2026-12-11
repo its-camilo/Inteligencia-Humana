@@ -1,0 +1,51 @@
+{% extends "mcp_oauth/base.html" %}
+{% block title %}Ingreso — MCP{% endblock %}
+{% block content %}
+<h1>Conectar asistente</h1>
+<p class="lead">Inicia sesión con la misma cuenta institucional que usas en la plataforma (@unal.edu.co).</p>
+{% if error %}<div class="error" role="alert">{{ error }}</div>{% endif %}
+{% if google_client_id %}
+<form id="google-form" method="post" action="/oauth/login/">
+  {% csrf_token %}
+  <input type="hidden" name="google_credential" id="google_credential" />
+  <div id="google-btn" style="margin-bottom:16px;"></div>
+</form>
+{% else %}
+<p class="lead">El ingreso con Google no está configurado en este servidor.</p>
+{% endif %}
+{% if allow_email %}
+<form method="post" action="/oauth/login/">
+  {% csrf_token %}
+  <label for="email">Correo @unal.edu.co</label>
+  <input type="email" id="email" name="email" required placeholder="usuario@unal.edu.co" />
+  <button type="submit" class="btn-primary">Continuar</button>
+</form>
+{% endif %}
+{% endblock %}
+{% block extra_head %}
+{% if google_client_id %}
+<script src="https://accounts.google.com/gsi/client" async defer></script>
+<script>
+  function onGoogle(credential) {
+    document.getElementById('google_credential').value = credential;
+    document.getElementById('google-form').submit();
+  }
+  window.onload = function () {
+    if (!window.google) return;
+    google.accounts.id.initialize({
+      client_id: "{{ google_client_id|escapejs }}",
+      callback: function (r) { onGoogle(r.credential); },
+      hd: "unal.edu.co",
+      ux_mode: "popup",
+    });
+    google.accounts.id.renderButton(document.getElementById("google-btn"), {
+      theme: "outline",
+      size: "large",
+      width: 360,
+      text: "continue_with",
+      locale: "es",
+    });
+  };
+</script>
+{% endif %}
+{% endblock %}
