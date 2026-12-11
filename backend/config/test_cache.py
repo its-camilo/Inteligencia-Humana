@@ -72,6 +72,16 @@ class CatalogCacheTests(CacheTestCase):
         with self.no_content_queries():
             self.assertEqual(self.anonymous().get('/api/categories/').data[0]['name'], 'Académico')
 
+    def test_catalog_cache_is_invalidated_after_model_change(self):
+        from catalog.models import Category
+
+        first = self.anonymous().get('/api/categories/').data
+        cat = Category.objects.get(pk=first[0]['id'])
+        cat.name = 'Actualizado'
+        cat.save(update_fields=['name'])
+        second = self.anonymous().get('/api/categories/').data
+        self.assertEqual(second[0]['name'], 'Actualizado')
+
 
 class PublicListCacheTests(CacheTestCase):
     def test_anonymous_board_is_served_from_cache(self):

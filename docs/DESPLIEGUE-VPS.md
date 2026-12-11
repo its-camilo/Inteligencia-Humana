@@ -4,7 +4,7 @@ Backend Django + PostgreSQL + HTTPS automático con Docker Compose en un VPS arm
 Render sigue funcionando como hasta ahora (`render.yaml`); esta guía es la alternativa con servidor propio.
 
 ```
-internet ──443──> Caddy (HTTPS, subdominio de la API) ──> api (gunicorn) ──> db (PostgreSQL, sin puerto público)
+internet ──443──> Caddy (HTTPS, subdominio de la API) ──> api (gunicorn) ──> db (PostgreSQL) y redis (caché, sin puertos públicos)
 Vercel (frontend, vercel.json) ──────────── llama a https://api.tudominio.com/api
 ```
 
@@ -13,7 +13,7 @@ Vercel (frontend, vercel.json) ──────────── llama a http
 | Archivo | Para qué |
 |---|---|
 | `backend/Dockerfile` | Imagen arm64 del backend (Python 3.12, usuario sin privilegios). |
-| `backend/docker-compose.prod.yml` | `db` (Postgres 16), `api` y `caddy`. La base no publica puertos. |
+| `backend/docker-compose.prod.yml` | `db` (Postgres 16), `redis` (7), `api` y `caddy`. La base y Redis no publican puertos. |
 | `backend/deploy/Caddyfile` | HTTPS por subdominio. El dominio sale de `API_DOMAIN`. |
 | `backend/.env.prod.example` | Plantilla de variables. Se copia a `.env.prod` (ignorado por git). |
 | `backend/deploy/entrypoint.sh` | Al arrancar: `migrate`, `loaddata catalog`, `create_local_admin --from-env`. |
@@ -49,6 +49,7 @@ Edita `.env.prod`. Lo mínimo para arrancar:
 | `API_DOMAIN` | `api.tudominio.com` |
 | `ACME_EMAIL` | tu correo (avisos de Let's Encrypt) |
 | `POSTGRES_PASSWORD` | una clave larga y propia |
+| `REDIS_PASSWORD` | `python3 -c "import secrets; print(secrets.token_urlsafe(32))"` (caché compartida y límites DRF) |
 | `SECRET_KEY` | `python3 -c "import secrets; print(secrets.token_urlsafe(50))"` |
 | `CORS_ALLOWED_ORIGINS` | la URL del frontend en Vercel, sin barra final |
 | `GOOGLE_CLIENT_ID` | el ID de cliente OAuth de Google (el mismo del frontend) |
@@ -60,7 +61,7 @@ Levanta todo:
 
 ```bash
 docker compose -f docker-compose.prod.yml --env-file .env.prod up -d --build
-docker compose -f docker-compose.prod.yml --env-file .env.prod ps     # los tres servicios en "running"
+docker compose -f docker-compose.prod.yml --env-file .env.prod ps     # los cuatro servicios en "running"
 curl -i https://api.tudominio.com/api/categories/                      # 200
 ```
 
@@ -144,7 +145,7 @@ El nombre del volumen depende del nombre del proyecto (`name:` en el compose); r
 
 ## 6. Monitoreo
 
-`monitor.sh` revisa: los tres contenedores sanos, que `https://API_DOMAIN/api/categories/` responda 200, disco por debajo de 85 %,
+`monitor.sh` revisa: los cuatro contenedores sanos, que `https://API_DOMAIN/api/categories/` responda 200, disco por debajo de 85 %,
 certificado con más de 14 días de vigencia y un respaldo de las últimas 36 horas. Si algo falla, sale con código 1 (el timer queda en
 *failed*: `systemctl --failed`), escribe en el journal y, si defines `ALERT_WEBHOOK_URL`, envía un aviso a ese webhook (Discord o Slack).
 Para un monitoreo desde afuera del servidor, apunta un servicio como UptimeRobot a `https://API_DOMAIN/api/categories/`.
@@ -160,7 +161,8 @@ Las migraciones corren solas al arrancar el contenedor. Haz un respaldo antes de
 
 ## Notas
 
-- La API corre con **un solo worker** de gunicorn con hilos: la caché de listas públicas vive en la memoria del proceso (`config/cache.py`).
-  No subas `--workers` sin cambiar esa caché por una compartida.
+- La API corre con **un solo worker** de gunicorn con hilos. La caché usa **Redis** (`REDIS_URL` en el compose); así los límites de DRF y las
+  listas públicas se comparten si más adelante subes workers. El volumen `redisdata` guarda la persistencia AOF de Redis (no sustituye respaldos de Postgres).
+- Si en el VPS usas un `docker-compose.override.yml` local, mantén ahí ajustes propios del servidor; no lo subas al repo.
 - `ALLOWED_HOSTS` incluye `api`, `127.0.0.1` y `localhost` además del dominio, porque los health checks de Docker y de Caddy llaman por esos nombres.
 - Para construir la imagen desde una máquina x86: `docker buildx build --platform linux/arm64 -t inteligencia-humana-api backend`.

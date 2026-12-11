@@ -113,8 +113,18 @@ else:
         'OPTIONS': {'charset': 'utf8mb4'},
     }}
 
-# Caché en memoria del proceso (sin Redis). Ver config/cache.py para qué se guarda y cómo se invalida.
-CACHES = {'default': {'BACKEND': 'django.core.cache.backends.locmem.LocMemCache', 'LOCATION': 'inteligencia-humana'}}
+# Caché: Redis si hay REDIS_URL; si no, LocMem (dev/CI). Ver config/cache.py.
+_REDIS_URL = os.getenv('REDIS_URL', '').strip()
+if _REDIS_URL:
+    CACHES = {
+        'default': {
+            'BACKEND': 'django_redis.cache.RedisCache',
+            'LOCATION': _REDIS_URL,
+            'OPTIONS': {'CLIENT_CLASS': 'django_redis.client.DefaultClient'},
+        },
+    }
+else:
+    CACHES = {'default': {'BACKEND': 'django.core.cache.backends.locmem.LocMemCache', 'LOCATION': 'inteligencia-humana'}}
 
 AUTH_USER_MODEL = 'accounts.Account'
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
@@ -130,7 +140,7 @@ REST_FRAMEWORK = {
     'DEFAULT_AUTHENTICATION_CLASSES': ['rest_framework_simplejwt.authentication.JWTAuthentication'],
     'DEFAULT_PERMISSION_CLASSES': ['rest_framework.permissions.IsAuthenticatedOrReadOnly'],
     'EXCEPTION_HANDLER': 'config.errors.exception_handler',
-    # Límites por IP. Usan la caché del proceso (config/cache.py), igual que las listas públicas.
+    # Límites por IP. Usan el backend de caché por defecto (Redis o LocMem).
     'DEFAULT_THROTTLE_RATES': {
         'admin_login': os.getenv('ADMIN_LOGIN_RATE', '10/min'),
         'wompi_webhook': '120/min',

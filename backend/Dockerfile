@@ -28,8 +28,7 @@ USER app
 
 EXPOSE 8000
 
-# Un solo worker con hilos: la caché (LocMem) vive en la memoria de cada proceso, y con varios workers
-# la invalidación de las listas públicas fallaría (ver config/cache.py).
+# Un worker con hilos: en producción la caché va en Redis (REDIS_URL); sin Redis, LocMem es por proceso (config/cache.py).
 COPY --chmod=0755 deploy/entrypoint.sh /usr/local/bin/entrypoint.sh
 ENTRYPOINT ["entrypoint.sh"]
 CMD ["gunicorn", "config.wsgi:application", "--bind", "0.0.0.0:8000", "--workers", "1", "--worker-class", "gthread", "--threads", "4", "--timeout", "60", "--access-logfile", "-"]
