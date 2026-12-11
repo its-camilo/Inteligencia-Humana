@@ -59,7 +59,7 @@ class CamiloProfileTests(APITestCase):
         synthetic.enable()
         offers = Post.objects.filter(author=self.camilo, type=Post.Type.OFFER, status=Post.Status.OPEN,
                                      starts_at__gt=timezone.now())
-        self.assertEqual(offers.count(), 1)
+        self.assertEqual(offers.count(), 2)  # oferta pagada y oferta gratuita de demo
 
     def test_four_completed_sessions_as_tutor_with_demo_learners(self):
         synthetic.enable()
@@ -99,7 +99,7 @@ class CamiloProfileTests(APITestCase):
     def test_two_open_posts_of_his_own(self):
         synthetic.enable()
         open_posts = Post.objects.filter(author=self.camilo, status=Post.Status.OPEN)
-        self.assertEqual(open_posts.count(), 2)
+        self.assertEqual(open_posts.count(), 3)  # dos ofertas y una solicitud abierta
         self.assertTrue(all(p.starts_at > timezone.now() for p in open_posts))
 
     def test_two_to_three_scheduled_sessions_as_tutor_or_learner(self):

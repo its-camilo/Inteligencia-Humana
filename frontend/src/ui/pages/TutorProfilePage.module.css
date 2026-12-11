@@ -16,6 +16,15 @@
 .head > span { width: 72px; height: 72px; font-size: var(--t-28); }
 .title { font-size: clamp(var(--t-36), 5vw, var(--t-64)); font-weight: 900; font-stretch: 62%; line-height: 1; }
 .muted { color: var(--ink-soft); font-size: var(--t-14); }
+.freeRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2);
+  font-size: var(--t-14);
+  font-weight: 650;
+}
+.freeRow input { width: 1.1rem; height: 1.1rem; }
 .bio { font-size: var(--t-19); max-width: 60ch; line-height: 1.5; }
 .h2 {
   font-size: var(--t-23);

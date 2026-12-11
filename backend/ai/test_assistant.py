@@ -574,38 +574,41 @@ class DraftInterruptionTests(AssistantBase):
         self.assertEqual(r2.data['type'], 'search')
 
 
-class FreePriceSuggestionTests(AssistantBase):
-    """«Gratis» no es un precio válido para publicar: el asistente propone 20.000 y el ejecutor rechaza 0."""
+class FreeClassPublishTests(AssistantBase):
+    """«Gratis» publica con precio 0; el ejecutor acepta 0 y rechaza montos entre 1 y 1999."""
 
     def _draft_free_class(self):
         self.client.force_authenticate(self.ana)
         first = self.ask('publica una clase de cálculo mañana a las 3 de la tarde por 1 hora')
         return self.ask('gratis virtual', draft=first.data['draft_token'])
 
-    def test_gratis_proposes_the_valid_suggested_price(self):
+    def test_gratis_proposes_price_zero(self):
         card = self.card(self._draft_free_class())
         self.assertEqual(card['action'], 'publish_offer')
-        self.assertEqual(card['amount'], 20000)
-        self.assertTrue(any('$20.000' in line for line in card['consequences']), card['consequences'])
+        self.assertEqual(card['amount'], None)
+        self.assertTrue(any('sin pago' in line.lower() or 'wompi' in line.lower() for line in card['consequences']),
+                        card['consequences'])
 
-    def test_confirming_a_gratis_request_publishes_with_20000(self):
+    def test_confirming_a_gratis_request_publishes_with_zero(self):
         card = self.card(self._draft_free_class())
         self.assertEqual(self.confirm(card['id']).status_code, 200)
-        self.assertEqual(Post.objects.get(author=self.ana, type=Post.Type.OFFER).price, 20000)
+        self.assertEqual(Post.objects.get(author=self.ana, type=Post.Type.OFFER).price, 0)
 
-    def test_price_prompt_no_longer_invites_zero(self):
+    def test_price_prompt_mentions_free_option(self):
         self.client.force_authenticate(self.ana)
         r = self.ask('publica una clase de cálculo mañana a las 3 de la tarde por 1 hora virtual')
         self.assertEqual(r.data['type'], 'clarify')
+        self.assertIn('Gratis', r.data['message'])
         self.assertIn('$2.000', r.data['message'])
-        self.assertNotIn('Escribe 0', r.data['message'])
 
-    def test_executor_refuses_a_zero_price_post(self):
+    def test_executor_accepts_zero_and_refuses_1500(self):
         from ai.assistant import executors
         args = {'kind': 'offer', 'subject_id': self.calc.pk, 'title': 'Clase de cálculo', 'modality': 'VIRTUAL',
                 'place': '', 'price': 0, 'capacity': 1,
                 'starts_at': testing.in_days(1, 15).isoformat(), 'ends_at': testing.in_days(1, 16).isoformat()}
+        executors.EXECUTORS['publish_offer'](self.ana, args)
+        self.assertEqual(Post.objects.get(author=self.ana).price, 0)
+        bad = {**args, 'price': 1500}
         with self.assertRaises(DomainError) as raised:
-            executors.EXECUTORS['publish_offer'](self.ana, args)
+            executors.EXECUTORS['publish_offer'](self.ana, bad)
         self.assertEqual(raised.exception.code, 'PRICE_RANGE')
-        self.assertFalse(Post.objects.filter(author=self.ana).exists())

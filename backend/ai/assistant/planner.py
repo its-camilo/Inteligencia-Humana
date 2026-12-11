@@ -23,7 +23,6 @@ from payments.guard import payment_pending_ids
 from reviews.models import Review
 from tutoring import lifecycle
 from tutoring import services as tservices
-from tutoring.limits import FREE_PRICE_SUGGESTION
 from tutoring.models import (Post, PostResponse, RescheduleProposal, SessionParticipant, TutoringSession,
                              WaitlistEntry)
 from ai import engine as search_engine
@@ -746,8 +745,7 @@ def _extract_publish(ctx: Ctx) -> None:
         if duration:
             ctx.slots['duration'] = int(duration.total_seconds() // 60)
     if re.search(r'\b(gratis|gratuit[oa]|sin costo)\b', ctx.folded):
-        # Una publicación no puede ser gratis (PRICE_MIN): se propone el precio mínimo sugerido.
-        ctx.slots['price'] = FREE_PRICE_SUGGESTION
+        ctx.slots['price'] = 0
         ctx.slots['free_requested'] = True
     else:
         parsed, _ = parsing.parse_price(ctx.folded)
@@ -789,8 +787,8 @@ def _publish_time(ctx: Ctx) -> dict | None:
 
 def _publish_price(ctx: Ctx) -> dict | None:
     if 'price' not in ctx.slots:
-        return _ask(ctx, '¿Cuánto cobras por persona? Entre $2.000 y $500.000 COP.' if ctx.intent == 'publish_offer'
-                    else '¿Cuánto pagarías por la tutoría en total? Entre $2.000 y $500.000 COP.')
+        return _ask(ctx, '¿Cuánto cobras por persona? Gratis ($0) o entre $2.000 y $500.000 COP.' if ctx.intent == 'publish_offer'
+                    else '¿Cuánto pagarías por la tutoría en total? Gratis ($0) o entre $2.000 y $500.000 COP.')
     return None
 
 
@@ -845,12 +843,18 @@ def plan_publish(ctx: Ctx) -> dict:
                ('Modalidad', 'Virtual' if modality == 'VIRTUAL' else f'Presencial, {place}')]
     if is_offer:
         details.append(('Cupos', str(capacity)))
-        consequences = ['La clase aparece en la cartelera y los estudiantes pueden tomar un cupo.',
-                        'El cupo se paga en Wompi antes de quedar agendado.']
+        if price > 0:
+            consequences = ['La clase aparece en la cartelera y los estudiantes pueden tomar un cupo.',
+                            'El cupo se paga en Wompi antes de quedar agendado.']
+        else:
+            consequences = ['La clase aparece en la cartelera y los estudiantes pueden tomar un cupo sin pago.',
+                            'El cupo queda agendado al instante, sin pasar por Wompi.']
     else:
         consequences = ['La solicitud aparece en la cartelera. Los tutores pueden postularse y tú eliges uno.']
-    if slots.get('free_requested'):
-        consequences.append(f'No se puede publicar gratis: se propone {_money(FREE_PRICE_SUGGESTION)} COP.')
+        if price == 0:
+            consequences.append('Al elegir tutor, la tutoría se agenda sin pasar por Wompi.')
+        else:
+            consequences.append('Al elegir tutor, debe pagarse en Wompi para confirmar la tutoría.')
     return _proposal(
         ctx, 'publish_offer' if is_offer else 'publish_request',
         {'kind': 'offer' if is_offer else 'request', 'subject_id': subject.pk, 'title': title, 'modality': modality,

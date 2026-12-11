@@ -90,12 +90,13 @@ def at(days: int, hour: int, minute: int = 0):
 # Títulos de las publicaciones que el seed crea a nombre de Camilo. Synthetic los usa para
 # borrar solo esas publicaciones al desactivar los datos demo.
 CAMILO_OFFER_TITLE = 'Programación en Python: taller de ciclos y condicionales'
+CAMILO_FREE_OFFER_TITLE = 'Clase gratuita de repaso (demo)'
 CAMILO_PAST_INTEGRAL_TITLE = 'Cálculo integral: sustitución e integración por partes'
 CAMILO_PAST_DETERMINANTS_TITLE = 'Álgebra lineal: determinantes paso a paso'
 CAMILO_REQUEST_TITLE = 'Álgebra lineal: espacios vectoriales antes del parcial'
 CAMILO_PAST_DICTIONARIES_TITLE = 'Diccionarios y listas: ejercicios del taller 3'
 CAMILO_PAST_LIMITS_TITLE = 'Cálculo diferencial: límites laterales y continuidad'
 CAMILO_SEED_TITLES = (
-    CAMILO_OFFER_TITLE, CAMILO_PAST_INTEGRAL_TITLE, CAMILO_PAST_DETERMINANTS_TITLE,
+    CAMILO_OFFER_TITLE, CAMILO_FREE_OFFER_TITLE, CAMILO_PAST_INTEGRAL_TITLE, CAMILO_PAST_DETERMINANTS_TITLE,
     CAMILO_REQUEST_TITLE, CAMILO_PAST_DICTIONARIES_TITLE, CAMILO_PAST_LIMITS_TITLE,
 )

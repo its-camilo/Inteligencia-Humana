@@ -17,8 +17,6 @@ const MAX_OPTIONS = 6;
 const MAX_BODY = 500;
 const MIN_PRICE = 500;
 const MAX_PRICE = 1_000_000;
-/** Lo que se propone cuando alguien pide \"gratis\": una publicación no puede costar 0. Espejo de backend/tutoring/limits.py. */
-const FREE_PRICE_SUGGESTION = 20_000;
 
 /** Todo lo que necesita el planificador de la demo, leído de los repositorios en memoria. */
 export interface PlannerDeps {
@@ -419,7 +417,7 @@ function extractPublish(ctx: Ctx, subjectIds: string[]): void {
     if (dur) ctx.slots.duration = dur;
   }
   if (/\b(gratis|gratuit[oa]|sin costo)\b/.test(ctx.folded)) {
-    ctx.slots.price = FREE_PRICE_SUGGESTION;
+    ctx.slots.price = 0;
     ctx.slots.freeRequested = true;
   } else {
     const price = parsePrice(ctx.folded);
@@ -452,7 +450,8 @@ async function planPublish(ctx: Ctx, kind: 'offer' | 'request'): Promise<PlanRes
   if (!ctx.slots.start) return ask(ctx, '¿A qué hora empieza?');
   if (!ctx.slots.duration) return ask(ctx, '¿Cuánto dura? Por ejemplo, "1 hora" o "2 horas".');
   if (ctx.slots.price === undefined) {
-    return ask(ctx, kind === 'offer' ? '¿Cuánto cobras por persona? Entre $2.000 y $500.000 COP.' : '¿Cuánto pagarías por la tutoría en total?');
+    return ask(ctx, kind === 'offer' ? '¿Cuánto cobras por persona? Gratis ($0) o entre $2.000 y $500.000 COP.'
+      : '¿Cuánto pagarías por la tutoría en total? Gratis ($0) o entre $2.000 y $500.000 COP.');
   }
   if (ctx.slots.modality === undefined) {
     return { type: 'options', message: '¿La tutoría es virtual o presencial?', slots: ctx.slots, intent: ctx.intent,
@@ -489,9 +488,13 @@ async function planPublish(ctx: Ctx, kind: 'offer' | 'request'): Promise<PlanRes
   ];
   if (kind === 'offer') details.push(['Cupos', String(capacity)]);
   const consequences = kind === 'offer'
-    ? ['La clase aparece en la cartelera y los estudiantes pueden tomar un cupo.', 'El cupo se paga en Wompi antes de quedar agendado.']
-    : ['La solicitud aparece en la cartelera. Los tutores pueden postularse y tú eliges uno.'];
-  if (ctx.slots.freeRequested) consequences.push(`No se puede publicar gratis: se propone ${money(FREE_PRICE_SUGGESTION)} COP.`);
+    ? (price > 0
+      ? ['La clase aparece en la cartelera y los estudiantes pueden tomar un cupo.', 'El cupo se paga en Wompi antes de quedar agendado.']
+      : ['La clase aparece en la cartelera y los estudiantes pueden tomar un cupo sin pago.',
+        'El cupo queda agendado al instante, sin pasar por Wompi.'])
+    : ['La solicitud aparece en la cartelera. Los tutores pueden postularse y tú eliges uno.',
+      ...(price === 0 ? ['Al elegir tutor, la tutoría se agenda sin pasar por Wompi.']
+        : ['Al elegir tutor, debe pagarse en Wompi para confirmar la tutoría.'])];
   return proposal(kind === 'offer' ? 'publish_offer' : 'publish_request', {
     kind, subjectId: subject.id, title, modality, place, price, capacity,
     startsAt: starts.toISOString(), endsAt: ends.toISOString(), day: isoDay(starts),

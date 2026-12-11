@@ -108,19 +108,19 @@ test('el borrador de una publicación se completa con frases sueltas hasta la ta
   assert.equal(r.type, 'proposal');
   if (r.type !== 'proposal') return;
   assert.equal(r.proposal.action, 'publish_offer');
-  assert.equal(r.proposal.args.price, 20000);
+  assert.equal(r.proposal.args.price, 0);
   assert.equal(r.proposal.args.modality, 'VIRTUAL');
-  assert.equal(r.proposal.card.amount, 20000);
+  assert.equal(r.proposal.card.amount, null);
 });
 
-test('gratis no se publica con precio 0: la tarjeta propone 20.000 y lo explica', async () => {
+test('gratis publica con precio 0 y explica que no hay Wompi', async () => {
   const { deps } = fakeDeps({ isTutor: true });
   const r = await plan(deps, 'publica una clase de cálculo mañana a las 3 de la tarde por 1 hora gratis virtual', 'publish_offer', {}, false);
   assert.equal(r.type, 'proposal');
   if (r.type !== 'proposal') return;
-  assert.equal(r.proposal.args.price, 20000);
-  assert.ok(r.proposal.card.consequences.some((line) => line.includes('$20.000')), JSON.stringify(r.proposal.card.consequences));
-  assert.ok(!r.proposal.card.consequences.some((line) => line.includes('Con precio 0')));
+  assert.equal(r.proposal.args.price, 0);
+  assert.ok(r.proposal.card.consequences.some((line) => /wompi|sin pago/i.test(line)),
+    JSON.stringify(r.proposal.card.consequences));
 });
 
 

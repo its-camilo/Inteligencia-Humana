@@ -19,7 +19,7 @@ from config.cache import invalidates_public
 from config.errors import DomainError
 
 from . import lifecycle, signals
-from .limits import CAPACITY_MAX
+from .limits import CAPACITY_MAX, check_publish_limits
 from .models import Post, PostResponse, SessionParticipant, TutoringSession, WaitlistEntry
 
 MAX_OFFER_CAPACITY = CAPACITY_MAX
@@ -60,6 +60,7 @@ def validate_post(data: dict) -> None:
 @invalidates_public
 def create_post(author: Account, data: dict) -> Post:
     validate_post(data)
+    check_publish_limits(data['price'], data.get('capacity', 1))
     if data['type'] == Post.Type.OFFER and not author.is_active_tutor:
         raise DomainError('NOT_TUTOR', 'Activa tu perfil de tutor para publicar ofertas.')
     if data['modality'] == Post.Modality.VIRTUAL:
@@ -73,6 +74,7 @@ def create_direct_request(author: Account, tutor: Account, data: dict) -> Post:
     """HU-08: pedirle la tutoría a un tutor concreto, dentro de su disponibilidad."""
     data = {**data, 'type': Post.Type.REQUEST, 'capacity': 1}
     validate_post(data)
+    check_publish_limits(data['price'], 1)
     if tutor.pk == author.pk:
         raise DomainError('OWN_PROFILE', 'No puedes pedirte una tutoría a ti mismo.')
     profile = tutor.tutor_profile

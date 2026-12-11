@@ -2,7 +2,7 @@
 
 `seed_demo` llama a `seed_bulk` después de los escenarios con nombre propio (comunidad, Valeria
 y Camilo). Crea las cuentas que faltan hasta llegar a 40 cuentas demo y luego las publicaciones que
-faltan hasta llegar a 80 publicaciones de cuentas demo. Camilo no cuenta como demo: si existe, sus
+faltan hasta llegar a 81 publicaciones de cuentas demo. Camilo no cuenta como demo: si existe, sus
 publicaciones se suman aparte y el total de demo se mantiene.
 
 Todo sale de un generador con semilla fija: correr el seed dos veces da los mismos datos.
@@ -24,7 +24,7 @@ from tutoring.demo_data import PEOPLE, at
 from tutoring.models import Post, PostResponse, SessionParticipant, TutoringSession
 
 TOTAL_ACCOUNTS = 40
-TOTAL_POSTS = 80
+TOTAL_POSTS = 81  # incluye la oferta gratuita extra en _demo_scenarios (demo.*)
 NUM_TUTORS = 12
 SEED = 20261210
 HOURS = [8, 9, 10, 11, 14, 15, 16, 17]
