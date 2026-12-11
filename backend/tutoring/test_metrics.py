@@ -119,7 +119,7 @@ class MetricsTests(APITestCase):
 
 
 class MetricsDashboardTests(APITestCase):
-    """Punto 7: filtros de materia, tutor y estado; cobros; serie diaria y opciones de filtro."""
+    """Punto 7: filtros de materia, tutor y estado; cobros y opciones de filtro."""
 
     def setUp(self):
         cache.clear()
@@ -181,13 +181,6 @@ class MetricsDashboardTests(APITestCase):
         self.assertEqual(data['revenue']['average_ticket'], round((25000 + 12000) / 2))
         self.assertEqual(data['revenue']['refund_pending'], 12000)
         self.assertEqual(pay.refund_status, Payment.Refund.NONE)
-
-    def test_daily_series_has_one_row_per_day_of_tutorials(self):
-        data = self.metrics()
-        days = [row['date'] for row in data['daily']]
-        self.assertEqual(days, sorted(days))
-        self.assertEqual(sum(row['total'] for row in data['daily']), data['sessions']['total'])
-        self.assertEqual(sum(row['cancelled'] for row in data['daily']), 1)
 
     def test_filter_options_list_subjects_and_tutors_of_the_period(self):
         options = self.metrics()['options']

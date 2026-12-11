@@ -3,7 +3,7 @@ import { useRepositories } from '@/application/RepositoriesContext';
 import { useAsync } from '@/application/useAsync';
 import type { AdminMetrics, SessionStatus, SubjectMetric } from '@/domain/types';
 import { Button, Notice, SelectField, TextField } from '@/ui/components/controls';
-import { BarList, ChartCard, Kpi, LineChart, type BarRow } from './Charts';
+import { BarList, ChartCard, Kpi, type BarRow } from './Charts';
 import { percent, rangeFor, type RangePreset } from './chartMath';
 import s from './Admin.module.css';
 import c from './Charts.module.css';
@@ -101,29 +101,6 @@ export function MetricsPanel() {
             <Kpi label="Usuarios" value={d.users.total}
               hint={d.users.newInPeriod !== null ? `${d.users.newInPeriod} nuevos en el periodo` : `${d.users.tutorsApproved} tutores aprobados`} />
           </dl>
-
-          <ChartCard title="Tutorías por día">
-            <LineChart
-              title="Tutorías por día"
-              labels={d.daily.map((x) => x.date)}
-              series={[
-                { name: 'Tutorías', tone: 'accent', values: d.daily.map((x) => x.total) },
-                { name: 'Canceladas', tone: 'alert', values: d.daily.map((x) => x.cancelled) },
-              ]}
-              format={(n) => String(Math.round(n))}
-              empty="Sin tutorías en este periodo."
-            />
-          </ChartCard>
-
-          <ChartCard title="Ingresos por día">
-            <LineChart
-              title="Ingresos por día"
-              labels={d.daily.map((x) => x.date)}
-              series={[{ name: 'Cobrado (COP)', tone: 'ok', values: d.daily.map((x) => x.collected) }]}
-              format={(n) => `$${Math.round(n / 1000)} mil`}
-              empty="Sin cobros en este periodo."
-            />
-          </ChartCard>
 
           <ChartCard title="Tutorías por materia">
             <BarList ariaLabel="Tutorías por materia" rows={subjectBars(d.sessions.bySubject)}

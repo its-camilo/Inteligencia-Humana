@@ -2,53 +2,30 @@ import type { CalendarAutoSync as AutoSyncState } from '@/application/useCalenda
 import { Button, Notice } from './controls';
 import s from './CalendarAutoSync.module.css';
 
-/** Interruptor de la sincronización automática, con su estado y sus avisos. No bloquea la página. */
-export function CalendarAutoSync({ state, calendarEnabled, accountIsDemo }: {
-  state: AutoSyncState; calendarEnabled: boolean; accountIsDemo: boolean;
-}) {
-  // Sin Google configurado no hay nada que sincronizar: el panel no se muestra.
-  if (!calendarEnabled) return null;
+/**
+ * Avisos de la sincronización con Google Calendar. No tiene controles: la sincronización corre sola en las
+ * cuentas que entraron con Google. Solo aparece cuando hay algo que decir, y nunca bloquea la página.
+ */
+export function CalendarAutoSync({ state }: { state: AutoSyncState }) {
+  if (!state.active) return null;
 
-  if (accountIsDemo) {
-    return (
-      <section className={s.panel} aria-label="Sincronización con Google Calendar">
-        <p className={s.note}>La sincronización automática no está disponible en la cuenta de demostración.</p>
-      </section>
-    );
-  }
-
-  const pending = state.plan.create.length;
+  const pending = state.plan.create.length + state.plan.remove.length;
+  const hasNotice = state.busy || state.needsPermission || state.summary || state.errors.length > 0;
+  if (!hasNotice) return null;
 
   return (
-    <section className={s.panel} aria-label="Sincronización con Google Calendar">
-      <div className={s.head}>
-        <button
-          type="button"
-          role="switch"
-          aria-checked={state.enabled}
-          className={s.switch}
-          disabled={state.busy}
-          onClick={() => void state.toggle()}
-        >
-          <span className={s.track} aria-hidden="true" />
-          <span className={s.label}>Sincronización automática con Google Calendar</span>
-        </button>
-        {state.busy ? <span className={s.hint}>Sincronizando…</span> : null}
-      </div>
-      <p className={s.hint}>
-        {state.enabled
-          ? 'Las tutorías programadas se agregan solas a tu calendario. Si recargas la página, Google puede pedirte reconectar.'
-          : 'Activa esta opción para agregar tus tutorías programadas a Google Calendar sin hacerlo una por una.'}
-      </p>
+    <section className={s.panel} aria-label="Sincronización con Google Calendar" aria-live="polite">
+      {state.busy ? <p className={s.hint}>Sincronizando con Google Calendar…</p> : null}
 
-      {state.needsReconnect ? (
+      {state.needsPermission ? (
         <Notice>
           <span className={s.actions}>
-            {pending === 1 ? 'Hay 1 tutoría sin sincronizar.' : `Hay ${pending} tutorías sin sincronizar.`}
+            {pending === 1 ? 'Falta 1 tutoría por sincronizar con Google Calendar.' : `Faltan ${pending} tutorías por sincronizar con Google Calendar.`}
             <Button size="small" tone="primary" disabled={state.busy} onClick={() => void state.reconnect()}>
-              Reconectar Google Calendar
+              Dar permiso a Google Calendar
             </Button>
           </span>
+          {state.permissionError ? <p className={s.hint}>{state.permissionError}</p> : null}
         </Notice>
       ) : null}
 

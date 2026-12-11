@@ -74,3 +74,11 @@ export function planCalendarSync(sessions: SessionView[], isSynced: (sessionId: 
     remove: sessions.filter((x) => x.status === 'CANCELLED' && isSynced(x.id)),
   };
 }
+
+/**
+ * ¿Abrir ahora la ventana de permiso de Google? Solo si hay algo que sincronizar, falta el permiso
+ * y Google no lo rechazó ni se cerró la ventana en esta pantalla (así no se repite tras cada acción).
+ */
+export function shouldAskPermission(p: { pending: number; hasAccess: boolean; refused: boolean }): boolean {
+  return p.pending > 0 && !p.hasAccess && !p.refused;
+}

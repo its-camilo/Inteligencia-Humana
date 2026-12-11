@@ -9,7 +9,6 @@ Materia, tutor y estado acotan las tutorías y, con ellas, sus cobros y cancelac
 from datetime import date, datetime, time
 
 from django.db.models import Count, Q, Sum
-from django.db.models.functions import TruncDate
 from django.utils import timezone
 
 from accounts.models import Account, TutorProfile
@@ -62,29 +61,6 @@ def _money(qs_payments) -> dict:
         'refunded': _pesos(row['refunded']),
         'refund_pending': _pesos(row['refund_pending']),
     }
-
-
-def _daily(sessions, payments) -> list[dict]:
-    """Una fila por día de tutoría: cuántas pasaron a cada estado y cuánto se cobró ese día."""
-    tz = timezone.get_current_timezone()
-    days: dict[str, dict] = {}
-
-    def row(day):
-        return days.setdefault(day.isoformat(), {'date': day.isoformat(), 'total': 0, 'scheduled': 0,
-                                                 'completed': 0, 'cancelled': 0, 'collected': 0})
-
-    for r in (sessions.annotate(day=TruncDate('post__starts_at', tzinfo=tz)).values('day')
-              .annotate(total=Count('id'), scheduled=Count('id', filter=Q(status=S.SCHEDULED)),
-                        completed=Count('id', filter=Q(status=S.COMPLETED)),
-                        cancelled=Count('id', filter=Q(status=S.CANCELLED))).order_by('day')):
-        target = row(r['day'])
-        target.update(total=r['total'], scheduled=r['scheduled'], completed=r['completed'], cancelled=r['cancelled'])
-    for r in (payments.filter(status=Payment.Status.APPROVED, refund_status=Payment.Refund.NONE)
-              .annotate(day=TruncDate('session__post__starts_at', tzinfo=tz)).values('day')
-              .annotate(cents=Sum('amount_in_cents')).order_by('day')):
-        if r['day'] is not None:
-            row(r['day'])['collected'] = _pesos(r['cents'])
-    return [days[k] for k in sorted(days)]
 
 
 def _subject_rows(sessions) -> list[dict]:
@@ -175,7 +151,6 @@ def collect(start: date | None = None, end: date | None = None, include_demo: bo
         },
         'sessions': {**overall, 'by_subject': by_subject, 'by_tutor': _tutor_rows(sessions)[:10]},
         'revenue': _money(payments),
-        'daily': _daily(sessions, payments),
         'cancellations': {
             'sessions_cancelled': overall['cancelled'],
             'rate': overall['cancellation_rate'],
