@@ -19,4 +19,5 @@ if command -v systemctl >/dev/null 2>&1; then
     trap _resume_monitor EXIT
 fi
 
+# Solo reconstruye api (no caddy ni mcp); db/redis se levantan si hiciera falta por dependencias.
 compose up -d --build api

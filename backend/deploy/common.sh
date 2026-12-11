@@ -4,14 +4,25 @@
 IH_DIR="${IH_DIR:-/opt/inteligencia-humana/backend}"
 ENV_FILE="${ENV_FILE:-$IH_DIR/.env.prod}"
 COMPOSE_PROJECT="${COMPOSE_PROJECT:-inteligencia-humana}"
-# Archivos del compose, relativos a IH_DIR, separados por espacios (como en docs/DESPLIEGUE-VPS.md).
-COMPOSE_FILES="${COMPOSE_FILES:-docker-compose.prod.yml}"
+# Archivos del compose relativos a IH_DIR, separados por espacios. Vacío = prod + override.yml si existe.
+COMPOSE_FILES="${COMPOSE_FILES-}"
+
+_compose_files() {
+    if [ -n "$COMPOSE_FILES" ]; then
+        printf '%s\n' "$COMPOSE_FILES"
+        return
+    fi
+    printf 'docker-compose.prod.yml'
+    if [ -f "$IH_DIR/docker-compose.override.yml" ]; then
+        printf ' docker-compose.override.yml'
+    fi
+}
 # Estado del monitoreo (transiciones fallo/recuperación); debe poder escribirlo el usuario ih.
 ALERT_STATE_FILE="${ALERT_STATE_FILE:-/var/lib/inteligencia-humana/monitor-alert.state}"
 
 compose() {
     extras=""
-    for file in $COMPOSE_FILES; do
+    for file in $(_compose_files); do
         extras="$extras -f $IH_DIR/$file"
     done
     # shellcheck disable=SC2086

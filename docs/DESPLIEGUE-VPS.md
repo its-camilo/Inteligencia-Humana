@@ -182,7 +182,7 @@ chmod 755 /usr/local/lib/ih/*.sh
 mkdir -p /var/lib/inteligencia-humana
 ```
 
-Las unidades `ih-monitor.service` e `ih-backup.service` del repo ya apuntan a `/usr/local/lib/ih/…` y exportan `COMPOSE_PROJECT` y `COMPOSE_FILES` (proyecto `inteligencia-humana` y ambos archivos compose). Tras copiar scripts o unidades:
+`common.sh` usa por defecto `-p inteligencia-humana`, `--env-file .env.prod`, `docker-compose.prod.yml` y `docker-compose.override.yml` **solo si ese archivo existe** en `IH_DIR`. Las unidades `ih-monitor` e `ih-backup` pueden fijar `COMPOSE_FILES` explícitamente. Tras copiar scripts o unidades:
 
 ```bash
 sudo cp /opt/inteligencia-humana/backend/deploy/systemd/ih-monitor.service \
