@@ -1,45 +1,9 @@
 .panel {
   display: grid;
   gap: var(--s-3);
-  padding: var(--s-4) var(--s-5);
-  background: var(--paper);
-  box-shadow: var(--shadow-paper);
+  margin-bottom: var(--s-4);
 }
-.head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s-3); }
-.label { font-weight: 650; }
 .hint { font-size: var(--t-14); color: var(--ink-soft); }
-.note { font-size: var(--t-14); color: var(--ink-soft); }
-.switch {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--s-2);
-  border: 0;
-  background: none;
-  padding: 0;
-  font: inherit;
-  color: var(--ink);
-  cursor: pointer;
-}
-.switch:disabled { cursor: progress; }
-.track {
-  position: relative;
-  width: 44px;
-  height: 24px;
-  border: 2px solid var(--ink);
-  background: var(--wall);
-}
-.track::after {
-  content: '';
-  position: absolute;
-  top: 2px;
-  left: 2px;
-  width: 16px;
-  height: 16px;
-  background: var(--ink);
-  transition: transform 0.15s ease;
-}
-.switch[aria-checked='true'] .track { background: var(--pen); border-color: var(--pen); }
-.switch[aria-checked='true'] .track::after { transform: translateX(20px); background: var(--paper); }
 .actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2) var(--s-3); }
 .errors { margin: 0; padding-left: var(--s-4); font-size: var(--t-14); }
 .dismiss {

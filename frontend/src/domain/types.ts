@@ -422,16 +422,6 @@ export interface TutorMetric {
   cancellationRate: number;
 }
 
-/** Un día de tutorías: cuántas hubo en cada estado y cuánto se cobró ese día. */
-export interface DailyMetric {
-  date: string; // AAAA-MM-DD
-  total: number;
-  scheduled: number;
-  completed: number;
-  cancelled: number;
-  collected: COP;
-}
-
 export interface AdminMetrics {
   users: { total: number; newInPeriod: number | null; tutorsApproved: number; tutorsPending: number; tutorsRejected: number };
   sessions: {
@@ -440,7 +430,6 @@ export interface AdminMetrics {
   };
   /** Cobros de las tutorías del filtro. En pesos. */
   revenue: { collected: COP; paidSeats: number; averageTicket: COP; refunded: COP; refundPending: COP };
-  daily: DailyMetric[];
   cancellations: { sessionsCancelled: number; rate: number; postsWithdrawn: number; bySubject: SubjectMetric[] };
   filters: { subjectId: ID | null; tutorId: ID | null; status: SessionStatus | null };
   /** Opciones para los filtros: solo materias y tutores con tutorías en el periodo. */
