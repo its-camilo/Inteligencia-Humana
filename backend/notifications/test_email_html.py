@@ -2,7 +2,7 @@
 from django.test import TestCase, override_settings
 
 from config import testing
-from notifications import email_render, gmail, messages
+from notifications import email_render, messages
 from notifications.models import Notification
 from payments import payout_messages
 from payments.models import PayoutRequest
