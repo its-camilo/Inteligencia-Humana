@@ -1,7 +1,7 @@
 {% extends "mcp_oauth/base.html" %}
 {% block title %}Ingreso — MCP{% endblock %}
 {% block content %}
-<h1>Conectar asistente</h1>
+<h1 id="page-title">Conectar asistente</h1>
 <p class="lead">Inicia sesión con la misma cuenta institucional que usas en la plataforma (@unal.edu.co).</p>
 {% if error %}<div class="error" role="alert">{{ error }}</div>{% endif %}
 {% if google_client_id %}

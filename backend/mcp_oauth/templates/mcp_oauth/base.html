@@ -81,6 +81,14 @@
   .btn-primary { background: var(--pen); color: #fff; }
   .btn-secondary { background: #eef3f9; color: var(--ink); margin-top: 12px; }
   .btn-deny { background: transparent; border: 1px solid var(--line); margin-top: 12px; }
+  button:focus-visible, input:focus-visible, a:focus-visible {
+    outline: 3px solid var(--focus);
+    outline-offset: 2px;
+  }
+  @media (max-width: 480px) {
+    body { padding: 16px; }
+    .card { padding: 24px 20px; }
+  }
   .brand {
     display: flex;
     align-items: center;
@@ -96,12 +104,12 @@
   {% block extra_head %}{% endblock %}
 </head>
 <body>
-  <div class="card">
+  <main class="card" role="main" aria-labelledby="page-title">
     <div class="brand">
       <span class="brand-dot" aria-hidden="true"></span>
       <strong>Inteligencia Humana</strong>
     </div>
     {% block content %}{% endblock %}
-  </div>
+  </main>
 </body>
 </html>

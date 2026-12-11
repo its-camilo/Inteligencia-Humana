@@ -194,13 +194,26 @@ def consent_view(request):
     return redirect(location)
 
 
+def _token_form(request) -> dict[str, str]:
+    """Acepta application/x-www-form-urlencoded o application/json."""
+    if request.content_type and 'application/json' in request.content_type:
+        try:
+            body = json.loads(request.body.decode('utf-8') or '{}')
+        except json.JSONDecodeError:
+            return {}
+        if isinstance(body, dict):
+            return {str(k): '' if v is None else str(v) for k, v in body.items()}
+    return {k: request.POST.get(k, '') for k in request.POST}
+
+
 @method_decorator(csrf_exempt, name='dispatch')
 class TokenView(View):
     """POST /oauth/token"""
 
     def post(self, request):
-        grant = request.POST.get('grant_type')
-        client_id = request.POST.get('client_id')
+        form = _token_form(request)
+        grant = form.get('grant_type')
+        client_id = form.get('client_id')
         if not client_id:
             return JsonResponse({'error': 'invalid_client'}, status=401)
         client = get_client(client_id)
@@ -208,10 +221,11 @@ class TokenView(View):
             return JsonResponse({'error': 'invalid_client'}, status=401)
 
         if grant == 'authorization_code':
-            code = request.POST.get('code', '')
-            redirect_uri = request.POST.get('redirect_uri', '')
-            code_verifier = request.POST.get('code_verifier', '')
-            if request.POST.get('code_challenge_method') not in (None, '', 'S256'):
+            code = form.get('code', '')
+            redirect_uri = form.get('redirect_uri', '')
+            code_verifier = form.get('code_verifier', '')
+            ccm = form.get('code_challenge_method')
+            if ccm not in (None, '', 'S256'):
                 return JsonResponse({'error': 'invalid_grant', 'error_description': 'PKCE inválido.'}, status=400)
             user = services.exchange_authorization_code(
                 client=client, code=code, redirect_uri=redirect_uri, code_verifier=code_verifier,
@@ -221,7 +235,7 @@ class TokenView(View):
             return JsonResponse(tokens.issue_token_response(client=client, user=user))
 
         if grant == 'refresh_token':
-            raw = request.POST.get('refresh_token', '')
+            raw = form.get('refresh_token', '')
             rotated = tokens.rotate_refresh(raw_refresh=raw, client=client)
             if not rotated:
                 return JsonResponse({'error': 'invalid_grant'}, status=400)

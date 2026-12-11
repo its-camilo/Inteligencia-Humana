@@ -148,4 +148,17 @@ export IH_API_BASE_URL=http://127.0.0.1:8000 MCP_OAUTH_ISSUER=http://127.0.0.1:8
 python -m mcp_server
 ```
 
-Tests: `python manage.py test mcp_oauth` y `python -m unittest discover -s mcp_server/tests`.
+Tests: `python manage.py test mcp_oauth` (incluye OAuth + `tools/list` con cliente MCP Python) y `python -m unittest discover -s mcp_server/tests`.
+
+### Flujo OAuth (checklist de requisitos)
+
+| Requisito | Implementación |
+|-----------|----------------|
+| `401` + `WWW-Authenticate` + `resource_metadata` en `/mcp` | FastMCP + `AuthSettings.resource_server_url` |
+| Protected Resource Metadata (RFC 9728) | `/.well-known/oauth-protected-resource` y `…/mcp` (Django) |
+| Authorization Server Metadata (RFC 8414) | `/.well-known/oauth-authorization-server` y `openid-configuration` |
+| Registro dinámico (RFC 7591) | `POST /oauth/register` |
+| `/oauth/authorize` + login app + consentimiento | Plantillas `mcp_oauth/login.html`, `consent.html` |
+| PKCE S256 obligatorio | `mcp_oauth/pkce.py` + validación en authorize/token |
+| `/oauth/token` + refresh con rotación | `mcp_oauth/tokens.py` |
+| Bearer JWT directo de la API | `ApiClient` + `InteligenciaHumanaTokenVerifier` |
