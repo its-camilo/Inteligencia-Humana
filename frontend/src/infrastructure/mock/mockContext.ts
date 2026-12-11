@@ -2,6 +2,7 @@
  * Estado del adaptador en memoria: la base guardada en localStorage y las consultas que
  * comparten los puertos (cuentas con reputación, publicaciones con sus conteos).
  */
+import { summarizeRatings } from '../../domain/reputation.ts';
 import type { Account, ID, Post, PostView, PublicAccount, TutorReputation } from '@/domain/types';
 import { DomainError } from '@/domain/rules';
 import { buildSeed, type MockDb, type StoredAccount, type StoredReview } from './seed';
@@ -59,11 +60,8 @@ export function createMockContext(): MockContext {
     s.status === 'COMPLETED' && s.participants.some((p) => p.accountId === id && p.role === 'TUTOR')).length;
   const reviews = (): StoredReview[] => (db.reviews ??= []);
   /** Promedio y cantidad de reseñas visibles; sin reseñas el promedio es null, nunca 0 (igual que el backend). */
-  const ratingOf = (id: ID): { ratingAvg: number | null; ratingCount: number } => {
-    const rows = reviews().filter((r) => r.tutorId === id && r.status === 'VISIBLE');
-    const avg = rows.length ? rows.reduce((sum, r) => sum + r.rating, 0) / rows.length : null;
-    return { ratingAvg: avg === null ? null : Math.round(avg * 10) / 10, ratingCount: rows.length };
-  };
+  const ratingOf = (id: ID): { ratingAvg: number | null; ratingCount: number } =>
+    summarizeRatings(reviews().filter((r) => r.tutorId === id));
   const withReputation = (a: StoredAccount): Account => ({ ...a, completedTutorings: completedAsTutor(a.id), ...ratingOf(a.id) });
   const account = (id: ID): Account => withReputation(stored(id));
   const toPublic = (a: StoredAccount): PublicAccount => ({

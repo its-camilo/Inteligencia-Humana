@@ -59,22 +59,22 @@ export function useCalendarAutoSync(account: Account, sessions: SessionView[] | 
   const [version, setVersion] = useState(0);
   const queue = useRef<Promise<void>>(Promise.resolve());
 
-  const connected = supported && calendar.hasAccess();
+  const connected = supported && calendar.hasAccess(email);
   // `version` fuerza el recálculo tras cada ejecución, porque el enlace sincronizado vive en localStorage.
   const plan = useMemo(
-    () => (supported && sessions ? planCalendarSync(sessions, (id) => calendar.syncedLink(id) !== null, Date.now()) : { create: [], remove: [] }),
+    () => (supported && sessions ? planCalendarSync(sessions, (id) => calendar.syncedLink(id, email) !== null, Date.now()) : { create: [], remove: [] }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [sessions, supported, calendar, version],
+    [sessions, supported, calendar, email, version],
   );
 
   /** Crea lo pendiente (si `create`) y quita lo cancelado. Nunca abre ventana. */
   const work = useCallback(async (list: SessionView[], create: boolean) => {
-    const current = planCalendarSync(list, (id) => calendar.syncedLink(id) !== null, Date.now());
+    const current = planCalendarSync(list, (id) => calendar.syncedLink(id, email) !== null, Date.now());
     const errs: string[] = [];
     let created = 0;
     let removed = 0;
 
-    if (create && current.create.length && calendar.hasAccess()) {
+    if (create && current.create.length && calendar.hasAccess(email)) {
       for (const x of current.create) {
         try {
           await calendar.addEvent(sessionToEvent(x, appUrl), email, { silent: true });

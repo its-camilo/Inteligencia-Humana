@@ -9,7 +9,7 @@ import { createAssistantMock } from './assistant.ts';
 const CALC = { id: 'sub-calc', name: 'Cálculo diferencial', categoryId: 'c1' };
 const ANA = { id: 'ana', fullName: 'Ana Calculo', tutorProfile: { active: true, subjectIds: ['sub-calc'], approvalStatus: 'APPROVED' } };
 
-function harness(opts: { sessions?: unknown[]; reservations?: unknown[]; meIsTutor?: boolean } = {}) {
+function harness(opts: { sessions?: unknown[]; offers?: unknown[]; meIsTutor?: boolean } = {}) {
   const db = {
     subjects: [CALC],
     accounts: [ANA, {
@@ -39,11 +39,10 @@ function harness(opts: { sessions?: unknown[]; reservations?: unknown[]; meIsTut
       mine: async () => opts.sessions ?? [session],
       cancel: async () => { counts.cancel += 1; },
     },
-    posts: { list: async () => [], myResponses: async () => [], responses: async () => [], incoming: async () => [],
+    posts: { list: async () => opts.offers ?? [], myResponses: async () => [], responses: async () => [], incoming: async () => [],
       create: async (_: string, draft: unknown) => { created.push(draft); return {}; }, respond: async () => ({ status: 'ACCEPTED' }) },
     payments: {
-      myReservations: async () => opts.reservations ?? [],
-      checkoutReservation: async () => { counts.payments += 1; return { checkoutUrl: 'https://checkout.wompi.co/p/demo' }; },
+      checkoutOffer: async () => { counts.payments += 1; return { checkoutUrl: 'https://checkout.wompi.co/p/demo' }; },
     },
     catalog: { subjects: async () => [CALC] },
     favorites: { list: async () => [] },
@@ -91,10 +90,11 @@ test('borrar el historial invalida las tarjetas pendientes', async () => {
   assert.equal(counts.cancel, 0);
 });
 
-test('pagar devuelve el enlace de la demo, sin cobrar en el acto', async () => {
-  const reservation = { id: 'r1', myRole: 'LEARNER', status: 'AWAITING_PAYMENT', price: 20000, currency: 'COP', tutorName: 'Ana',
-    post: { id: 'p1', title: 'Tutoría', subject: CALC, startsAt: new Date(Date.now() + 2 * 86_400_000).toISOString(), price: 20000 } };
-  const { assistant, counts } = harness({ reservations: [reservation] });
+test('pagar un cupo de oferta devuelve el enlace de la demo, sin cobrar ni apartar cupo', async () => {
+  const offer = { id: 'p1', type: 'OFFER', authorId: 'ana', title: 'Clase de cálculo', subject: CALC, subjectId: CALC.id,
+    price: 20000, capacity: 3, acceptedCount: 0, startsAt: new Date(Date.now() + 2 * 86_400_000).toISOString(),
+    author: { fullName: 'Ana' } };
+  const { assistant, counts } = harness({ offers: [offer] });
   const r = await assistant.message({ text: 'pagar mi cupo de cálculo' });
   if (r.type !== 'proposal') assert.fail('se esperaba la tarjeta de pago');
   assert.equal(r.card.checkout, true);
@@ -141,11 +141,13 @@ test('un tutor que publica con datos completos ve la tarjeta, y solo al confirma
   const r = await assistant.message({ text: 'publica una clase de cálculo mañana a las 3 de la tarde por 1 hora gratis virtual' });
   if (r.type !== 'proposal') assert.fail(`se esperaba tarjeta, llegó ${r.type}`);
   assert.equal(counts.created.length, 0);
-  assert.equal(r.card.amount, null);
+  assert.equal(r.card.amount, 20000);  // «gratis» no es un precio válido: se propone 20.000
   await assistant.confirm(r.card.id);
   await assistant.confirm(r.card.id);  // repetir no publica otra vez
   assert.equal(counts.created.length, 1);
-  assert.equal((counts.created[0] as { type: string }).type, 'OFFER');
+  const created = counts.created[0] as { type: string; price: number };
+  assert.equal(created.type, 'OFFER');
+  assert.equal(created.price, 20000);
 });
 
 test('un estudiante que no es tutor no recibe tarjeta de publicación', async () => {

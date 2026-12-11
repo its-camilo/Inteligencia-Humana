@@ -9,7 +9,7 @@ import type {
   PostResponseView, PostView, Reschedule, SessionPayments, SessionView, Subject, SyntheticDataStatus,
   TutorApproval, TutorCard, TutorFilters, TutorProfile, TutorReview, PublicAccountDetail, WaitlistEntry,
   ISODateTime, AdminPayout, LearnerPayoutView, PayoutStatus, TutorPayoutView,
-  PaidReservation, ReservationPayment, ReservationResult,
+  PostPayment, ResponseResult, PostTimeline, SessionStatus, TimelinePostRow,
 } from './types';
 import type { AccountDetailsDraft, DirectRequestDraft, PostDraft } from './rules';
 import type { CalendarEvent } from './calendar';
@@ -57,24 +57,29 @@ export interface CalendarSyncOptions {
   silent?: boolean;
 }
 
-/** Calendario del usuario (Google Calendar). */
+/**
+ * Calendario del usuario (Google Calendar). Todo va con la cuenta (correo institucional): el permiso y las
+ * marcas de lo sincronizado son de cada cuenta, no del navegador.
+ */
 export interface CalendarPort {
   readonly enabled: boolean;
-  /** Hay permiso vigente en este navegador. No abre ventana. */
-  hasAccess(): boolean;
+  /** Hay permiso vigente para esta cuenta en este navegador. No abre ventana. */
+  hasAccess(account: string): boolean;
   /**
-   * Pide el permiso de Google. Debe llamarse directo desde un clic: puede abrir la ventana de Google.
+   * Pide el permiso de Google para la cuenta. Debe llamarse directo desde un clic: puede abrir la ventana de Google.
    */
-  connect(loginHint?: string): Promise<void>;
+  connect(account: string): Promise<void>;
   /**
    * Crea o actualiza el evento e invita a los demás participantes.
    * Sin `silent`, puede abrir la ventana de permisos (llamar desde un clic).
    */
-  addEvent(event: CalendarEvent, loginHint?: string, opts?: CalendarSyncOptions): Promise<CalendarSyncResult>;
-  /** Borra el evento si este navegador lo había sincronizado. Devuelve si lo borró. */
-  removeEvent(event: Pick<CalendarEvent, 'id' | 'sessionId'>, loginHint?: string, opts?: CalendarSyncOptions): Promise<boolean>;
-  /** Enlace al evento si este navegador ya lo sincronizó. */
-  syncedLink(sessionId: string): string | null;
+  addEvent(event: CalendarEvent, account: string, opts?: CalendarSyncOptions): Promise<CalendarSyncResult>;
+  /** Borra el evento si esta cuenta lo había sincronizado desde este navegador. Devuelve si lo borró. */
+  removeEvent(event: Pick<CalendarEvent, 'id' | 'sessionId'>, account: string, opts?: CalendarSyncOptions): Promise<boolean>;
+  /** Enlace al evento si esta cuenta ya lo sincronizó desde este navegador. */
+  syncedLink(sessionId: string, account: string): string | null;
+  /** Al cerrar sesión: olvida el permiso de Google de este navegador. */
+  forgetAccess(): void;
 }
 
 export interface CatalogRepository {
@@ -88,10 +93,10 @@ export interface PostRepository {
   create(authorId: ID, draft: PostDraft): Promise<PostView>;
   cancel(actorId: ID, postId: ID): Promise<void>;
   responses(actorId: ID, postId: ID): Promise<PostResponseView[]>;
-  /** Toma un cupo de una oferta o postula a una solicitud. Con precio, el cupo queda apartado hasta pagar. */
-  respond(actorId: ID, postId: ID, message: string): Promise<ReservationResult>;
+  /** Postula a una solicitud (queda PENDING) o toma un cupo gratis de una oferta (queda ACCEPTED). Una oferta con precio no toma cupo: se paga con checkoutOffer. */
+  respond(actorId: ID, postId: ID, message: string): Promise<ResponseResult>;
   withdraw(actorId: ID, responseId: ID): Promise<void>;
-  /** Acepta una postulación y verifica cruces (BR-09, BR-10). Con precio, la tutoría queda reservada hasta que se pague. */
+  /** Elige una postulación y verifica cruces (BR-09, BR-10). Si la solicitud tiene precio, la elección se confirma pagando (checkoutRequest). */
   accept(actorId: ID, responseId: ID): Promise<void>;
   myResponses(actorId: ID): Promise<(PostResponseView & { post: PostView })[]>;
   /** Solicitud directa a un tutor, dentro de su disponibilidad (HU-08). */
@@ -116,6 +121,15 @@ export interface ProfileRepository {
   setActiveRole(accountId: ID, role: Account['activeRole']): Promise<Account>;
 }
 
+export interface MetricsFilters {
+  from?: string;
+  to?: string;
+  includeDemo?: boolean;
+  subjectId?: ID;
+  tutorId?: ID;
+  status?: SessionStatus;
+}
+
 export interface AdminRepository {
   /** Solo cuentas con isAdmin; el resto recibe 403. */
   syntheticData(): Promise<SyntheticDataStatus>;
@@ -126,7 +140,12 @@ export interface AdminRepository {
   /** Aprueba o rechaza. Rechazar exige un motivo de al menos 5 caracteres, que verá el tutor. */
   reviewTutor(accountId: ID, decision: { approve: boolean; reason: string }): Promise<TutorReview>;
   audit(filters?: { action?: string; page?: number }): Promise<AuditPage>;
-  metrics(filters?: { from?: string; to?: string; includeDemo?: boolean }): Promise<AdminMetrics>;
+  /** Tablero de métricas. Materia, tutor y estado acotan tutorías, cobros y cancelaciones. */
+  metrics(filters?: MetricsFilters): Promise<AdminMetrics>;
+  /** Publicaciones recientes para elegir cuál revisar (texto opcional: título, autor o materia). */
+  timelinePosts(text?: string): Promise<TimelinePostRow[]>;
+  /** Todo lo que pasó con una publicación: postulaciones, pagos, cancelaciones, reseñas, reembolsos y pagos a tutor. */
+  timeline(postId: ID): Promise<PostTimeline>;
   /** Reseñas para moderar, con filtro opcional por estado. */
   reviews(status?: ReviewStatus): Promise<AdminReview[]>;
   /** Oculta (motivo de al menos 5 caracteres) o restaura una reseña. Ocultas no cuentan en el promedio. */
@@ -196,20 +215,23 @@ export interface ReschedulesRepository {
 }
 
 export interface PaymentsRepository {
-  /** Prepara el pago. Falla con PAYMENTS_DISABLED si el comercio no configuró Wompi. */
+  /** Pago de una tutoría ya agendada (caso legado). Falla con PAYMENTS_DISABLED si el comercio no configuró Wompi. */
   checkout(sessionId: ID): Promise<CheckoutLink>;
   forSession(sessionId: ID): Promise<SessionPayments>;
   /**
-   * Al volver del checkout: el servidor le pregunta a Wompi cómo quedó el pago (no depende del webhook) y devuelve
-   * lo mismo que `forSession`. `transactionId` es el `id` que Wompi agrega a la dirección de regreso.
+   * Al volver del checkout de una tutoría agendada: el servidor le pregunta a Wompi cómo quedó el pago
+   * (no depende del webhook) y devuelve lo mismo que `forSession`. `transactionId` es el `id` que Wompi
+   * agrega a la dirección de regreso.
    */
   confirm(sessionId: ID, transactionId?: string): Promise<SessionPayments>;
-  /** Checkout de un cupo apartado (reserva). Solo quien toma la tutoría la paga. */
-  checkoutReservation(responseId: ID): Promise<CheckoutLink>;
-  /** Como `confirm`, pero para una reserva. */
-  confirmReservation(responseId: ID, transactionId?: string): Promise<ReservationPayment>;
-  /** Reservas que esperan pago: las mías como aprendiz (con estado de pago) y las de mis tutorías como tutor. */
-  myReservations(): Promise<PaidReservation[]>;
+  /** Tomar un cupo de una oferta con precio: no aparta nada, lleva directo a Wompi. */
+  checkoutOffer(postId: ID): Promise<CheckoutLink>;
+  /** Pagar la postulación elegida (solicitud abierta) o la aceptada por el tutor (solicitud directa). */
+  checkoutRequest(responseId: ID): Promise<CheckoutLink>;
+  /** Estado de pago de una publicación con precio (oferta o solicitud). */
+  postStatus(postId: ID): Promise<PostPayment>;
+  /** Al volver de Wompi: consulta el pago de la publicación y, si se aprobó, confirma el cupo si hay capacidad. */
+  confirmPost(postId: ID, transactionId?: string): Promise<PostPayment>;
 }
 
 /** Pago manual a tutores: lo que ve cada persona de su tutoría. La opinión del aprendiz es su reseña (ReviewsRepository). */

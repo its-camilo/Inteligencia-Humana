@@ -32,7 +32,7 @@ si hubo cambios, un `notice` para mostrarle a quien escribió. Los enlaces de vi
 ## Lista de espera y entregar un cupo
 
 - `POST posts/<id>/waitlist/` entra a la fila de una clase llena; `DELETE` sale. `GET waitlist/mine/` muestra mi lugar (`position`) y, si ya me dieron el cupo, `PROMOTED`.
-- `POST posts/<id>/leave/` entrega mi cupo confirmado o libera mi reserva que aún no se pagó (antes de que empiece la clase). El cupo pasa al primero de la fila que no tenga cruce de horario; a quien tenga cruce se le omite. No devuelve dinero: si ya había pagado, el pago queda por reembolsar para la administración. Solo responde `NOT_ENROLLED` si no hay ni postulación ni tutoría de esa persona en la clase; una postulación aceptada cuenta aunque la tutoría esté cancelada o le falte el participante.
+- `POST posts/<id>/leave/` entrega mi cupo confirmado (antes de que empiece la clase). El cupo pasa al primero de la fila que no tenga cruce de horario; a quien tenga cruce se le omite. No devuelve dinero: si ya había pagado, el pago queda por reembolsar para la administración. Responde `NOT_ENROLLED` si no hay ni postulación ni tutoría de esa persona en la clase; una postulación aceptada cuenta aunque la tutoría esté cancelada o le falte el participante. Un pago que todavía no se aprobó no es un cupo y no se puede entregar.
 
 ## Nuevo horario con acuerdo de las dos partes
 

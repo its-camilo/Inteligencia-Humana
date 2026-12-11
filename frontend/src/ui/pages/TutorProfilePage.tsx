@@ -4,7 +4,7 @@ import { useRepositories } from '@/application/RepositoriesContext';
 import { useSession } from '@/application/SessionContext';
 import { useAction, useAsync } from '@/application/useAsync';
 import { useCatalog } from '@/application/useCatalog';
-import { validateDirectRequest, type DirectRequestDraft, type DraftErrors } from '@/domain/rules';
+import { PRICE_MAX, PRICE_MIN, formatPesosLimit, validateDirectRequest, type DirectRequestDraft, type DraftErrors } from '@/domain/rules';
 import type { AvailabilitySlot, TutorCard } from '@/domain/types';
 import { Avatar, Button, ButtonLink, Notice, Segmented, SelectField, TextArea, TextField } from '@/ui/components/controls';
 import { FollowButton } from '@/ui/components/FollowButton';
@@ -166,7 +166,8 @@ function RequestForm({ tutor, slots }: { tutor: TutorCard; slots: AvailabilitySl
         <TextField label="Lugar" value={draft.place} error={show('place')} maxLength={150}
           placeholder="Edificio, salón o punto de encuentro" onChange={(e) => set('place', e.target.value)} />
       ) : null}
-      <TextField label="Pago total de la sesión (COP)" type="number" inputMode="numeric" min={0} step={1000}
+      <TextField label="Pago total de la sesión (COP)" type="number" inputMode="numeric" min={PRICE_MIN} max={PRICE_MAX} step={1000}
+        hint={`Entre ${formatPesosLimit(PRICE_MIN)} y ${formatPesosLimit(PRICE_MAX)} COP.`}
         value={draft.price} error={show('price')}
         onChange={(e) => set('price', e.target.value === '' ? 0 : Math.round(Number(e.target.value)))} />
 

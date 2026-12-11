@@ -12,7 +12,7 @@ const POLL_MS = 4_000;
 const MAX_POLLS = 10;
 
 const COPY: Record<PaymentState, { title: string; text: string; tone: 'success' | 'info' | 'error' }> = {
-  PAID: { title: '¡Pago recibido!', text: 'Tu tutoría quedó pagada. No tienes que hacer nada más.', tone: 'success' },
+  PAID: { title: 'Cupo confirmado', text: 'La tutoría ya está en Mis tutorías. No tienes que hacer nada más.', tone: 'success' },
   PENDING: {
     title: 'Estamos confirmando tu pago',
     text: 'Wompi todavía no nos confirma el resultado. Suele tardar unos segundos; con PSE puede tardar unos minutos.',
@@ -20,16 +20,20 @@ const COPY: Record<PaymentState, { title: string; text: string; tone: 'success' 
   },
   DECLINED: {
     title: 'El pago no se aprobó',
-    text: 'No te cobramos. Puedes intentarlo de nuevo desde Mis tutorías, con el mismo u otro medio de pago.',
+    text: 'No te cobramos. Puedes intentarlo de nuevo.',
     tone: 'error',
   },
   NOT_PAID: {
-    title: 'No vemos un pago para esta tutoría',
-    text: 'Si pagaste hace un momento, espera unos minutos y revisa de nuevo. Si no, puedes pagar desde Mis tutorías.',
+    title: 'Todavía no vemos un pago aprobado',
+    text: 'Si Wompi ya te cobró, la confirmación llega en unos minutos y el cupo aparece en Mis tutorías.',
     tone: 'info',
   },
-  REFUND_PENDING: { title: 'Devolución en revisión', text: 'La administración revisará la devolución de tu pago. No es automática y no tienes que hacer nada.', tone: 'info' },
-  REFUNDED: { title: 'Dinero devuelto', text: 'Te devolvimos el pago completo de esta tutoría.', tone: 'success' },
+  REFUND_PENDING: {
+    title: 'Pago aprobado, pero el cupo ya no estaba disponible',
+    text: 'El administrador revisará la devolución. No es automática y no tienes que hacer nada.',
+    tone: 'info',
+  },
+  REFUNDED: { title: 'Dinero devuelto', text: 'Te devolvimos el pago completo.', tone: 'success' },
 };
 
 type Outcome = { price: COP; myStatus?: PaymentState | null };
@@ -38,10 +42,10 @@ type Outcome = { price: COP; myStatus?: PaymentState | null };
 export function PaymentResultPage() {
   const { payments } = useRepositories();
   const [params] = useSearchParams();
-  // De dónde venía el pago: un cupo apartado (reserva) o una tutoría ya agendada. La demo lo indica en la URL.
+  // De dónde venía el pago: una publicación con precio (oferta o solicitud) o una tutoría ya agendada.
   const [target] = useState<PayingTarget | null>(() => {
-    const reserva = params.get('reserva');
-    if (reserva) return { kind: 'reservation', id: reserva };
+    const post = params.get('post');
+    if (post) return { kind: 'post', id: post };
     const sesion = params.get('sesion');
     return sesion ? { kind: 'session', id: sesion } : parsePaying(recallPaying());
   });
@@ -50,8 +54,8 @@ export function PaymentResultPage() {
   // Cada consulta es también una confirmación: el servidor le pregunta a Wompi y no espera solo al webhook.
   const info = useAsync<Outcome | undefined>((): Promise<Outcome | undefined> => {
     if (!target) return Promise.resolve(undefined);
-    return target.kind === 'reservation'
-      ? payments.confirmReservation(target.id, transactionId)
+    return target.kind === 'post'
+      ? payments.confirmPost(target.id, transactionId)
       : payments.confirm(target.id, transactionId);
   }, [payments, target, transactionId]);
   const polls = useRef(0);

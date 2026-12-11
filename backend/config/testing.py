@@ -44,7 +44,7 @@ def in_days(days: float, hour: int = 10):
 
 
 def offer(author: Account, subj=None, days=3, hour=10, hours=1, capacity=1, price=0, **extra) -> Post:
-    """Oferta gratuita por defecto: así se agenda al instante. Con precio, el cupo se reserva hasta pagar."""
+    """Oferta gratuita por defecto: así se agenda al instante. Con precio, el cupo se confirma solo al aprobarse el pago."""
     start = in_days(days, hour)
     data = {'type': Post.Type.OFFER, 'subject': subj or subject(), 'title': 'Clase de prueba', 'description': '',
             'modality': Post.Modality.VIRTUAL, 'place': '', 'price': price, 'capacity': capacity,
@@ -58,7 +58,7 @@ def scheduled_session(tutor_acc: Account, learner: Account, days=3, hour=10, pri
     Con precio, `paid=True` (lo normal tras el cobro) registra el pago aprobado del aprendiz; así la tutoría
     ya da chat, calendario y reprogramación. `paid=False` deja la tutoría sin pago, como la que quedó de antes
     de que el pago fuera obligatorio: esas no dan acceso a nada de eso (ver payments/guard.py).
-    El flujo de cobro completo está en tutoring/test_reservations.py.
+    El flujo de cobro completo está en payments/test_reservations.py.
     """
     post = offer(tutor_acc, days=days, hour=hour, price=price)
     services.respond(learner, post.pk, '', charge=False)

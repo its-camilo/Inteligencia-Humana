@@ -1,6 +1,7 @@
 /** Interruptor de datos de ejemplo (solo administradores) en el adaptador en memoria. */
 import type { AdminRepository } from '@/domain/ports';
-import type { AdminMetrics, AdminReview, SubjectMetric, SyntheticDataStatus, TutorReview } from '@/domain/types';
+import type { AdminMetrics, AdminReview, DailyMetric, SubjectMetric, SyntheticDataStatus, TutorMetric, TutorReview } from '@/domain/types';
+import type { MetricsFilters } from '@/domain/ports';
 import { DomainError } from '@/domain/rules';
 import type { MockContext } from './mockContext';
 
@@ -61,20 +62,50 @@ export function createAdminMock(ctx: MockContext): Omit<AdminRepository, PayoutA
       assertAdmin();
       return delay({ count: 0, page: 1, pageSize: 50, results: [] });
     },
-    async metrics() {
+    async metrics(filters: MetricsFilters = {}) {
       assertAdmin();
+      // Demo: sin cobros reales. Los ingresos son el precio de las tutorías no canceladas, con precio.
       const tps = active().map((a) => a.tutorProfile!.approvalStatus ?? 'APPROVED');
-      const count = (s: string) => db.sessions.filter((x) => x.status === s).length;
+      const sessionTutor = (sid: string) => db.sessions.find((x) => x.id === sid)
+        && db.posts.find((p) => p.id === db.sessions.find((x) => x.id === sid)!.postId)?.authorId;
+      const rows = db.sessions.filter((x) => (!filters.subjectId || ctx.getPost(x.postId).subjectId === filters.subjectId)
+        && (!filters.tutorId || sessionTutor(x.id) === filters.tutorId)
+        && (!filters.status || x.status === filters.status));
+      const count = (s: string) => rows.filter((x) => x.status === s).length;
       const bySubject: SubjectMetric[] = db.subjects.map((sub) => {
-        const rows = db.sessions.filter((x) => ctx.getPost(x.postId).subjectId === sub.id);
-        const cancelled = rows.filter((x) => x.status === 'CANCELLED').length;
+        const subRows = rows.filter((x) => ctx.getPost(x.postId).subjectId === sub.id);
+        const cancelled = subRows.filter((x) => x.status === 'CANCELLED').length;
         return {
           subjectId: sub.id, subject: sub.name, category: db.categories.find((c) => c.id === sub.categoryId)?.name ?? '',
-          total: rows.length, completed: rows.filter((x) => x.status === 'COMPLETED').length, cancelled,
-          cancellationRate: rows.length ? cancelled / rows.length : 0,
+          total: subRows.length, completed: subRows.filter((x) => x.status === 'COMPLETED').length, cancelled,
+          cancellationRate: subRows.length ? cancelled / subRows.length : 0,
         };
       }).filter((x) => x.total > 0).sort((a, b) => b.total - a.total);
-      const total = db.sessions.length;
+      const tutorIds = [...new Set(db.sessions.map((x) => sessionTutor(x.id)).filter(Boolean) as string[])];
+      const byTutor: TutorMetric[] = tutorIds.map((tid) => {
+        const tRows = rows.filter((x) => sessionTutor(x.id) === tid);
+        const cancelled = tRows.filter((x) => x.status === 'CANCELLED').length;
+        return {
+          tutorId: tid, tutor: ctx.stored(tid).fullName, total: tRows.length,
+          completed: tRows.filter((x) => x.status === 'COMPLETED').length, cancelled,
+          cancellationRate: tRows.length ? cancelled / tRows.length : 0,
+        };
+      }).filter((x) => x.total > 0).sort((a, b) => b.total - a.total);
+      const days = new Map<string, DailyMetric>();
+      for (const x of rows) {
+        const day = ctx.getPost(x.postId).startsAt.slice(0, 10);
+        const row = days.get(day) ?? { date: day, total: 0, scheduled: 0, completed: 0, cancelled: 0, collected: 0 };
+        row.total += 1;
+        if (x.status === 'SCHEDULED') row.scheduled += 1;
+        if (x.status === 'COMPLETED') row.completed += 1;
+        if (x.status === 'CANCELLED') row.cancelled += 1;
+        const price = ctx.getPost(x.postId).price;
+        if (x.status !== 'CANCELLED') row.collected += price;
+        days.set(day, row);
+      }
+      const paying = rows.filter((x) => x.status !== 'CANCELLED' && ctx.getPost(x.postId).price > 0);
+      const collected = paying.reduce((sum, x) => sum + ctx.getPost(x.postId).price, 0);
+      const total = rows.length;
       const result: AdminMetrics = {
         users: {
           total: db.accounts.length, newInPeriod: null, tutorsApproved: tps.filter((x) => x === 'APPROVED').length,
@@ -82,14 +113,33 @@ export function createAdminMock(ctx: MockContext): Omit<AdminRepository, PayoutA
         },
         sessions: {
           total, scheduled: count('SCHEDULED'), completed: count('COMPLETED'), cancelled: count('CANCELLED'),
-          cancellationRate: total ? count('CANCELLED') / total : 0, bySubject,
+          cancellationRate: total ? count('CANCELLED') / total : 0, bySubject, byTutor,
         },
+        revenue: {
+          collected, paidSeats: paying.length, averageTicket: paying.length ? Math.round(collected / paying.length) : 0,
+          refunded: 0, refundPending: 0,
+        },
+        daily: [...days.values()].sort((a, b) => a.date.localeCompare(b.date)),
         cancellations: {
           sessionsCancelled: count('CANCELLED'), rate: total ? count('CANCELLED') / total : 0,
           postsWithdrawn: db.posts.filter((p) => p.status === 'CANCELLED').length, bySubject: bySubject.filter((x) => x.cancelled),
         },
+        filters: { subjectId: filters.subjectId ?? null, tutorId: filters.tutorId ?? null, status: filters.status ?? null },
+        options: {
+          subjects: db.subjects.filter((sub) => db.sessions.some((x) => ctx.getPost(x.postId).subjectId === sub.id))
+            .map((sub) => ({ id: sub.id, name: sub.name })),
+          tutors: tutorIds.map((tid) => ({ id: tid, name: ctx.stored(tid).fullName })),
+        },
       };
       return delay(result);
+    },
+    async timelinePosts() {
+      assertAdmin();
+      throw new DomainError('DEMO', 'La línea de tiempo necesita el servidor real: en la demo no hay pagos ni registros de auditoría.');
+    },
+    async timeline() {
+      assertAdmin();
+      throw new DomainError('DEMO', 'La línea de tiempo necesita el servidor real: en la demo no hay pagos ni registros de auditoría.');
     },
     async reviews(status) {
       assertAdmin();

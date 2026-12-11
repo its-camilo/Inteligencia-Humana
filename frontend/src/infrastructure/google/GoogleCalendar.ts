@@ -4,6 +4,9 @@
  * nombre y solo se crea si no existe; ver tutoriasCalendar.ts) e invita a los demás participantes. El id del
  * evento es estable, así que volver a sincronizar no lo duplica.
  *
+ * El permiso (token) y las marcas de lo sincronizado pertenecen a cada cuenta (ver calendarAccess.ts).
+ * Al cerrar sesión, `forgetAccess` quita el permiso de este navegador.
+ *
  * En producción conviene que el backend lo haga solo al agendar (ver README):
  * este adaptador es lo que funciona hoy sin servidor.
  */
@@ -12,6 +15,7 @@ import type { CalendarPort, CalendarSyncResult } from '@/domain/ports';
 import { DomainError } from '@/domain/rules';
 import { createOffCalendar } from '../calendar/offCalendar';
 import { UNAL_DOMAIN, loadGis, type TokenResponse } from './gis';
+import { createSyncedMarks, createTokenVault } from './calendarAccess';
 import {
   CalendarApiError, deleteEvent, ensureTutoriasCalendar, findTutoriasCalendar, syncEvent,
   type CalendarIdStore, type Http,
@@ -20,17 +24,8 @@ import {
 // Mínimo necesario: eventos, crear el calendario secundario y buscarlo por nombre en la lista.
 const SCOPE = ['calendar.events', 'calendar.app.created', 'calendar.calendarlist.readonly']
   .map((s) => `https://www.googleapis.com/auth/${s}`).join(' ');
-// v2: las tutorías sincronizadas con la versión anterior (calendario principal) se vuelven a revisar y se mueven a Tutorias.
-const SYNCED_KEY = 'ih-calendar-synced-v2';
 const CALENDAR_ID_KEY = 'ih-calendar-tutorias-v1';
 const TZ = 'America/Bogota';
-
-function readSynced(): Record<string, string> {
-  try { return JSON.parse(localStorage.getItem(SYNCED_KEY) ?? '{}') as Record<string, string>; } catch { return {}; }
-}
-function writeSynced(m: Record<string, string>) {
-  try { localStorage.setItem(SYNCED_KEY, JSON.stringify(m)); } catch { /* noop */ }
-}
 
 function readCalendarIds(): Record<string, string> {
   try { return JSON.parse(localStorage.getItem(CALENDAR_ID_KEY) ?? '{}') as Record<string, string>; } catch { return {}; }
@@ -49,15 +44,15 @@ const calendarIds: CalendarIdStore = {
 export function createGoogleCalendar(clientId: string | undefined): CalendarPort {
   if (!clientId) return createOffCalendar();
 
-  let token: { value: string; expiresAt: number } | null = null;
+  const vault = createTokenVault();
+  const marks = createSyncedMarks(localStorage);
   // Precarga para que el clic abra la ventana de permisos sin esperar la red.
   void loadGis().catch(() => {});
 
-  const hasToken = () => !!token && token.expiresAt > Date.now() + 30_000;
-
-  /** Con `silent` nunca abre la ventana de Google: sin permiso vigente, falla. */
-  const requestToken = async (loginHint?: string, silent = false): Promise<string> => {
-    if (hasToken()) return token!.value;
+  /** Con `silent` nunca abre la ventana de Google: sin permiso vigente de esta cuenta, falla. */
+  const requestToken = async (account: string, silent = false): Promise<string> => {
+    const cached = vault.get(account, Date.now());
+    if (cached) return cached;
     if (silent) throw new DomainError('CALENDAR_NEEDS_CONSENT', 'Vuelve a conectar Google Calendar para sincronizar.');
     const gis = await loadGis();
     return new Promise<string>((resolve, reject) => {
@@ -65,13 +60,13 @@ export function createGoogleCalendar(clientId: string | undefined): CalendarPort
         client_id: clientId,
         scope: SCOPE,
         hosted_domain: UNAL_DOMAIN,
-        login_hint: loginHint,
+        login_hint: account,
         callback: (r: TokenResponse) => {
           if (!r.access_token) {
             reject(new DomainError('CALENDAR_DENIED', 'Sin permiso de Google Calendar no podemos agregar la tutoría.'));
             return;
           }
-          token = { value: r.access_token, expiresAt: Date.now() + (r.expires_in ?? 3600) * 1000 };
+          vault.set(account, { value: r.access_token, expiresAt: Date.now() + (r.expires_in ?? 3600) * 1000 });
           resolve(r.access_token);
         },
         error_callback: (e) => reject(new DomainError('CALENDAR_DENIED',
@@ -79,17 +74,18 @@ export function createGoogleCalendar(clientId: string | undefined): CalendarPort
             : e.type === 'popup_failed_to_open' ? 'El navegador bloqueó la ventana de Google. Permite ventanas emergentes para este sitio.'
               : 'Google no dio permiso para tu calendario.')),
       });
-      client.requestAccessToken({ prompt: '', login_hint: loginHint });
+      client.requestAccessToken({ prompt: '', login_hint: account });
     });
   };
 
-  const call = async <T,>(method: string, url: string, body?: unknown): Promise<{ status: number; data: T | null }> => {
+  /** Llamadas a la API con el token de UNA cuenta. Así una operación en curso no usa el token de otra. */
+  const httpFor = (bearer: string): Http => async <T,>(method: string, url: string, body?: unknown) => {
     const res = await fetch(url, {
       method,
-      headers: { Authorization: `Bearer ${token!.value}`, 'Content-Type': 'application/json' },
+      headers: { Authorization: `Bearer ${bearer}`, 'Content-Type': 'application/json' },
       body: body ? JSON.stringify(body) : undefined,
     });
-    if (res.status === 401) token = null;
+    if (res.status === 401) vault.clear(); // el token venció o se revocó: la próxima vez se pide otro
     const data = res.status === 204 ? null : ((await res.json().catch(() => null)) as T | null);
     return { status: res.status, data };
   };
@@ -110,11 +106,6 @@ export function createGoogleCalendar(clientId: string | undefined): CalendarPort
     } : {}),
   });
 
-  const remember = (sessionId: string, link?: string) => {
-    if (!link) return;
-    writeSynced({ ...readSynced(), [sessionId]: link });
-  };
-
   const failed = (status: number): never => {
     if (status === 401 || status === 403) {
       throw new DomainError('CALENDAR_DENIED', 'Google rechazó el acceso a tu calendario. Vuelve a intentarlo y acepta el permiso.');
@@ -122,7 +113,6 @@ export function createGoogleCalendar(clientId: string | undefined): CalendarPort
     throw new DomainError('CALENDAR_ERROR', 'Google Calendar no respondió. Intenta de nuevo en un momento.');
   };
 
-  const http: Http = (method, url, body) => call(method, url, body);
   /** Traduce los errores de Google a los del dominio. */
   const guard = async <T,>(work: () => Promise<T>): Promise<T> => {
     try { return await work(); } catch (e) { return e instanceof CalendarApiError ? failed(e.status) : Promise.reject(e); }
@@ -131,36 +121,39 @@ export function createGoogleCalendar(clientId: string | undefined): CalendarPort
   return {
     enabled: true,
 
-    hasAccess: () => hasToken(),
+    hasAccess: (account) => vault.get(account, Date.now()) !== null,
 
-    async connect(loginHint) {
-      await requestToken(loginHint);
+    async connect(account) {
+      await requestToken(account);
     },
 
-    async addEvent(e, loginHint, opts): Promise<CalendarSyncResult> {
-      await requestToken(loginHint, opts?.silent);
+    async addEvent(e, account, opts): Promise<CalendarSyncResult> {
+      const http = httpFor(await requestToken(account, opts?.silent));
       return guard(async () => {
-        const calendarId = await ensureTutoriasCalendar(http, calendarIds, loginHint);
+        const calendarId = await ensureTutoriasCalendar(http, calendarIds, account);
         const { status, event } = await syncEvent(http, calendarId, e.id, toBody(e));
-        remember(e.sessionId, event.htmlLink);
+        if (event.htmlLink) marks.save(account, e.sessionId, event.htmlLink);
         return { status, link: event.htmlLink, meetLink: event.hangoutLink };
       });
     },
 
-    async removeEvent(e, loginHint, opts) {
-      const synced = readSynced();
-      if (!synced[e.sessionId]) return false;
-      if (opts?.silent && !hasToken()) return false;
-      await requestToken(loginHint, opts?.silent);
+    async removeEvent(e, account, opts) {
+      if (!marks.link(account, e.sessionId)) return false;
+      if (opts?.silent && vault.get(account, Date.now()) === null) return false;
+      const http = httpFor(await requestToken(account, opts?.silent));
       return guard(async () => {
-        const calendarId = await findTutoriasCalendar(http, calendarIds, loginHint);
+        const calendarId = await findTutoriasCalendar(http, calendarIds, account);
         // Sin calendario Tutorias no hay evento que quitar.
         const gone = calendarId === null || await deleteEvent(http, calendarId, e.id);
-        if (gone) { delete synced[e.sessionId]; writeSynced(synced); }
+        if (gone) marks.drop(account, e.sessionId);
         return gone;
       });
     },
 
-    syncedLink: (sessionId) => readSynced()[sessionId] ?? null,
+    syncedLink: (sessionId, account) => marks.link(account, sessionId),
+
+    forgetAccess() {
+      vault.clear();
+    },
   };
 }

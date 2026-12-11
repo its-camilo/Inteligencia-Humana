@@ -5,14 +5,13 @@ import { useSession } from '@/application/SessionContext';
 import { useAction, useAsync } from '@/application/useAsync';
 import type { PostStatus, ResponseStatus, SessionView } from '@/domain/types';
 import { isDemoAccount, sessionToEvent } from '@/domain/calendar';
-import { calendarSyncable, sessionAccess } from '@/domain/sessionAccess';
+import { calendarSyncable, canCancelSession, sessionAccess } from '@/domain/sessionAccess';
 import { useCalendarAutoSync } from '@/application/useCalendarAutoSync';
 import { CalendarActions, appUrl } from '@/ui/components/CalendarActions';
 import { CalendarAutoSync } from '@/ui/components/CalendarAutoSync';
 import { markPromotionSeen, unseenPromotions } from '@/application/promotions';
 import { ReviewBox } from '@/ui/components/Rating';
 import { PaymentBox } from '@/ui/components/PaymentBox';
-import { ReservationPayments } from '@/ui/components/ReservationPayments';
 import { TutorPayoutBox } from '@/ui/components/TutorPayoutBox';
 import { LearnerPayoutNote } from '@/ui/components/LearnerPayoutNote';
 import { ReschedulePanel, canReschedule } from '@/ui/components/ReschedulePanel';
@@ -25,8 +24,8 @@ const POST_STATUS: Record<PostStatus, string> = {
   OPEN: 'Abierta', FULL: 'Agendada', CANCELLED: 'Retirada', EXPIRED: 'Vencida', DECLINED: 'Rechazada por el tutor',
 };
 const RESPONSE_STATUS: Record<ResponseStatus, string> = {
-  PENDING: 'Esperando respuesta', AWAITING_PAYMENT: 'Esperando pago', ACCEPTED: 'Confirmada', REJECTED: 'No elegida',
-  WITHDRAWN: 'Retirada', RELEASED: 'Reserva vencida',
+  PENDING: 'Esperando respuesta', ACCEPTED: 'Confirmada', REJECTED: 'No elegida',
+  WITHDRAWN: 'Retirada', RELEASED: 'Liberada',
 };
 
 export function MySessionsPage() {
@@ -110,8 +109,6 @@ export function MySessionsPage() {
         </section>
       ) : null}
 
-      <ReservationPayments />
-
       <section className={s.section} aria-labelledby="agenda">
         <h2 id="agenda" className={s.h2}>Agenda</h2>
         <div className={s.syncPanel}>
@@ -189,13 +186,14 @@ export function MySessionsPage() {
 
 function PastItem({ session: x, onChange }: { session: SessionView; onChange(): void }) {
   const { calendar } = useRepositories();
+  const { account } = useSession();
   const [open, setOpen] = useState(false);
   return (
     <li className={s.item}>
       <span className={s.itemTitle}>{x.post.title}</span>
       <span className={s.meta}>
         {x.status === 'CANCELLED' ? 'Cancelada' : 'Finalizada'}
-        {x.status === 'CANCELLED' && calendar.syncedLink(x.id) ? ' · Sigue en tu Google Calendar; se quitará al reconectar' : ''}
+        {x.status === 'CANCELLED' && calendar.syncedLink(x.id, account!.institutionalEmail) ? ' · Sigue en tu Google Calendar; se quitará al reconectar' : ''}
       </span>
       {x.post.price > 0 && x.myRole === 'TUTOR' ? <TutorPayoutBox session={x} /> : null}
       {x.post.price > 0 && x.myRole === 'LEARNER' ? <LearnerPayoutNote session={x} /> : null}
@@ -212,7 +210,7 @@ function AgendaItem({ session, onChange, autoPending }: { session: SessionView; 
   const { account } = useSession();
   const { sessions, calendar } = useRepositories();
   const cancel = useAction(sessions.cancel);
-  const inCalendar = !!calendar.syncedLink(session.id);
+  const inCalendar = !!calendar.syncedLink(session.id, account!.institutionalEmail);
   const [asking, setAsking] = useState(false);
   const [chatOpen, setChatOpen] = useState(false);
   const p = session.post;
@@ -220,6 +218,7 @@ function AgendaItem({ session, onChange, autoPending }: { session: SessionView; 
   const teaching = session.myRole === 'TUTOR';
   const others = session.counterparts.map((c) => firstName(c.fullName));
   const access = sessionAccess(session);
+  const cancelable = canCancelSession(session, account!.id, Date.now());
 
   return (
     <li className={s.slot}>
@@ -243,9 +242,9 @@ function AgendaItem({ session, onChange, autoPending }: { session: SessionView; 
           <p key={c.id} className={s.meta}>Teléfono de {firstName(c.fullName)}: <a href={`tel:${c.phone}`}>{c.phone}</a></p>
         ))}
         {access.calendar ? <CalendarActions session={session} autoPending={autoPending} /> : null}
-        {p.price > 0 ? <PaymentBox session={session} /> : null}
+        {p.price > 0 ? <PaymentBox session={session} onPaid={onChange} /> : null}
         {!access.calendar ? (
-          <Notice>Pendiente de pago. El calendario, el chat y el cambio de horario se abren cuando el pago se apruebe.</Notice>
+          <Notice>Falta aprobar el pago. El calendario, el chat y el cambio de horario se abren cuando el pago se apruebe.</Notice>
         ) : null}
         {access.reschedule && canReschedule(session) ? <ReschedulePanel session={session} onChange={onChange} /> : null}
         {access.chat ? (
@@ -255,11 +254,14 @@ function AgendaItem({ session, onChange, autoPending }: { session: SessionView; 
         ) : null}
         {chatOpen && access.chat ? <SessionChat sessionId={session.id} canWrite={session.status === 'SCHEDULED'} /> : null}
         {cancel.error ? <Notice tone="error">{cancel.error}</Notice> : null}
-        {asking ? (
+        {!cancelable && session.status === 'SCHEDULED' && p.capacity > 1 && !teaching ? (
+          <p className={s.meta}>Si no puedes asistir, entrega tu cupo desde la publicación. La clase sigue para los demás.</p>
+        ) : null}
+        {cancelable && asking ? (
           <div className={s.confirm}>
             <p>
               Se avisará a {others.join(', ') || 'los participantes'} y el horario quedará libre.
-              {inCalendar ? (calendar.hasAccess() ? ' También se quita de Google Calendar.' : ' Se quitará de Google Calendar al reconectarlo.') : ''}
+              {inCalendar ? (calendar.hasAccess(account!.institutionalEmail) ? ' También se quita de Google Calendar.' : ' Se quitará de Google Calendar al reconectarlo.') : ''}
             </p>
             <div className={s.row}>
               <Button tone="danger" size="small" disabled={cancel.pending}
@@ -276,9 +278,9 @@ function AgendaItem({ session, onChange, autoPending }: { session: SessionView; 
               <Button tone="ghost" size="small" onClick={() => setAsking(false)}>Mantenerla</Button>
             </div>
           </div>
-        ) : (
+        ) : cancelable ? (
           <button type="button" className={s.linkButton} onClick={() => setAsking(true)}>Cancelar</button>
-        )}
+        ) : null}
       </div>
     </li>
   );

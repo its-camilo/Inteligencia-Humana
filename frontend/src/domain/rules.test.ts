@@ -1,0 +1,51 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { isOnBoard, validatePostDraft, type PostDraft } from './rules.ts';
+
+// Lunes 14 de diciembre de 2026, 10:00. La sesión de prueba es el día siguiente, así que es futura.
+const NOW = new Date(2026, 11, 14, 10, 0);
+
+const base = (over: Partial<PostDraft> = {}): PostDraft => ({
+  type: 'OFFER', subjectId: 's1', title: 'Integrales por partes', description: '', modality: 'VIRTUAL',
+  price: 20000, capacity: 4, date: '2026-12-15', startTime: '14:00', endTime: '16:00', ...over,
+});
+
+test('el precio mínimo es 2000 y el máximo 500000 pesos', () => {
+  assert.equal(validatePostDraft(base({ price: 2000 }), NOW).price, undefined);
+  assert.equal(validatePostDraft(base({ price: 500000 }), NOW).price, undefined);
+  assert.match(validatePostDraft(base({ price: 1999 }), NOW).price ?? '', /mínimo es \$2.000/);
+  assert.match(validatePostDraft(base({ price: 500001 }), NOW).price ?? '', /máximo es \$500.000/);
+});
+
+test('gratis (precio 0) ya no se puede publicar', () => {
+  assert.ok(validatePostDraft(base({ price: 0 }), NOW).price);
+});
+
+test('el precio debe ser entero en pesos', () => {
+  assert.ok(validatePostDraft(base({ price: 2000.5 }), NOW).price);
+  assert.ok(validatePostDraft(base({ price: Number.NaN }), NOW).price);
+});
+
+test('una oferta admite de 1 a 40 cupos', () => {
+  assert.equal(validatePostDraft(base({ capacity: 1 }), NOW).capacity, undefined);
+  assert.equal(validatePostDraft(base({ capacity: 40 }), NOW).capacity, undefined);
+  assert.match(validatePostDraft(base({ capacity: 0 }), NOW).capacity ?? '', /de 1 a 40/);
+  assert.match(validatePostDraft(base({ capacity: 41 }), NOW).capacity ?? '', /de 1 a 40/);
+});
+
+test('una solicitud siempre es para una persona', () => {
+  assert.equal(validatePostDraft(base({ type: 'REQUEST', capacity: 1 }), NOW).capacity, undefined);
+  assert.ok(validatePostDraft(base({ type: 'REQUEST', capacity: 2 }), NOW).capacity);
+});
+
+test('un precio fuera de rango no afecta a los demás campos válidos', () => {
+  const errors = validatePostDraft(base({ price: 900 }), NOW);
+  assert.deepEqual(Object.keys(errors), ['price']);
+});
+
+test('las ofertas de un tutor rechazado salen de la cartelera; sus solicitudes no', () => {
+  assert.equal(isOnBoard({ type: 'OFFER' }, 'REJECTED'), false);
+  assert.equal(isOnBoard({ type: 'OFFER' }, 'APPROVED'), true);
+  assert.equal(isOnBoard({ type: 'OFFER' }, 'PENDING'), true);
+  assert.equal(isOnBoard({ type: 'REQUEST' }, 'REJECTED'), true);
+});

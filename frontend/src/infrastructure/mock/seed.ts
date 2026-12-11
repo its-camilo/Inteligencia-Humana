@@ -53,8 +53,24 @@ export interface MockDb {
   reviews?: StoredReview[];
   /** Opcional: las bases guardadas antes del pago manual no lo traen. */
   payouts?: StoredPayout[];
+  /** Opcional: pagos en curso de la demo (checkout sin aprobar todavía). Clave: postId. */
+  pendingPayments?: PendingPayment[];
   currentAccountId: string | null;
   seq: number;
+}
+
+/**
+ * Pago en curso de la demo (no se cobra nada). Guarda qué publicación se paga y, si viene de una
+ * postulación elegida (solicitud), a quién. No aparta cupo: el cupo se revisa al aprobar.
+ */
+export interface PendingPayment {
+  postId: string;
+  /** Solicitud: la postulación que se confirma al aprobar el pago. Oferta: null (la inscripción se crea al aprobar). */
+  responseId: string | null;
+  /** Quién paga (aprendiz que toma el cupo o autor de la solicitud). */
+  payerId: string;
+  /** PENDING hasta que la página de resultado lo apruebe; luego PAID, REFUND_PENDING o DECLINED. */
+  status: 'PENDING' | 'PAID' | 'DECLINED' | 'REFUND_PENDING' | 'REFUNDED';
 }
 
 function at(daysFromNow: number, hour: number, minute = 0): string {

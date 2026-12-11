@@ -83,6 +83,19 @@ def check_transfer(sent_on, reference) -> tuple[date, str]:
     return sent_on, ref
 
 
+def check_charge_still_valid(payout: PayoutRequest) -> None:
+    """El cobro que se aprobó sigue vigente: ningún pago anulado ni reembolsado desde entonces.
+
+    Un cobro anulado o reembolsado deja de contar (ver `paid_payments`). Si el monto ya no coincide con el
+    aprobado, no se puede marcar la transferencia como enviada: el pago al tutor no corresponde al cobro.
+    """
+    live = collected_pesos(payout.session)
+    if live != payout.amount:
+        raise DomainError('CHARGE_CHANGED', f'El cobro cambió después de aprobar la solicitud: eran {payout.amount} COP '
+                          f'y ahora son {live} COP (hay pagos anulados o reembolsados). No se puede marcar como enviada.',
+                          http.HTTP_409_CONFLICT)
+
+
 def require_status(payout: PayoutRequest, *allowed: str) -> None:
     if payout.status not in allowed:
         raise DomainError('STATE', f'Esta solicitud está “{payout.get_status_display()}”; no se puede hacer esta acción.',
@@ -99,6 +112,7 @@ def check_decision(payout: PayoutRequest, decision: str, *, reason='', sent_on=N
         return {'reason': check_reason(reason)}
     if decision == 'mark_sent':
         require_status(payout, P.APPROVED)
+        check_charge_still_valid(payout)
         sent_on, ref = check_transfer(sent_on, reference)
         return {'sent_on': sent_on, 'reference': ref}
     raise DomainError('INVALID', 'Elige una acción válida.')
@@ -236,6 +250,7 @@ def mark_sent(admin: Account, payout_id: int, sent_on, reference) -> PayoutReque
     """Se llama después de hacer la transferencia a mano: queda la fecha y la referencia."""
     payout = _locked(payout_id)
     require_status(payout, P.APPROVED)
+    check_charge_still_valid(payout)  # el cobro pudo anularse o reembolsarse después de aprobar
     sent_on, reference = check_transfer(sent_on, reference)
     payout.status, payout.sent_on, payout.transfer_reference = P.SENT, sent_on, reference
     payout.sent_by = admin

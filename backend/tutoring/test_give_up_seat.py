@@ -5,7 +5,6 @@ NOT_ENROLLED porque la tutoría estaba cancelada, el participante no existía o 
 Corre con: python manage.py test tutoring.test_give_up_seat
 """
 from datetime import timedelta
-from unittest import mock
 
 from django.core.cache import cache
 from django.test import override_settings
@@ -13,7 +12,7 @@ from django.utils import timezone
 from rest_framework.test import APITestCase
 
 from config import testing
-from payments.tests import KEYS, wompi_data
+from payments.tests import KEYS
 from tutoring import services
 from tutoring.models import Post, PostResponse, SessionParticipant, TutoringSession, WaitlistEntry
 
@@ -95,47 +94,17 @@ class LegacyAcceptedSeatTests(GiveUpBase):
 
 
 @override_settings(**KEYS)
-class ReservationReleaseTests(APITestCase):
-    """Una reserva AWAITING_PAYMENT (cupo apartado mientras se paga) se libera desde el mismo endpoint."""
+class PricedOfferWithoutPaymentTests(APITestCase):
+    """Sin apartado: una clase con precio que nadie ha pagado no tiene cupo que entregar."""
 
     def setUp(self):
         cache.clear()
-        self.wompi_get = mock.patch('payments.wompi.requests.get', return_value=wompi_data([])).start()
-        self.addCleanup(mock.patch.stopall)
         self.tutor = testing.tutor('tutora@unal.edu.co', name='Tutora Uno')
         self.learner = testing.account('aprendiz@unal.edu.co', 'Aprendiz Uno')
-        self.other = testing.account('otro@unal.edu.co', 'Otro Aprendiz')
         self.post = testing.offer(self.tutor, capacity=1, price=20000)
-        self.reservation = services.respond(self.learner, self.post.pk, '')
-        self.assertEqual(self.reservation.status, PostResponse.Status.AWAITING_PAYMENT)
 
-    def leave(self, user):
-        self.client.force_authenticate(user)
-        return self.client.post(f'/api/posts/{self.post.pk}/leave/')
-
-    def test_releasing_a_reservation_frees_the_seat_without_a_session(self):
-        self.assertEqual(self.leave(self.learner).status_code, 204)
-        self.reservation.refresh_from_db()
-        self.assertEqual((self.reservation.status, self.reservation.payment_due_at),
-                         (PostResponse.Status.WITHDRAWN, None))
-        self.assertFalse(TutoringSession.objects.exists())
-        self.post.refresh_from_db()
-        self.assertEqual(self.post.status, Post.Status.OPEN)
-        self.assertEqual(services.seats_taken(self.post), 0)
-
-    def test_the_freed_seat_can_be_taken_again_right_away(self):
-        self.leave(self.learner)
-        self.assertEqual(services.respond(self.other, self.post.pk, '').status, PostResponse.Status.AWAITING_PAYMENT)
-
-    def test_the_next_in_line_gets_the_reserved_seat_when_a_reservation_is_released(self):
-        third = testing.account('tercera@unal.edu.co', 'Tercera')
-        self.client.force_authenticate(third)
-        self.assertEqual(self.client.post(f'/api/posts/{self.post.pk}/waitlist/').status_code, 201)
-        self.leave(self.learner)
-        entry = WaitlistEntry.objects.get(account=third)
-        self.assertEqual(entry.status, WaitlistEntry.Status.PROMOTED)
-        self.assertEqual(PostResponse.objects.get(responder=third).status, PostResponse.Status.AWAITING_PAYMENT)
-
-    def test_a_reservation_that_was_released_is_not_a_seat_anymore(self):
-        self.leave(self.learner)
-        self.assertEqual(self.leave(self.learner).data['code'], 'NOT_ENROLLED')
+    def test_leaving_a_priced_offer_you_have_not_paid_is_not_enrolled(self):
+        self.client.force_authenticate(self.learner)
+        r = self.client.post(f'/api/posts/{self.post.pk}/leave/')
+        self.assertEqual((r.status_code, r.data['code']), (400, 'NOT_ENROLLED'))
+        self.assertFalse(PostResponse.objects.exists())

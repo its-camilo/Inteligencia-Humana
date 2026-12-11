@@ -73,10 +73,24 @@
 }
 .remove { border: 0; background: none; color: var(--ink-soft); text-decoration: underline; cursor: pointer; font-size: var(--t-14); }
 .remove:hover { color: var(--alert); }
-.addSlot { display: grid; grid-template-columns: 1.4fr 1fr 1fr auto; gap: var(--s-3); align-items: end; margin-top: var(--s-3); }
+.addSlot { display: grid; grid-template-columns: 1fr 1fr auto; gap: var(--s-3); align-items: end; margin-top: var(--s-3); }
+.days { grid-column: 1 / -1; border: 0; margin: 0; padding: 0; min-width: 0; }
+.daysLegend { font-weight: 600; font-size: var(--t-14); padding: 0; margin-bottom: var(--s-2); }
+.dayList { display: flex; flex-wrap: wrap; gap: var(--s-2) var(--s-3); }
+.day {
+  display: inline-flex; align-items: center; gap: var(--s-2);
+  min-height: 44px; padding: 0 var(--s-3);
+  border: 1px solid var(--line); border-radius: 999px; cursor: pointer; font-weight: 600;
+}
+.day:hover { border-color: var(--ink); }
+.day:has(input:checked) { background: var(--ink); border-color: var(--ink); color: var(--paper); }
+.day input { width: 18px; height: 18px; accent-color: var(--ink); margin: 0; }
+.day:focus-within { outline: 2px solid var(--ink); outline-offset: 2px; }
+.fieldError { color: var(--alert); font-size: var(--t-14); margin: var(--s-2) 0 0; }
 
 @media (max-width: 640px) {
   .switchRow { flex-direction: column; }
   .addSlot { grid-template-columns: 1fr 1fr; }
-  .addSlot > :first-child, .addSlot > button { grid-column: 1 / -1; }
+  .addSlot > button { grid-column: 1 / -1; }
+  .day { min-height: 44px; }
 }
