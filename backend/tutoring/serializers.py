@@ -7,8 +7,7 @@ from payments.guard import payment_pending_ids
 from reviews.serializers import MyReviewSerializer
 
 from .limits import CAPACITY_MAX, CAPACITY_MIN, PRICE_MAX, validate_publish_price
-from .models import (Post, PostResponse, RescheduleProposal, SessionMessage, SessionParticipant,
-                     TutoringSession, WaitlistEntry)
+from .models import (Post, PostResponse, SessionMessage, SessionParticipant, TutoringSession, WaitlistEntry)
 
 
 def _money(n: int) -> str:
@@ -138,7 +137,6 @@ class SessionViewSerializer(serializers.ModelSerializer):
     counterparts = serializers.SerializerMethodField()
     my_role = serializers.SerializerMethodField()
     i_confirmed = serializers.SerializerMethodField()
-    pending_reschedule = serializers.SerializerMethodField()
     my_review = serializers.SerializerMethodField()
     payment_required = serializers.SerializerMethodField()
     timeline = serializers.SerializerMethodField()
@@ -147,14 +145,14 @@ class SessionViewSerializer(serializers.ModelSerializer):
         model = TutoringSession
         fields = ['id', 'post_id', 'participants', 'place_or_link', 'status', 'created_at',
                   'completed_at', 'completion', 'post', 'counterparts', 'my_role', 'i_confirmed',
-                  'pending_reschedule', 'my_review', 'payment_required', 'timeline']
+                  'my_review', 'payment_required', 'timeline']
 
     def get_timeline(self, obj):
         timelines = self.context.get('timelines') or {}
         return timelines.get(str(obj.pk))
 
     def get_payment_required(self, obj) -> bool:
-        """Para el aprendiz real que aún no pagó: no hay calendario, chat ni reprogramación (ver payments/guard.py).
+        """Para el aprendiz real que aún no pagó: no hay calendario ni chat (ver payments/guard.py).
 
         Con `payment_pending` en el contexto (lo llena la vista, en una consulta) no hay consultas extra.
         """
@@ -170,11 +168,6 @@ class SessionViewSerializer(serializers.ModelSerializer):
 
     def get_i_confirmed(self, obj) -> bool:
         return self._me(obj).confirmed_at is not None
-
-    def get_pending_reschedule(self, obj):
-        """Propuesta de nuevo horario que espera respuesta (se precarga en la vista, sin consulta extra)."""
-        pending = getattr(obj, 'pending_reschedules', None)
-        return RescheduleViewSerializer(pending[0], context=self.context).data if pending else None
 
     def _me(self, obj):
         return next(p for p in obj.participants.all() if p.account_id == self.context['request'].user.pk)
@@ -216,26 +209,6 @@ class MessageViewSerializer(serializers.ModelSerializer):
 
     def get_mine(self, obj) -> bool:
         return obj.sender_id == self.context['request'].user.pk
-
-
-class RescheduleViewSerializer(serializers.ModelSerializer):
-    id = serializers.CharField(read_only=True)
-    session_id = serializers.CharField()
-    proposed_by_id = serializers.CharField()
-    mine = serializers.SerializerMethodField()
-
-    class Meta:
-        model = RescheduleProposal
-        fields = ['id', 'session_id', 'proposed_by_id', 'mine', 'new_starts_at', 'new_ends_at', 'status',
-                  'created_at', 'responded_at']
-
-    def get_mine(self, obj) -> bool:
-        return obj.proposed_by_id == self.context['request'].user.pk
-
-
-class RescheduleInputSerializer(serializers.Serializer):
-    starts_at = serializers.DateTimeField()
-    ends_at = serializers.DateTimeField()
 
 
 class WaitlistViewSerializer(serializers.ModelSerializer):

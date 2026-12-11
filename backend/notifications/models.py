@@ -1,7 +1,7 @@
 """Bandeja de salida (outbox) de correos de tutorías.
 
 Cada fila es un correo que debe salir. Se escribe en la misma transacción que el hecho que lo causa
-(agendar, cancelar, reprogramar), así nunca hay un correo sin hecho ni un hecho sin correo. Quien envía
+(agendar, cancelar), así nunca hay un correo sin hecho ni un hecho sin correo. Quien envía
 es `manage.py send_due_notifications`, no la petición web.
 """
 from django.conf import settings

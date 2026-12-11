@@ -6,9 +6,9 @@
 import type {
   AdminRefund,
   Account, AdminMetrics, AdminReview, MyReview, NotificationList, ReviewStatus, TutorReviews, AssistantResult, AuditPage, Category, ChatMessage, CheckoutLink, ID, PostFilters,
-  PostResponseView, PostView, Reschedule, SessionPayments, SessionView, Subject, SyntheticDataStatus,
+  PostResponseView, PostView, SessionPayments, SessionView, Subject, SyntheticDataStatus,
   TutorApproval, TutorCard, TutorFilters, TutorProfile, TutorReview, PublicAccountDetail, WaitlistEntry,
-  ISODateTime, AdminPayout, LearnerPayoutView, PayoutStatus, TutorPayoutView,
+  AdminPayout, LearnerPayoutView, PayoutStatus, TutorPayoutView,
   PostPayment, ResponseResult, PostTimeline, SessionStatus, TimelinePostRow,
 } from './types';
 import type { AccountDetailsDraft, DirectRequestDraft, PostDraft } from './rules';
@@ -209,13 +209,6 @@ export interface WaitlistRepository {
   giveUpSeat(postId: ID): Promise<void>;
 }
 
-export interface ReschedulesRepository {
-  propose(sessionId: ID, startsAt: ISODateTime, endsAt: ISODateTime): Promise<Reschedule>;
-  accept(id: ID): Promise<void>;
-  reject(id: ID): Promise<void>;
-  withdraw(id: ID): Promise<void>;
-}
-
 export interface PaymentsRepository {
   /** Pago de una tutoría ya agendada (caso legado). Falla con PAYMENTS_DISABLED si el comercio no configuró Wompi. */
   checkout(sessionId: ID): Promise<CheckoutLink>;
@@ -277,7 +270,6 @@ export interface Repositories {
   chat: ChatRepository;
   favorites: FavoritesRepository;
   waitlist: WaitlistRepository;
-  reschedules: ReschedulesRepository;
   payments: PaymentsRepository;
   payouts: PayoutsRepository;
   assistant: AssistantRepository;

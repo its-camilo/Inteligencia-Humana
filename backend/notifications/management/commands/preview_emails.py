@@ -44,18 +44,11 @@ class Command(BaseCommand):
         post.title = 'Cálculo integral'
         post.save(update_fields=['title'])
 
-        for kind in (K.CONFIRMATION, K.REMINDER_24H, K.REMINDER_1H, K.CANCELLED, K.RESCHEDULED):
+        for kind in (K.CONFIRMATION, K.REMINDER_24H, K.REMINDER_1H, K.CANCELLED):
             n = Notification.objects.filter(session=session, kind=kind, recipient=learner).first()
-            payload: dict = {}
-            if kind == K.RESCHEDULED:
-                old = post.starts_at
-                payload = {'old_starts_at': (old - timedelta(hours=2)).isoformat(),
-                           'old_ends_at': (old - timedelta(hours=1)).isoformat()}
             if n is None:
                 n = Notification(session=session, kind=kind, recipient=learner, to_email=learner.email,
-                                 starts_at=post.starts_at, send_at=timezone.now(), payload=payload)
-            elif payload:
-                n.payload = payload
+                                 starts_at=post.starts_at, send_at=timezone.now(), payload={})
             _, text, html = messages.render(n)
             slug = kind.lower()
             (base / f'tutoring-{slug}.txt').write_text(text, encoding='utf-8')

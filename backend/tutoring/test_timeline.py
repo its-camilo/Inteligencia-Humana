@@ -11,7 +11,7 @@ from accounts.services import create_local_admin
 from config import testing
 from payments.models import Payment
 from tutoring import services
-from tutoring.models import Post, RescheduleProposal
+from tutoring.models import Post
 
 
 class TimelineTests(APITestCase):
@@ -66,18 +66,12 @@ class TimelineTests(APITestCase):
         self.assertEqual(by_post['post']['id'], by_session['post']['id'])
         self.assertEqual(len(by_post['events']), len(by_session['events']))
 
-    def test_cancellation_and_reschedule_show_with_dates(self):
-        proposal = RescheduleProposal.objects.create(
-            session=self.session, proposed_by=self.learner,
-            new_starts_at=testing.in_days(5), new_ends_at=testing.in_days(5, 12))
-        proposal.status, proposal.responded_at = RescheduleProposal.Status.REJECTED, timezone.now()
-        proposal.save()
+    def test_cancellation_shows_with_date(self):
         services.cancel_session(self.learner, self.session.pk)
         data = self.timeline(post_id=self.post.pk).data
         cancel = next(e for e in data['events'] if e['label'] == 'Tutoría cancelada')
         self.assertIsNotNone(cancel['at'])
         self.assertEqual(cancel['kind'], 'CANCELACION')
-        self.assertIn('Nuevo horario rechazado', [e['label'] for e in data['events']])
 
     def test_withdrawn_post_shows_its_cancellation_date(self):
         services.cancel_post(self.tutor, self.post.pk)

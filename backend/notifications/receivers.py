@@ -1,6 +1,6 @@
 """Escucha a tutoring y deja los correos en la cola, dentro de la misma transacción.
 
-Nada aquí llama a Gmail: un fallo de correo jamás debe romper agendar, cancelar o reprogramar.
+Nada aquí llama a Gmail: un fallo de correo jamás debe romper agendar o cancelar.
 """
 import logging
 from functools import wraps
@@ -58,12 +58,6 @@ def inbox_learner_left(sender, session_id, account_id, **kwargs):
     inbox.on_learner_left(session_id, account_id)
 
 
-@receiver(signals.session_rescheduled)
-@_isolated
-def inbox_session_rescheduled(sender, session_id, **kwargs):
-    inbox.on_session_rescheduled(session_id)
-
-
 @receiver(signals.direct_request_created)
 @_isolated
 def inbox_direct_request(sender, post_id, **kwargs):
@@ -94,7 +88,3 @@ def inbox_waitlist_promoted(sender, post_id, account_id, **kwargs):
     inbox.on_waitlist_promoted(post_id, account_id)
 
 
-@receiver(signals.session_rescheduled)
-@_isolated
-def on_session_rescheduled(sender, session_id, old_starts_at, old_ends_at, **kwargs):
-    services.notify_rescheduled(session_id, old_starts_at, old_ends_at)

@@ -211,12 +211,10 @@ export interface SessionView extends TutoringSession {
   myRole: ParticipantRole;
   timeline?: SessionTimeline | null;
   /**
-   * Aprendiz real con una tutoría de precio aún sin pagar: no hay calendario, chat ni reprogramación.
+   * Aprendiz real con una tutoría de precio aún sin pagar: no hay calendario ni chat.
    * Lo calcula el backend (payments/guard.py). Sin la marca se trata como abierta.
    */
   paymentRequired?: boolean;
-  /** Propuesta de nuevo horario que espera respuesta (solo tutorías de dos personas). */
-  pendingReschedule?: Reschedule | null;
   /** Mi reseña de esta tutoría, si ya la escribí. */
   myReview?: MyReview | null;
 }
@@ -298,18 +296,6 @@ export interface ChatMessage {
   createdAt: ISODateTime;
   /** Solo al enviar: aviso para quien escribió si se ocultó algo. */
   notice?: string;
-}
-
-export interface Reschedule {
-  id: ID;
-  sessionId: ID;
-  proposedById: ID;
-  /** La propuse yo. */
-  mine: boolean;
-  newStartsAt: ISODateTime;
-  newEndsAt: ISODateTime;
-  status: 'PENDING' | 'ACCEPTED' | 'REJECTED' | 'WITHDRAWN';
-  createdAt: ISODateTime;
 }
 
 /** WAITING: sigo en la fila. PROMOTED: me dieron el cupo. */

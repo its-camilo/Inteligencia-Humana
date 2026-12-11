@@ -38,8 +38,6 @@ si hubo cambios, un `notice` para mostrarle a quien escribió. Los enlaces de vi
 
 Solo para tutorías de dos personas que no han empezado.
 
-- `POST sessions/<id>/reschedule/ {starts_at, ends_at}` propone. Solo puede haber una propuesta pendiente. `GET` la devuelve (o `null`) y `sessions/mine/` la trae en `pending_reschedule`.
-- La otra persona responde con `POST reschedules/<id>/accept/` o `/reject/`. Quien propuso puede retirarla con `/withdraw/`.
 - Al aceptar se vuelve a comprobar que ambos estén libres (BR-10); recién ahí cambia el horario para los dos.
 
 ## Búsqueda y recomendación con IA

@@ -1,6 +1,6 @@
 /**
  * Qué puede usar quien ve una tutoría. Una tutoría con precio que el aprendiz real aún no pagó no da
- * calendario, chat ni reprogramación. El backend marca `paymentRequired` (ver backend/payments/guard.py);
+ * calendario ni chat. El backend marca `paymentRequired` (ver backend/payments/guard.py);
  * aquí solo se lee esa marca.
  */
 import { cancelWindowOpen } from './rules.ts';
@@ -9,12 +9,11 @@ import type { SessionView } from './types';
 export interface SessionAccess {
   calendar: boolean;
   chat: boolean;
-  reschedule: boolean;
 }
 
 export function sessionAccess(session: Pick<SessionView, 'paymentRequired'>): SessionAccess {
   const open = session.paymentRequired !== true;
-  return { calendar: open, chat: open, reschedule: open };
+  return { calendar: open, chat: open };
 }
 
 /** Solo las tutorías que pueden ir al calendario. La sincronización automática no toca las demás. */

@@ -19,8 +19,8 @@ from config.errors import DomainError
 from payments.models import Payment
 from payments.tests import KEYS, wompi_data
 from reviews.models import Review
-from tutoring import scheduling, services
-from tutoring.models import Post, PostResponse, RescheduleProposal, SessionParticipant, TutoringSession, WaitlistEntry
+from tutoring import services
+from tutoring.models import Post, PostResponse, SessionParticipant, TutoringSession, WaitlistEntry
 from accounts.models import FavoriteTutor
 
 
@@ -44,9 +44,6 @@ class IntentTests(APITestCase):
             'quita a ana de favoritos': 'favorite_remove',
             'pagar mi tutoria de calculo': 'pay',
             'dile a ana que llego tarde': 'send_message',
-            'quiero reprogramar mi tutoria para el jueves': 'reschedule',
-            'acepta el nuevo horario de la tutoria': 'reschedule_answer',
-            'retira la propuesta de horario': 'reschedule_withdraw',
             'califica con 5 estrellas la tutoria de calculo': 'review_session',
             'confirma que la tutoria ya se hizo': 'confirm_session',
             'mis tutorias': 'list_sessions',
@@ -369,26 +366,6 @@ class ActionTests(AssistantBase):
         msg = TutoringSession.objects.get().messages.get()
         self.assertNotIn('@', msg.body)
 
-    def test_reschedule_proposal_needs_a_date_and_an_hour(self):
-        session = testing.scheduled_session(self.ana, self.me, days=3, price=0)
-        r = self.ask('quiero reprogramar la tutoría de cálculo')
-        self.assertEqual(r.data['type'], 'clarify')
-        r2 = self.ask('mañana a las 4 de la tarde', draft=r.data['draft_token'])
-        self.assertEqual(r2.data['type'], 'proposal')
-        self.assertEqual(self.confirm(r2.data['card']['id']).status_code, 200)
-        self.assertTrue(RescheduleProposal.objects.filter(session=session, status=RescheduleProposal.Status.PENDING).exists())
-
-    def test_answer_reschedule_by_the_other_party(self):
-        session = testing.scheduled_session(self.ana, self.me, days=3, price=0)
-        scheduling.propose_reschedule(self.me, session.pk, timezone.now() + timedelta(days=5),
-                                      timezone.now() + timedelta(days=5, hours=1))
-        self.client.force_authenticate(self.ana)
-        card = self.card(self.ask('acepta el nuevo horario de la tutoría de cálculo'))
-        self.assertEqual(card['action'], 'reschedule_answer')
-        self.assertEqual(self.confirm(card['id']).status_code, 200)
-        session.refresh_from_db()
-        self.assertEqual(RescheduleProposal.objects.get(session=session).status, RescheduleProposal.Status.ACCEPTED)
-
     def test_review_needs_a_completed_session_and_a_rating(self):
         session = testing.scheduled_session(self.ana, self.me, days=2, price=0)
         session.status = TutoringSession.Status.COMPLETED
@@ -544,15 +521,6 @@ class RemainingActionTests(AssistantBase):
 
 
 class LastActionTests(AssistantBase):
-    def test_withdraw_my_reschedule_proposal(self):
-        session = testing.scheduled_session(self.ana, self.me, days=3, price=0)
-        scheduling.propose_reschedule(self.me, session.pk, timezone.now() + timedelta(days=5),
-                                      timezone.now() + timedelta(days=5, hours=1))
-        card = self.card(self.ask('retira la propuesta de horario de la tutoría de cálculo'))
-        self.assertEqual(card['action'], 'reschedule_withdraw')
-        self.assertEqual(self.confirm(card['id']).status_code, 200)
-        self.assertEqual(RescheduleProposal.objects.get(session=session).status, RescheduleProposal.Status.CANCELLED)
-
     def test_publish_a_request_asks_for_price_total(self):
         r = self.ask('quiero publicar una solicitud de cálculo mañana a las 3 de la tarde por 1 hora virtual')
         self.assertEqual(r.data['type'], 'clarify')

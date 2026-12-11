@@ -10,8 +10,8 @@ from rest_framework.test import APITestCase
 
 from config import testing
 from config.errors import DomainError
-from tutoring import scheduling, services
-from tutoring.models import Post, PostResponse, RescheduleProposal, TutoringSession
+from tutoring import services
+from tutoring.models import Post, PostResponse, TutoringSession
 
 
 def move_post_to_past(post: Post) -> None:
@@ -66,45 +66,3 @@ class ExpiredRequestTests(APITestCase):
         direct.refresh_from_db()
         self.assertEqual(direct.status, Post.Status.DECLINED)
 
-
-class ExpiredRescheduleTests(APITestCase):
-    def setUp(self):
-        cache.clear()
-        self.tutor = testing.tutor('tutor@unal.edu.co', name='Tutor Uno')
-        self.learner = testing.account('aprendiz@unal.edu.co', 'Aprendiz Uno')
-        self.session = testing.scheduled_session(self.tutor, self.learner, days=5, price=0)
-        new_start = timezone.now() + timedelta(days=2)
-        self.proposal = scheduling.propose_reschedule(self.learner, self.session.pk, new_start,
-                                                      new_start + timedelta(hours=1))
-        # El horario propuesto queda en el pasado mientras la respuesta todavía no llega.
-        past_end = timezone.now() - timedelta(minutes=30)
-        RescheduleProposal.objects.filter(pk=self.proposal.pk).update(
-            new_starts_at=past_end - timedelta(hours=1), new_ends_at=past_end)
-        self.original = (self.session.post.starts_at, self.session.post.ends_at)
-
-    def test_accepting_a_reschedule_whose_new_time_passed_is_refused(self):
-        with self.assertRaises(DomainError) as raised:
-            scheduling.answer_reschedule(self.tutor, self.proposal.pk, True)
-        self.assertEqual(raised.exception.code, 'EXPIRED')
-        self.proposal.refresh_from_db()
-        self.assertEqual(self.proposal.status, RescheduleProposal.Status.PENDING)
-        self.session.post.refresh_from_db()
-        self.assertEqual((self.session.post.starts_at, self.session.post.ends_at), self.original)
-
-    def test_rejecting_an_expired_reschedule_is_allowed(self):
-        scheduling.answer_reschedule(self.tutor, self.proposal.pk, False)
-        self.proposal.refresh_from_db()
-        self.assertEqual(self.proposal.status, RescheduleProposal.Status.REJECTED)
-
-    def test_accepting_through_the_api_returns_expired(self):
-        self.client.force_authenticate(self.tutor)
-        r = self.client.post(f'/api/reschedules/{self.proposal.pk}/accept/')
-        self.assertEqual((r.status_code, r.data['code']), (400, 'EXPIRED'))
-
-    def test_a_future_reschedule_can_still_be_accepted(self):
-        future = timezone.now() + timedelta(days=3)
-        RescheduleProposal.objects.filter(pk=self.proposal.pk).update(
-            new_starts_at=future, new_ends_at=future + timedelta(hours=1))
-        scheduling.answer_reschedule(self.tutor, self.proposal.pk, True)
-        self.session.post.refresh_from_db()
-        self.assertEqual(self.session.post.starts_at, future)

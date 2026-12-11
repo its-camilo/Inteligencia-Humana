@@ -17,7 +17,7 @@ import { createAdminMock } from './admin';
 import { createPayoutsMock } from './payouts';
 import { createNotificationsMock, createReviewsMock } from './reviews';
 import {
-  createChatMock, createFavoritesMock, createPaymentsMock, createReschedulesMock, createWaitlistMock,
+  createChatMock, createFavoritesMock, createPaymentsMock, createWaitlistMock,
 } from './extras';
 import { createAssistantMock } from './assistant';
 
@@ -41,7 +41,6 @@ export function createMockRepositories(): DataRepositories {
     chat: createChatMock(ctx),
     favorites: createFavoritesMock(ctx),
     waitlist: createWaitlistMock(ctx),
-    reschedules: createReschedulesMock(),
     payments: createPaymentsMock(ctx),
     assistant: createAssistantMock(ctx, () => repos!),
     reviews: createReviewsMock(ctx),

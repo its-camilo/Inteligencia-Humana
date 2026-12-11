@@ -14,15 +14,13 @@ from notifications.models import InAppNotification, Notification
 from payments.models import Payment
 from reviews.models import Review
 
-from .models import (Post, PostResponse, RescheduleProposal, SessionParticipant, TutoringSession,
-                     WaitlistEntry)
+from .models import Post, PostResponse, SessionParticipant, TutoringSession, WaitlistEntry
 
 PUBLICACION = 'PUBLICACION'
 POSTULACION = 'POSTULACION'
 PAGO = 'PAGO'
 TUTORIA = 'TUTORIA'
 CANCELACION = 'CANCELACION'
-REPROGRAMACION = 'REPROGRAMACION'
 RESENA = 'RESENA'
 REEMBOLSO = 'REEMBOLSO'
 AVISO = 'AVISO'
@@ -196,22 +194,6 @@ def session_timeline(session: TutoringSession, viewer: Account) -> dict:
             at = p.paid_at or p.created_at
             _add(events, at, REEMBOLSO, f'Tu pago de {money} quedó por reembolsar.')
 
-    for rp in RescheduleProposal.objects.filter(session=session).select_related('proposed_by'):
-        who = rp.proposed_by
-        slot = _range_label(rp.new_starts_at, rp.new_ends_at, with_year=False)
-        when = _moment(rp.created_at)
-        if who.pk == viewer.pk:
-            _add(events, rp.created_at, REPROGRAMACION, f'Propusiste otro horario ({slot}) {when}.')
-        else:
-            _add(events, rp.created_at, REPROGRAMACION,
-                 f'{_first_name(who)} propuso otro horario ({slot}) {when}.')
-        if rp.status == RescheduleProposal.Status.ACCEPTED and rp.responded_at:
-            _add(events, rp.responded_at, REPROGRAMACION,
-                 f'Se aceptó el nuevo horario ({slot}) {_moment(rp.responded_at)}.')
-        elif rp.status == RescheduleProposal.Status.REJECTED and rp.responded_at:
-            _add(events, rp.responded_at, REPROGRAMACION,
-                 f'Se rechazó el nuevo horario ({slot}) {_moment(rp.responded_at)}.')
-
     for p in participants:
         if p.confirmed_at:
             if p.account_id == viewer.pk:
@@ -262,7 +244,6 @@ def _inapp_avisos(events: list[dict], session: TutoringSession, viewer: Account)
     keys = (
         Q(dedupe_key=f'cancel:{session.pk}')
         | Q(dedupe_key__startswith=f'left:{session.pk}:')
-        | Q(dedupe_key__startswith=f'resched:{session.pk}:')
         | Q(dedupe_key__startswith=f'wait:{post_id}:')
         | Q(dedupe_key=f'req-ok:{post_id}')
     )
@@ -276,7 +257,6 @@ def _email_avisos(events: list[dict], session: TutoringSession, viewer: Account)
         Notification.Kind.REMINDER_24H: 'Te enviamos un recordatorio 24 horas antes',
         Notification.Kind.REMINDER_1H: 'Te enviamos un recordatorio 1 hora antes',
         Notification.Kind.CANCELLED: 'Te enviamos el aviso de cancelación',
-        Notification.Kind.RESCHEDULED: 'Te enviamos el aviso de nuevo horario',
     }
     for n in Notification.objects.filter(session=session, recipient=viewer, status=Notification.Status.SENT):
         at = n.sent_at or n.created_at

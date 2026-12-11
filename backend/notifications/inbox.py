@@ -107,15 +107,6 @@ def on_learner_left(session_id: int, account_id: int) -> None:
              key=f'left:{session.pk}:{account_id}:{session.post.starts_at.isoformat()}')
 
 
-def on_session_rescheduled(session_id: int) -> None:
-    session = _session(session_id)
-    start = session.post.starts_at
-    for p in session.participants.all():
-        push(p.account_id, K.SESSION_RESCHEDULED, 'Tu tutoría tiene nuevo horario',
-             f'{session.post.title} · {when(start, session.post.ends_at)}', SESSIONS_LINK,
-             key=f'resched:{session.pk}:{start.isoformat()}')
-
-
 # ---------- Recordatorios ----------
 
 def send_due_reminders(now=None, account: Account | None = None) -> int:

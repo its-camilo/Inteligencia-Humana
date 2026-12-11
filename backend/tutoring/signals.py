@@ -15,8 +15,6 @@ seat_given_up = Signal()
 # session_id: int, account_ids: list[int]. Estas personas acaban de quedar agendadas en la tutoría
 # (el tutor solo viene cuando la tutoría se crea; después, cada aprendiz que se inscribe).
 session_scheduled = Signal()
-# session_id: int, old_starts_at, old_ends_at. Las dos partes acordaron otro horario; el nuevo ya está en la publicación.
-session_rescheduled = Signal()
 # --- Avisos dentro de la app (centro de notificaciones). Se envían en la transacción de quien actúa. ---
 # post_id: int. Alguien le pidió una tutoría directa a un tutor (post.target_tutor).
 direct_request_created = Signal()

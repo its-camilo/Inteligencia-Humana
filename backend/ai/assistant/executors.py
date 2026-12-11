@@ -122,24 +122,6 @@ def _send_message(actor: Account, args: dict) -> dict:
     return _done('Mensaje enviado al chat de la tutoría.')
 
 
-def _reschedule(actor: Account, args: dict) -> dict:
-    scheduling.propose_reschedule(actor, args['session_id'], datetime.fromisoformat(args['starts_at']),
-                                  datetime.fromisoformat(args['ends_at']))
-    return _done('Propuesta enviada. El horario cambia cuando la otra persona la acepte.')
-
-
-def _reschedule_answer(actor: Account, args: dict) -> dict:
-    scheduling.answer_reschedule(actor, args['proposal_id'], bool(args['accepted']))
-    if args['accepted']:
-        return _done('Horario cambiado para las dos personas.')
-    return _done('Propuesta rechazada. El horario sigue igual.')
-
-
-def _reschedule_withdraw(actor: Account, args: dict) -> dict:
-    scheduling.withdraw_reschedule(actor, args['proposal_id'])
-    return _done('Propuesta retirada.')
-
-
 def _review(actor: Account, args: dict) -> dict:
     review_services.create_review(actor, args['session_id'], args['rating'], args.get('comment', ''))
     return _done('Gracias. Tu reseña ya está publicada.')
@@ -166,9 +148,6 @@ EXECUTORS = {
     'favorite_add': _favorite_add,
     'favorite_remove': _favorite_remove,
     'send_message': _send_message,
-    'reschedule': _reschedule,
-    'reschedule_answer': _reschedule_answer,
-    'reschedule_withdraw': _reschedule_withdraw,
     'review_session': _review,
     'cancel_post': _cancel_post,
 }
