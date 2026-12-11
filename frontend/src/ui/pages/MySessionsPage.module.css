@@ -2,7 +2,6 @@
 .title { font-size: clamp(var(--t-48), 7vw, var(--t-88)); font-weight: 900; font-stretch: 62%; }
 
 .section { margin-top: var(--s-5); }
-.syncPanel { margin-bottom: var(--s-4); }
 .h2 {
   font-size: var(--t-36);
   padding-bottom: var(--s-2);

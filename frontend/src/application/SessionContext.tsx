@@ -3,6 +3,7 @@ import type { Account } from '@/domain/types';
 import type { SignInResult, SignUpInput } from '@/domain/ports';
 import { clearStoredChats } from '@/domain/assistantChat';
 import { useRepositories } from './RepositoriesContext';
+import { forgetGoogleSignIn, markGoogleSignIn } from './calendarSignIn';
 
 /** Datos de Google de alguien que entra por primera vez y aún no acepta el tratamiento de datos. */
 export type PendingSignUp = Extract<SignInResult, { status: 'needs-sign-up' }>;
@@ -28,6 +29,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const { auth, calendar } = useRepositories();
   const [account, setAccount] = useState<Account | null>(null);
   const [pendingSignUp, setPending] = useState<PendingSignUp | null>(null);
+  // Por dónde entró quien está completando el registro: solo Google activa la sincronización de calendario.
+  const [pendingViaGoogle, setPendingViaGoogle] = useState(false);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -39,42 +42,54 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     return () => { alive = false; };
   }, [auth]);
 
-  const applySignIn = useCallback((r: SignInResult) => {
-    if (r.status === 'signed-in') { setAccount(r.account); setPending(null); } else setPending(r);
+  /** `viaGoogle` indica el medio de ingreso. Solo el de Google deja activa la sincronización de calendario. */
+  const applySignIn = useCallback((r: SignInResult, viaGoogle: boolean) => {
+    if (r.status === 'signed-in') {
+      setAccount(r.account);
+      setPending(null);
+      markGoogleSignIn(viaGoogle ? r.account.id : null);
+    } else {
+      setPending(r);
+      setPendingViaGoogle(viaGoogle);
+    }
     return r;
   }, []);
 
   const signInWithGoogle = useCallback(
-    async (credential: string) => applySignIn(await auth.signInWithGoogle(credential)), [auth, applySignIn]);
+    async (credential: string) => applySignIn(await auth.signInWithGoogle(credential), true), [auth, applySignIn]);
 
   const emailSignIn = useMemo(() => {
     const fn = auth.emailSignIn?.bind(auth);
-    return fn ? async (email: string) => applySignIn(await fn(email)) : null;
+    return fn ? async (email: string) => applySignIn(await fn(email), false) : null;
   }, [auth, applySignIn]);
 
   const completeSignUp = useCallback(async (input: Omit<SignUpInput, 'signUpToken'>) => {
     if (!pendingSignUp) throw new Error('Vuelve a ingresar para crear tu cuenta.');
     const a = await auth.completeSignUp({ ...input, signUpToken: pendingSignUp.signUpToken });
     setAccount(a); setPending(null);
+    markGoogleSignIn(pendingViaGoogle ? a.id : null);
     return a;
-  }, [auth, pendingSignUp]);
+  }, [auth, pendingSignUp, pendingViaGoogle]);
 
   const adminSignIn = useMemo(() => {
     const fn = auth.adminSignIn?.bind(auth);
-    return fn ? async (username: string, password: string) => applySignIn(await fn(username, password)) : null;
+    return fn ? async (username: string, password: string) => applySignIn(await fn(username, password), false) : null;
   }, [auth, applySignIn]);
 
   /**
-   * Cerrar sesión deja el equipo limpio: quita el permiso de Google Calendar de este navegador y borra las
-   * conversaciones del asistente guardadas aquí. Las marcas de calendario quedan por cuenta, sin mezclarse.
+   * Cerrar sesión deja el equipo limpio: quita el permiso de Google Calendar de este navegador, la marca de
+   * ingreso con Google y las conversaciones del asistente guardadas aquí. Las marcas de calendario quedan por
+   * cuenta, sin mezclarse con otras.
    */
   const logout = useCallback(async () => {
+    const leaving = account?.id;
     await auth.logout();
     calendar.forgetAccess();
+    forgetGoogleSignIn(leaving);
     try { clearStoredChats(window.localStorage); } catch { /* sin almacenamiento no hay nada que borrar */ }
     setAccount(null);
     setPending(null);
-  }, [auth, calendar]);
+  }, [auth, calendar, account]);
 
   const value = useMemo(() => ({
     account, loading, pendingSignUp, signInWithGoogle, emailSignIn, completeSignUp, adminSignIn, logout, setAccount,

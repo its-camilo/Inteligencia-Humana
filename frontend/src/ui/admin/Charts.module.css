@@ -1,4 +1,4 @@
-/* Gráficos del tablero de métricas: CSS y SVG propios, sin librerías. Colores de los tokens del proyecto. */
+/* Gráficos del tablero de métricas: barras y tarjetas con CSS propio, sin librerías. Colores de los tokens del proyecto. */
 
 .kpis {
   list-style: none; margin: 0; padding: 0; width: 100%;
@@ -21,17 +21,6 @@
 .card { background: var(--paper); box-shadow: var(--shadow-paper); padding: var(--s-4); min-width: 0; margin: 0; }
 .wide { grid-column: 1 / -1; }
 .cardTitle { font-size: var(--t-19); margin: 0 0 var(--s-3); }
-
-.figure { margin: 0; }
-.svg { width: 100%; height: auto; display: block; overflow: visible; }
-.gridLine { stroke: var(--line); stroke-width: 1; }
-.tick { font-size: 11px; fill: var(--ink-soft); font-family: var(--font); }
-.line { stroke-width: 2.5; stroke-linejoin: round; stroke-linecap: round; }
-.dot { stroke: var(--paper); stroke-width: 1.5; }
-.svg g[data-tone='ok'] .line, .svg g[data-tone='ok'] .dot { stroke: var(--ok); fill: var(--ok); }
-.svg g[data-tone='accent'] .line, .svg g[data-tone='accent'] .dot { stroke: var(--accent); fill: var(--accent); }
-.svg g[data-tone='alert'] .line, .svg g[data-tone='alert'] .dot { stroke: var(--alert); fill: var(--alert); }
-.svg g[data-tone='ink'] .line, .svg g[data-tone='ink'] .dot { stroke: var(--ink); fill: var(--ink); }
 
 .legend { display: flex; flex-wrap: wrap; gap: var(--s-2) var(--s-4); margin-top: var(--s-2); font-size: var(--t-14); }
 .key { display: inline-flex; align-items: center; gap: var(--s-2); }

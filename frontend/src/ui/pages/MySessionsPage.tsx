@@ -4,7 +4,7 @@ import { useRepositories } from '@/application/RepositoriesContext';
 import { useSession } from '@/application/SessionContext';
 import { useAction, useAsync } from '@/application/useAsync';
 import type { PostStatus, ResponseStatus, SessionView } from '@/domain/types';
-import { isDemoAccount, sessionToEvent } from '@/domain/calendar';
+import { sessionToEvent } from '@/domain/calendar';
 import { calendarSyncable, canCancelSession, sessionAccess } from '@/domain/sessionAccess';
 import { useCalendarAutoSync } from '@/application/useCalendarAutoSync';
 import { CalendarActions, appUrl } from '@/ui/components/CalendarActions';
@@ -30,7 +30,7 @@ const RESPONSE_STATUS: Record<ResponseStatus, string> = {
 
 export function MySessionsPage() {
   const { account } = useSession();
-  const { sessions, posts, calendar, waitlist } = useRepositories();
+  const { sessions, posts, waitlist } = useRepositories();
   const id = account!.id;
   const turns = useAsync(() => waitlist.mine(), [waitlist]);
   const [dismissed, setDismissed] = useState<string[]>([]);
@@ -111,9 +111,7 @@ export function MySessionsPage() {
 
       <section className={s.section} aria-labelledby="agenda">
         <h2 id="agenda" className={s.h2}>Agenda</h2>
-        <div className={s.syncPanel}>
-          <CalendarAutoSync state={autoSync} calendarEnabled={calendar.enabled} accountIsDemo={isDemoAccount(account!)} />
-        </div>
+        <CalendarAutoSync state={autoSync} />
         {agenda.loading && !agenda.data ? <p className={s.muted}>Cargando…</p> : upcoming.length === 0 ? (
           <div className={s.empty}>
             <p>No tienes tutorías agendadas.</p>
@@ -125,7 +123,7 @@ export function MySessionsPage() {
         ) : (
           <ol className={s.agenda}>
             {upcoming.map((x) => (
-              <AgendaItem key={x.id} session={x} onChange={agenda.reload} autoPending={autoSync.enabled && autoPendingIds.has(x.id)} />
+              <AgendaItem key={x.id} session={x} onChange={agenda.reload} autoPending={autoSync.active && autoPendingIds.has(x.id)} />
             ))}
           </ol>
         )}

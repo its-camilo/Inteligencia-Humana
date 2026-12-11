@@ -1,6 +1,6 @@
 /** Interruptor de datos de ejemplo (solo administradores) en el adaptador en memoria. */
 import type { AdminRepository } from '@/domain/ports';
-import type { AdminMetrics, AdminReview, DailyMetric, SubjectMetric, SyntheticDataStatus, TutorMetric, TutorReview } from '@/domain/types';
+import type { AdminMetrics, AdminReview, SubjectMetric, SyntheticDataStatus, TutorMetric, TutorReview } from '@/domain/types';
 import type { MetricsFilters } from '@/domain/ports';
 import { DomainError } from '@/domain/rules';
 import type { MockContext } from './mockContext';
@@ -91,18 +91,6 @@ export function createAdminMock(ctx: MockContext): Omit<AdminRepository, PayoutA
           cancellationRate: tRows.length ? cancelled / tRows.length : 0,
         };
       }).filter((x) => x.total > 0).sort((a, b) => b.total - a.total);
-      const days = new Map<string, DailyMetric>();
-      for (const x of rows) {
-        const day = ctx.getPost(x.postId).startsAt.slice(0, 10);
-        const row = days.get(day) ?? { date: day, total: 0, scheduled: 0, completed: 0, cancelled: 0, collected: 0 };
-        row.total += 1;
-        if (x.status === 'SCHEDULED') row.scheduled += 1;
-        if (x.status === 'COMPLETED') row.completed += 1;
-        if (x.status === 'CANCELLED') row.cancelled += 1;
-        const price = ctx.getPost(x.postId).price;
-        if (x.status !== 'CANCELLED') row.collected += price;
-        days.set(day, row);
-      }
       const paying = rows.filter((x) => x.status !== 'CANCELLED' && ctx.getPost(x.postId).price > 0);
       const collected = paying.reduce((sum, x) => sum + ctx.getPost(x.postId).price, 0);
       const total = rows.length;
@@ -119,7 +107,6 @@ export function createAdminMock(ctx: MockContext): Omit<AdminRepository, PayoutA
           collected, paidSeats: paying.length, averageTicket: paying.length ? Math.round(collected / paying.length) : 0,
           refunded: 0, refundPending: 0,
         },
-        daily: [...days.values()].sort((a, b) => a.date.localeCompare(b.date)),
         cancellations: {
           sessionsCancelled: count('CANCELLED'), rate: total ? count('CANCELLED') / total : 0,
           postsWithdrawn: db.posts.filter((p) => p.status === 'CANCELLED').length, bySubject: bySubject.filter((x) => x.cancelled),
