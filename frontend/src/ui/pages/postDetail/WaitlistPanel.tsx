@@ -2,6 +2,7 @@ import { Link } from 'react-router-dom';
 import { useRepositories } from '@/application/RepositoriesContext';
 import { useSession } from '@/application/SessionContext';
 import { useAction, useAsync } from '@/application/useAsync';
+import { applyWindowOpen } from '@/domain/rules';
 import type { PostView } from '@/domain/types';
 import { Button, ButtonLink, Notice } from '@/ui/components/controls';
 import { Conditions } from './Conditions';
@@ -15,6 +16,7 @@ export function WaitlistPanel({ post }: { post: PostView }) {
   const join = useAction(waitlist.join);
   const leave = useAction(waitlist.leave);
   const entry = mine.data?.find((e) => e.postId === post.id);
+  const apply = applyWindowOpen(post);
   const error = join.error ?? leave.error ?? mine.error?.message;
 
   return (
@@ -36,6 +38,8 @@ export function WaitlistPanel({ post }: { post: PostView }) {
             Salir de la fila
           </Button>
         </>
+      ) : !apply.ok ? (
+        <p className={s.muted}>{apply.reason}</p>
       ) : (
         <>
           <p className={s.muted}>

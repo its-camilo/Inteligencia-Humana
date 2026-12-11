@@ -1,36 +1,28 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useRepositories } from './RepositoriesContext';
-import { isGoogleSignIn } from './calendarSignIn';
-import { planCalendarSync, isDemoAccount, sessionToEvent, shouldAskPermission, type CalendarSyncPlan } from '@/domain/calendar';
+import { planCalendarSync, isDemoAccount, sessionToEvent, type CalendarSyncPlan } from '@/domain/calendar';
 import type { Account, SessionView } from '@/domain/types';
 import { DomainError } from '@/domain/rules';
 
 /**
- * Sincronización automática de las tutorías con Google Calendar. No tiene interruptor:
- * corre sola en las cuentas que entraron con Google.
+ * Sincronización automática de las tutorías con Google Calendar.
  *
- * - Al entrar a Mis tutorías y después de cada acción (cancelar, aceptar, pagar, reprogramar) se sincroniza.
- * - Si falta el permiso y hay algo por sincronizar, se pide a Google una vez. Si Google lo rechaza o el
- *   navegador bloquea la ventana, se muestra un aviso y no se vuelve a abrir sola en esta pantalla.
- * - Las ejecuciones se encolan para que dos sincronizaciones no compitan por el mismo evento.
+ * - Corre en toda la app (banner global) cuando hay sesión, no solo en Mis tutorías.
+ * - Tras pagos por webhook, al recargar la agenda se encolan los eventos pendientes.
+ * - El permiso de Calendar se pide con un clic (o al ingresar con Google); no se abre ventana sola en useEffect.
  */
 
 const AUTH_CODES = ['CALENDAR_DENIED', 'CALENDAR_NEEDS_CONSENT'];
 const errorText = (e: unknown) => (e instanceof Error ? e.message : 'Error desconocido.');
 
 export interface CalendarAutoSync {
-  /** Sincroniza: Google configurado, cuenta real y sesión iniciada con Google. */
   active: boolean;
   busy: boolean;
-  /** Tutorías que esperan sincronizarse (agregar o quitar). */
   plan: CalendarSyncPlan;
-  /** Hay pendientes y falta el permiso de Google en este navegador. */
   needsPermission: boolean;
-  /** Por qué Google no dio el permiso (rechazo, ventana cerrada o bloqueada). Null si no hubo fallo. */
   permissionError: string | null;
   errors: string[];
   summary: string | null;
-  /** Pide el permiso con un clic. Después sincroniza. */
   reconnect(): Promise<void>;
   dismissErrors(): void;
 }
@@ -38,7 +30,7 @@ export interface CalendarAutoSync {
 export function useCalendarAutoSync(account: Account, sessions: SessionView[] | undefined, appUrl: string): CalendarAutoSync {
   const { calendar } = useRepositories();
   const email = account.institutionalEmail;
-  const active = calendar.enabled && !isDemoAccount(account) && isGoogleSignIn(account.id);
+  const active = calendar.enabled && !isDemoAccount(account);
 
   const [busy, setBusy] = useState(0);
   const [errors, setErrors] = useState<string[]>([]);
@@ -46,49 +38,55 @@ export function useCalendarAutoSync(account: Account, sessions: SessionView[] | 
   const [permissionError, setPermissionError] = useState<string | null>(null);
   const [version, setVersion] = useState(0);
   const queue = useRef<Promise<void>>(Promise.resolve());
-  // Google rechazó o se cerró la ventana: no se vuelve a abrir sola en esta pantalla.
-  const refused = useRef(false);
 
   const isSynced = useCallback((id: string) => calendar.syncedLink(id, email) !== null, [calendar, email]);
-  // `version` recalcula el plan tras cada ejecución, porque el enlace sincronizado vive en localStorage.
+  const syncedStartsAt = useCallback((id: string) => calendar.syncedStartsAt(id, email), [calendar, email]);
   const plan = useMemo(
-    () => (active && sessions ? planCalendarSync(sessions, isSynced, Date.now()) : { create: [], remove: [] }),
+    () => (active && sessions ? planCalendarSync(sessions, isSynced, syncedStartsAt, Date.now()) : { create: [], update: [], remove: [] }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [sessions, active, isSynced, version],
+    [sessions, active, isSynced, syncedStartsAt, version],
   );
-  const pending = plan.create.length + plan.remove.length;
+  const pending = plan.create.length + plan.update.length + plan.remove.length;
   const needsPermission = active && pending > 0 && !calendar.hasAccess(email);
 
-  /** Pide permiso si hace falta, crea lo pendiente y quita lo cancelado. Todo lo demás corre en silencio. */
+  const syncOne = async (x: SessionView, errs: string[]) => {
+    try {
+      await calendar.addEvent(sessionToEvent(x, appUrl), email, { silent: true });
+    } catch (e) {
+      if (e instanceof DomainError && AUTH_CODES.includes(e.code)) throw e;
+      errs.push(`${x.post.title}: ${errorText(e)}`);
+    }
+  };
+
   const work = useCallback(async (list: SessionView[]) => {
-    const current = planCalendarSync(list, isSynced, Date.now());
+    const current = planCalendarSync(list, isSynced, syncedStartsAt, Date.now());
     const errs: string[] = [];
     let created = 0;
+    let updated = 0;
     let removed = 0;
 
-    const missing = current.create.length + current.remove.length;
-    if (shouldAskPermission({ pending: missing, hasAccess: calendar.hasAccess(email), refused: refused.current })) {
-      try {
-        await calendar.connect(email);
-        setPermissionError(null);
-      } catch (e) {
-        refused.current = true;
+    if (!calendar.hasAccess(email)) {
+      setVersion((v) => v + 1);
+      return;
+    }
+
+    try {
+      for (const x of current.create) {
+        await syncOne(x, errs);
+        created++;
+      }
+      for (const x of current.update) {
+        await syncOne(x, errs);
+        updated++;
+      }
+    } catch (e) {
+      if (e instanceof DomainError && AUTH_CODES.includes(e.code)) {
         setPermissionError(errorText(e));
+      } else {
+        errs.push(errorText(e));
       }
     }
 
-    if (current.create.length && calendar.hasAccess(email)) {
-      for (const x of current.create) {
-        try {
-          await calendar.addEvent(sessionToEvent(x, appUrl), email, { silent: true });
-          created++;
-        } catch (e) {
-          // Sin permiso el aviso ya está arriba: no se repite por cada tutoría.
-          if (e instanceof DomainError && AUTH_CODES.includes(e.code)) break;
-          errs.push(`${x.post.title}: ${errorText(e)}`);
-        }
-      }
-    }
     for (const x of current.remove) {
       try {
         if (await calendar.removeEvent(sessionToEvent(x, appUrl), email, { silent: true })) removed++;
@@ -100,13 +98,13 @@ export function useCalendarAutoSync(account: Account, sessions: SessionView[] | 
     setErrors(errs);
     const parts = [
       created ? `${created} ${created === 1 ? 'tutoría agregada' : 'tutorías agregadas'} a Google Calendar` : '',
+      updated ? `${updated} ${updated === 1 ? 'tutoría actualizada' : 'tutorías actualizadas'} en Google Calendar` : '',
       removed ? `${removed} ${removed === 1 ? 'cancelada quitada' : 'canceladas quitadas'} de Google Calendar` : '',
     ].filter(Boolean);
     setSummary(parts.length ? `${parts.join('; ')}.` : null);
     setVersion((v) => v + 1);
-  }, [calendar, email, appUrl, isSynced]);
+  }, [calendar, email, appUrl, isSynced, syncedStartsAt]);
 
-  /** Encola una ejecución. Las ejecuciones corren una tras otra. */
   const schedule = useCallback((list: SessionView[]) => {
     setBusy((b) => b + 1);
     const next = queue.current.then(() => work(list)).catch((e: unknown) => {
@@ -116,7 +114,6 @@ export function useCalendarAutoSync(account: Account, sessions: SessionView[] | 
     return next;
   }, [work]);
 
-  // Al entrar y cada vez que cambian las tutorías (acciones del usuario): sin ventana si no hace falta.
   useEffect(() => {
     if (active && sessions) void schedule(sessions);
   }, [sessions, active, schedule]);
@@ -124,16 +121,13 @@ export function useCalendarAutoSync(account: Account, sessions: SessionView[] | 
   const reconnect = async () => {
     if (!active || !sessions) return;
     setSummary(null);
-    // Dentro del clic: aquí el navegador deja abrir la ventana de Google.
+    setPermissionError(null);
     try {
       await calendar.connect(email);
     } catch (e) {
-      refused.current = true;
       setPermissionError(errorText(e));
       return;
     }
-    refused.current = false;
-    setPermissionError(null);
     await schedule(sessions);
   };
 

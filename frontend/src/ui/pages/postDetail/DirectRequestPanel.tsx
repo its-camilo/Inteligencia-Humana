@@ -2,6 +2,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { useRepositories } from '@/application/RepositoriesContext';
 import { useSession } from '@/application/SessionContext';
 import { useAction, useAsync } from '@/application/useAsync';
+import { applyWindowOpen } from '@/domain/rules';
 import type { PostView } from '@/domain/types';
 import { Button, Notice } from '@/ui/components/controls';
 import { usePostCheckout } from '@/ui/hooks/usePostCheckout';
@@ -31,6 +32,7 @@ export function DirectRequestPanel({ post, onChange }: { post: PostView; onChang
   // Con precio, el tutor acepta y su respuesta queda pendiente hasta que el aprendiz pague (la tutoría aún no se agenda).
   const tutorAccepted = responses.data?.find((r) => r.responderId === post.targetTutorId && r.status === 'PENDING');
   const needsPayment = post.status === 'OPEN' && post.price > 0 && !!tutorAccepted;
+  const apply = applyWindowOpen(post);
 
   const title = post.status === 'FULL' ? 'Tutoría agendada'
     : post.status === 'DECLINED' ? (isTutor ? 'Rechazaste esta solicitud' : `${tutorName} no puede esta vez`)
@@ -48,7 +50,7 @@ export function DirectRequestPanel({ post, onChange }: { post: PostView; onChang
         <p className={s.muted}>Puedes buscar <Link to="/tutores">otro tutor</Link> o publicar la solicitud en la cartelera.</p>
       ) : null}
       {post.status === 'FULL' ? (
-        <p className={s.muted}>En <Link to="/mis-tutorias">Mis tutorías</Link> puedes llevarla a tu Google Calendar.</p>
+        <p className={s.muted}>En <Link to="/mis-tutorias">Mis tutorías</Link> la verás y se agregará sola a tu Google Calendar (calendario Tutorias) si diste permiso.</p>
       ) : null}
       <Conditions post={post} />
       {answer.error ? <Notice tone="error">{answer.error}</Notice> : null}
@@ -67,16 +69,20 @@ export function DirectRequestPanel({ post, onChange }: { post: PostView; onChang
       ) : null}
 
       {post.status === 'OPEN' && isTutor && !needsPayment ? (
-        <div className={s.row}>
-          <Button tone="primary" disabled={answer.pending}
-            onClick={async () => { if ((await answer.run(account.id, post.id, true)).ok) { onChange(); responses.reload(); } }}>
-            {post.price > 0 ? 'Aceptar' : 'Aceptar y agendar'}
-          </Button>
-          <Button tone="ghost" disabled={answer.pending}
-            onClick={async () => { if ((await answer.run(account.id, post.id, false)).ok) onChange(); }}>
-            Rechazar
-          </Button>
-        </div>
+        apply.ok ? (
+          <div className={s.row}>
+            <Button tone="primary" disabled={answer.pending}
+              onClick={async () => { if ((await answer.run(account.id, post.id, true)).ok) { onChange(); responses.reload(); } }}>
+              {post.price > 0 ? 'Aceptar' : 'Aceptar y agendar'}
+            </Button>
+            <Button tone="ghost" disabled={answer.pending}
+              onClick={async () => { if ((await answer.run(account.id, post.id, false)).ok) onChange(); }}>
+              Rechazar
+            </Button>
+          </div>
+        ) : (
+          <p className={s.muted}>{apply.reason}</p>
+        )
       ) : null}
       {post.status === 'OPEN' && !isTutor ? (
         <Button tone="danger" size="small" disabled={cancel.pending}

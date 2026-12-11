@@ -13,7 +13,7 @@ from django.utils import timezone
 
 from tutoring.models import TutoringSession
 
-from . import gmail, messages
+from . import gmail, inbox, messages
 from .models import Notification
 
 log = logging.getLogger(__name__)
@@ -67,6 +67,9 @@ def schedule_reminders(session: TutoringSession, accounts, now, grace=timedelta(
         due = start - lead
         if due >= now - grace:  # un recordatorio cuya hora ya pasó (tutoría agendada con poco tiempo) no se manda
             _enqueue(session, kind, accounts, send_at=due)
+    # Menos de 1 h para el inicio y el recordatorio de 1 h ya venció: enviar de inmediato (sin duplicar más tarde).
+    if now < start and start - now <= timedelta(hours=1):
+        _enqueue(session, K.REMINDER_1H, accounts, send_at=now)
 
 
 def notify_scheduled(session_id: int, account_ids: list[int], now=None) -> None:
@@ -78,6 +81,8 @@ def notify_scheduled(session_id: int, account_ids: list[int], now=None) -> None:
     accounts = [p.account for p in session.participants.select_related('account') if p.account_id in account_ids]
     _enqueue(session, K.CONFIRMATION, accounts, send_at=now)
     schedule_reminders(session, accounts, now)
+    for account in accounts:
+        inbox.send_due_reminders(now=now, account=account)
 
 
 def notify_cancelled(session_id: int, account_ids: list[int] | None = None, now=None) -> None:
