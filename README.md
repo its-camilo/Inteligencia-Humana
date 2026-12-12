@@ -54,9 +54,9 @@ Sin backend, `npm run dev` funciona con datos de ejemplo en el navegador (es lo 
 
 ## Ramas y CI/CD
 
-- Ramas (`production`, `main`, `develop`, `feature/<integrante>-<tema>`) y reglas de PR: [CONTRIBUTING.md](CONTRIBUTING.md).
-- CI (`.github/workflows/ci.yml`): tests y migraciones del backend, build del frontend, en push y PR a `main`, `develop`, `production` y `feature/*`.
-- CD (`.github/workflows/cd.yml`): deploy en Render al hacer push a `production`, si el secret `RENDER_DEPLOY_HOOK_URL` existe.
+- Flujo de trabajo (rama → PR a `production` → checks → merge commit → deploy): [CONTRIBUTING.md](CONTRIBUTING.md).
+- **CI** (`.github/workflows/ci.yml`): en push y PR a `production` — backend (tests, migraciones, MCP), frontend (build).
+- **Despliegue:** frontend en Vercel desde `production`; API Django en VPS (manual). Detalle de workflows: [.github/README.md](.github/README.md).
 
 ## Estado
 

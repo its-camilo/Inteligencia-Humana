@@ -1,7 +1,9 @@
 name: CodeQL
 on:
-  push: {branches: [main, develop, production]}
-  pull_request: {branches: [develop, production]}
+  push:
+    branches: [production]
+  pull_request:
+    branches: [production]
   schedule: [{cron: '0 6 * * 1'}]
 permissions: {contents: read, security-events: write}
 jobs:

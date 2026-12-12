@@ -1,5 +1,0 @@
-backend: [{changed-files: [{any-glob-to-any-file: ['backend/**']}]}]
-frontend: [{changed-files: [{any-glob-to-any-file: ['frontend/**']}]}]
-mobile: [{changed-files: [{any-glob-to-any-file: ['mobile/**']}]}]
-documentacion: [{changed-files: [{any-glob-to-any-file: ['docs/**', '*.md']}]}]
-ci: [{changed-files: [{any-glob-to-any-file: ['.github/**']}]}]

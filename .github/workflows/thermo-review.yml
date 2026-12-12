@@ -1,15 +1,42 @@
-name: Revisiones obligatorias antes de produccion
+name: Revisiones (etiquetas)
 on:
   pull_request:
-    branches: [production, "mobile/ios", "mobile/android"]
+    branches: [production, mobile/ios, mobile/android]
+    types: [opened, synchronize, reopened, labeled, unlabeled]
 jobs:
-  thermo-review:
+  revisiones-etiquetas:
+    name: Revisiones (etiquetas)
+    if: github.actor != 'dependabot[bot]'
     runs-on: ubuntu-latest
     steps:
-      - name: Exigir etiquetas de revision
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: ¿Hay cambios de aplicación?
+        id: scope
         run: |
-          labels='${{ toJson(github.event.pull_request.labels.*.name) }}'
-          echo "Etiquetas: $labels"
-          echo "$labels" | grep -q 'thermo-review-ok' || { echo 'Falta correr thermo-nuclear-code-quality-review y agregar la etiqueta thermo-review-ok'; exit 1; }
-          echo "$labels" | grep -q 'frontend-ui-review-ok' || { echo 'Falta correr frontend-ui-engineering y agregar la etiqueta frontend-ui-review-ok'; exit 1; }
-          echo "$labels" | grep -q 'performance-review-ok' || { echo 'Falta correr performance-optimization y agregar la etiqueta performance-review-ok'; exit 1; }
+          set -euo pipefail
+          # Sin --no-renames, un rename backend/x → docs/x solo aparece como docs/x y se omitirían las etiquetas.
+          files=$(git diff --no-renames --name-only "${{ github.event.pull_request.base.sha }}" "${{ github.event.pull_request.head.sha }}")
+          echo "Archivos en el PR:"
+          echo "$files"
+          if echo "$files" | grep -qE '^(backend|frontend|mobile|mcp_server)/'; then
+            echo "app=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "app=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Solo infra o documentación (sin etiquetas)
+        if: steps.scope.outputs.app != 'true'
+        run: echo "No hay cambios bajo backend/, frontend/, mobile/ ni mcp_server/; se omiten las etiquetas de revisión."
+
+      - name: Exigir etiquetas de revisión
+        if: steps.scope.outputs.app == 'true'
+        env:
+          PR_LABELS: ${{ toJson(github.event.pull_request.labels.*.name) }}
+        run: |
+          echo "Etiquetas: $PR_LABELS"
+          echo "$PR_LABELS" | grep -q 'thermo-review-ok' || { echo 'Falta correr thermo-nuclear-code-quality-review y agregar la etiqueta thermo-review-ok'; exit 1; }
+          echo "$PR_LABELS" | grep -q 'frontend-ui-review-ok' || { echo 'Falta correr frontend-ui-engineering y agregar la etiqueta frontend-ui-review-ok'; exit 1; }
+          echo "$PR_LABELS" | grep -q 'performance-review-ok' || { echo 'Falta correr performance-optimization y agregar la etiqueta performance-review-ok'; exit 1; }
