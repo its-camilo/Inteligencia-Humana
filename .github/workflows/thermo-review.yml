@@ -16,7 +16,9 @@ jobs:
       - name: ¿Hay cambios de aplicación?
         id: scope
         run: |
-          files=$(git diff --name-only "${{ github.event.pull_request.base.sha }}" "${{ github.event.pull_request.head.sha }}")
+          set -euo pipefail
+          # Sin --no-renames, un rename backend/x → docs/x solo aparece como docs/x y se omitirían las etiquetas.
+          files=$(git diff --no-renames --name-only "${{ github.event.pull_request.base.sha }}" "${{ github.event.pull_request.head.sha }}")
           echo "Archivos en el PR:"
           echo "$files"
           if echo "$files" | grep -qE '^(backend|frontend|mobile|mcp_server)/'; then
