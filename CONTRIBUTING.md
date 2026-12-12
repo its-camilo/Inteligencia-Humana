@@ -30,7 +30,7 @@ Ejemplo: `feature/camilo-solicitudes-directas`.
 ## Reglas
 
 - Los PR van a `production`. Solo se mezclan con CI en verde (jobs **Backend (Django)** y **Frontend (React)**).
-- Antes de mezclar cambios relevantes a `production` (o PR hacia `mobile/ios` / `mobile/android`), el workflow **Revisiones (etiquetas)** exige estas etiquetas en el PR:
+- Si el PR modifica código bajo `backend/`, `frontend/`, `mobile/` o `mcp_server/`, el workflow **Revisiones (etiquetas)** exige estas etiquetas (PR a `production` o ramas móviles):
   - `thermo-review-ok` — skill thermo-nuclear-code-quality-review (ver `AGENTS.md`).
   - `frontend-ui-review-ok` — skill frontend-ui-engineering.
   - `performance-review-ok` — skill performance-optimization.

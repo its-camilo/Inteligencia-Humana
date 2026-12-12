@@ -9,7 +9,28 @@ jobs:
     if: github.actor != 'dependabot[bot]'
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: ¿Hay cambios de aplicación?
+        id: scope
+        run: |
+          files=$(git diff --name-only "${{ github.event.pull_request.base.sha }}" "${{ github.event.pull_request.head.sha }}")
+          echo "Archivos en el PR:"
+          echo "$files"
+          if echo "$files" | grep -qE '^(backend|frontend|mobile|mcp_server)/'; then
+            echo "app=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "app=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Solo infra o documentación (sin etiquetas)
+        if: steps.scope.outputs.app != 'true'
+        run: echo "No hay cambios bajo backend/, frontend/, mobile/ ni mcp_server/; se omiten las etiquetas de revisión."
+
       - name: Exigir etiquetas de revisión
+        if: steps.scope.outputs.app == 'true'
         env:
           PR_LABELS: ${{ toJson(github.event.pull_request.labels.*.name) }}
         run: |

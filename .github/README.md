@@ -7,7 +7,7 @@ Flujo del repositorio: **rama de trabajo → PR a `production` → checks → me
 | Workflow | Archivo | Disparador | Qué hace |
 |---|---|---|---|
 | CI | `workflows/ci.yml` | `push` / `pull_request` → `production` | Tests Django, migraciones, tests MCP, build React |
-| Revisiones (etiquetas) | `workflows/thermo-review.yml` | `pull_request` → `production`, `mobile/ios`, `mobile/android` (incl. `labeled` / `unlabeled`) | Exige `thermo-review-ok`, `frontend-ui-review-ok`, `performance-review-ok` |
+| Revisiones (etiquetas) | `workflows/thermo-review.yml` | `pull_request` → `production`, `mobile/ios`, `mobile/android` (incl. `labeled` / `unlabeled`) | Exige las tres etiquetas de revisión solo si el PR toca `backend/`, `frontend/`, `mobile/` o `mcp_server/` |
 | CodeQL | `workflows/codeql.yml` | `push` / `pull_request` → `production`; cron lunes 06:00 UTC | Análisis estático python + JS/TS |
 | Dependabot auto-merge | `workflows/dependabot-auto-merge.yml` | PR de Dependabot → `production` | Merge automático solo patch/minor tras pasar checks |
 | Wiki sync | `workflows/wiki-sync.yml` | `push` → `production` en `docs/wiki/**`; `workflow_dispatch` | Copia `docs/wiki/` al wiki de GitHub |
