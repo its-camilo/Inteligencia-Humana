@@ -1,15 +1,19 @@
-name: Revisiones obligatorias antes de produccion
+name: Revisiones (etiquetas)
 on:
   pull_request:
-    branches: [production, "mobile/ios", "mobile/android"]
+    branches: [production, mobile/ios, mobile/android]
+    types: [opened, synchronize, reopened, labeled, unlabeled]
 jobs:
-  thermo-review:
+  revisiones-etiquetas:
+    name: Revisiones (etiquetas)
+    if: github.actor != 'dependabot[bot]'
     runs-on: ubuntu-latest
     steps:
-      - name: Exigir etiquetas de revision
+      - name: Exigir etiquetas de revisión
+        env:
+          PR_LABELS: ${{ toJson(github.event.pull_request.labels.*.name) }}
         run: |
-          labels='${{ toJson(github.event.pull_request.labels.*.name) }}'
-          echo "Etiquetas: $labels"
-          echo "$labels" | grep -q 'thermo-review-ok' || { echo 'Falta correr thermo-nuclear-code-quality-review y agregar la etiqueta thermo-review-ok'; exit 1; }
-          echo "$labels" | grep -q 'frontend-ui-review-ok' || { echo 'Falta correr frontend-ui-engineering y agregar la etiqueta frontend-ui-review-ok'; exit 1; }
-          echo "$labels" | grep -q 'performance-review-ok' || { echo 'Falta correr performance-optimization y agregar la etiqueta performance-review-ok'; exit 1; }
+          echo "Etiquetas: $PR_LABELS"
+          echo "$PR_LABELS" | grep -q 'thermo-review-ok' || { echo 'Falta correr thermo-nuclear-code-quality-review y agregar la etiqueta thermo-review-ok'; exit 1; }
+          echo "$PR_LABELS" | grep -q 'frontend-ui-review-ok' || { echo 'Falta correr frontend-ui-engineering y agregar la etiqueta frontend-ui-review-ok'; exit 1; }
+          echo "$PR_LABELS" | grep -q 'performance-review-ok' || { echo 'Falta correr performance-optimization y agregar la etiqueta performance-review-ok'; exit 1; }

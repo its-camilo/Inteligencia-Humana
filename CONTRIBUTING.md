@@ -1,46 +1,55 @@
 # Cómo contribuir
 
-Guía de ramas y revisiones del repositorio Inteligencia Humana.
+Guía de ramas, revisiones y automatización del repositorio Inteligencia Humana.
 
-## Ramas
+## Flujo de trabajo
 
-| Rama | Para qué sirve | Sale de | Se integra en |
-|---|---|---|---|
-| `production` | Versión estable. Es lo que está desplegado en Render. | — | — |
-| `main` | Código revisado, listo para pasar a producción. | — | `production` |
-| `develop` | Integración de todo el trabajo del equipo. | `main` | `main` |
-| `feature/<integrante>-<tema>` | Trabajo de una persona en una funcionalidad. | `develop` | `develop` |
-| `mobile/ios` | Trabajo de la app iOS. | `develop` | `develop` |
-| `mobile/android` | Trabajo de la app Android. | `develop` | `develop` |
+El flujo vigente es directo hacia `production`:
 
-Integrantes para el nombre de las ramas `feature/`: `camilo`, `sergio`, `brahian`, `angel`, `oscar`.
+1. Actualizar `production` localmente: `git fetch origin && git switch production && git pull`.
+2. Crear una rama de trabajo: `git switch -c feature/<integrante>-<tema> production`.
+3. Hacer commits en esa rama (solo en tu rama; no commits directos en `production`).
+4. Abrir un **pull request hacia `production`**.
+5. Esperar que pasen los checks de CI y CodeQL, y que el PR tenga las etiquetas de revisión obligatorias (ver más abajo).
+6. Tras revisión humana, **mezclar con merge commit** en GitHub.
+7. **Despliegue:** el frontend se publica en Vercel desde la rama `production`; la API Django en el VPS se actualiza de forma manual según [docs/DESPLIEGUE-VPS.md](docs/DESPLIEGUE-VPS.md).
+
+Las ramas `develop` y `main` ya no forman parte del flujo de integración. Los workflows antiguos de Render, GitHub Pages y `cd.yml` no se usan.
+
+### Ramas de equipo (referencia)
+
+| Rama | Uso |
+|---|---|
+| `production` | Versión desplegada (Vercel + VPS). Destino de los PR. |
+| `feature/<integrante>-<tema>` | Trabajo diario de cada integrante. |
+| `mobile/ios`, `mobile/android` | Líneas móviles; al integrar a producción aplican las mismas revisiones por etiquetas que en PR a `production`. |
+
+Integrantes para el prefijo `feature/`: `camilo`, `sergio`, `brahian`, `angel`, `oscar`.  
 Ejemplo: `feature/camilo-solicitudes-directas`.
-
-El flujo normal:
-
-1. Crear la rama desde `develop` actualizado: `git switch -c feature/<integrante>-<tema> develop`.
-2. Trabajar y hacer commits en esa rama.
-3. Abrir un PR hacia `develop`.
-4. Cuando CI esté en verde y el PR esté revisado, hacer el merge a `develop`.
-5. Para publicar, abrir un PR de `develop` a `main` y luego de `main` a `production`.
 
 ## Reglas
 
-- Todo PR va a `develop`. Solo se mezcla con CI en verde (jobs **Backend (Django)** y **Frontend (React)**).
-- Un merge a `production` sale solo de `develop` o de `main`. Ninguna otra rama se mezcla ahí.
-- Los commits directos solo se hacen en tu propia rama `feature/`. No se hacen commits directos en `develop`, `main` ni `production`.
-- No subir secretos ni artefactos locales: `.env`, keystores, `db.sqlite3`, `dist/`, `node_modules/`, `.venv/`. El `.gitignore` los excluye, pero revisa el diff antes de hacer commit.
-- Si un cambio modifica modelos de Django, incluye la migración generada en el mismo PR.
+- Los PR van a `production`. Solo se mezclan con CI en verde (jobs **Backend (Django)** y **Frontend (React)**).
+- Antes de mezclar cambios relevantes a `production` (o PR hacia `mobile/ios` / `mobile/android`), el workflow **Revisiones (etiquetas)** exige estas etiquetas en el PR:
+  - `thermo-review-ok` — skill thermo-nuclear-code-quality-review (ver `AGENTS.md`).
+  - `frontend-ui-review-ok` — skill frontend-ui-engineering.
+  - `performance-review-ok` — skill performance-optimization.
+- No subir secretos ni artefactos locales: `.env`, keystores, `db.sqlite3`, `dist/`, `node_modules/`, `.venv/`.
+- Si cambias modelos de Django, incluye la migración en el mismo PR.
 
-## Integración continua y despliegue
+## Integración continua
 
-- **CI** (`.github/workflows/ci.yml`) corre en push y PR hacia `main`, `develop`, `production` y `feature/*`. Ejecuta los tests del backend con SQLite, comprueba que no faltan migraciones y compila el frontend.
-- **CD** (`.github/workflows/cd.yml`) despliega en Render cuando hay push a `production`, o manualmente desde `production`. Solo corre si CI pasa. Requiere el secret `RENDER_DEPLOY_HOOK_URL` en GitHub (Settings → Secrets and variables → Actions). Sin ese secret, el workflow termina bien y omite el deploy.
+- **CI** (`.github/workflows/ci.yml`): en `push` y `pull_request` hacia `production`. Tests del backend con SQLite, comprobación de migraciones, tests del servidor MCP y build del frontend.
+- **CodeQL** (`.github/workflows/codeql.yml`): análisis de seguridad en `production` y cron semanal.
+- **Dependabot** abre PR hacia `production`; el auto-merge solo aplica a actualizaciones *patch* y *minor* cuando los checks requeridos pasan.
+
+Mapa completo de workflows: [.github/README.md](.github/README.md).
 
 ## Protección de ramas (recomendado)
 
-En GitHub, Settings → Branches, para `develop`, `main` y `production`:
+En GitHub → Settings → Branches, para `production`:
 
-- Exigir Pull Request antes de mezclar.
-- Exigir que pasen los checks `Backend (Django)` y `Frontend (React)`.
-- Para `production`, no permitir push directo.
+- Exigir pull request antes de mezclar.
+- Exigir los checks listados en [.github/README.md](.github/README.md) (CI, CodeQL, Revisiones por etiquetas cuando aplique).
+- No permitir push directo.
+- Usar **merge commit** como método de merge (no squash como flujo principal del equipo).

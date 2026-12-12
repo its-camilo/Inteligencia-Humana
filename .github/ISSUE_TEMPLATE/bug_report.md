@@ -19,7 +19,7 @@ labels: bug
 
 ## Entorno
 
-- Dónde ocurre: local / Render / GitHub Pages
+- Dónde ocurre: local / Vercel (frontend) / VPS (API)
 - Navegador o dispositivo:
 - Rama o commit:
 
