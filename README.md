@@ -75,7 +75,7 @@ Reglas vigentes:
 - Webhook de Wompi verificado con firma SHA256 en tiempo constante. Un pago aprobado sin cupo disponible o con cruce de horario queda como «por devolver».
 - Precio mínimo para tutorías pagas: $15.000 COP. Las publicaciones gratuitas siguen permitidas.
 - Reparto 70/30: el tutor recibe el 70 % de lo cobrado, redondeado hacia abajo a pesos enteros (`payments/models.py`, `tutor_share`).
-- **Reembolsos con decisión de la administración.** El sistema nunca devuelve dinero por su cuenta. La administración ejecuta el reembolso con Wompi o marca como devuelto uno que se hizo por fuera.
+- **Reembolsos con decisión de la administración.** El sistema nunca devuelve dinero por su cuenta. La administración devuelve el pago por fuera (panel de Wompi o transferencia) y lo marca como devuelto. Marcar es definitivo: un pago devuelto no vuelve a aparecer como pendiente.
 - **Pagos a tutores por Pagos a Terceros de Wompi.** Cuando la administración aprueba una solicitud de pago con sus evidencias, la plataforma dispersa el dinero al celular del tutor. Primero intenta Nequi y, si Wompi rechaza con seguridad, intenta Bre-B. Antes de cada envío guarda un intento y usa una clave de idempotencia, así que nunca envía dos veces. Si el envío queda incierto, no reintenta sino que pide revisar el panel de Wompi. Sin credenciales de Pagos a Terceros, el pago se envía a mano.
 - Webhook de eventos de Pagos a Terceros (`payments/wompi/payouts/webhook/`), que confirma el estado final de cada dispersión.
 

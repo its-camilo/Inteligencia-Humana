@@ -122,8 +122,7 @@ Las tutorías se ubican en el periodo por su fecha de inicio.
 
 ## Reembolsos pendientes
 
-`GET admin/payments/refunds/` lista los reembolsos por hacer (en la pestaña Reembolsos del panel). `POST admin/payments/<id>/refund/` ejecuta la devolución con Wompi, solo cuando el administrador lo pide, y
-`POST admin/payments/<id>/mark-refunded/` marca uno que se devolvió por fuera. Nada se devuelve automáticamente. Ver [PAGOS-WOMPI.md](PAGOS-WOMPI.md).
+`GET admin/payments/refunds/` lista los reembolsos por hacer (en la pestaña Reembolsos del panel). La plataforma no devuelve dinero: la administración devuelve el pago desde el panel de Wompi o por transferencia, y luego lo marca con `POST admin/payments/<id>/mark-refunded/`. Marcar es definitivo: un pago ya devuelto responde 409 y no tiene acciones. Ver [PAGOS-WOMPI.md](PAGOS-WOMPI.md).
 
 ## Datos de prueba
 

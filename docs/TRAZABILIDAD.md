@@ -111,7 +111,7 @@ incluye. Esta sección lista lo que existe en `production`.
 |---|---|---|
 | Pagos en línea con Wompi | `backend/payments/` (`wompi.py`, `services.py`, `views.py`); `/pago/resultado` | El cupo no se aparta: se confirma cuando Wompi aprueba el pago. Ver `docs/PAGOS-WOMPI.md`. |
 | Tutorías gratuitas | Precio 0 en `tutoring/limits.py`; sin paso por Wompi | Ver `docs/TUTORIAS-GRATUITAS.md`. |
-| Reembolsos manuales | `payments/views.py` (`AdminRefunds`, `AdminRefundRetry`, `AdminRefundMarkDone`) | Un admin ejecuta la devolución desde `/admin`. El sistema no devuelve dinero por su cuenta. |
+| Reembolsos manuales | `payments/views.py` (`AdminRefunds`, `AdminRefundMarkDone`) | La administración devuelve el pago por fuera y lo marca desde `/admin`, una sola vez. El sistema no devuelve dinero por su cuenta. |
 | Pagos manuales a tutores | `payments/payouts.py`, `payments/payout_views.py` | El tutor pide el pago tras la tutoría; la administración aprueba y registra la transferencia manual con referencia. |
 | Validación de tutores | `accounts/admin_views.py` (`TutorApprove`, `TutorReject`) | El perfil de tutor se aprueba antes de enseñar. |
 | Chat de la tutoría | `tutoring/chat.py`, `tutoring/views.py` (`SessionMessages`) | Oculta teléfonos, correos y números largos. |

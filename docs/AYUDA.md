@@ -54,7 +54,7 @@ Respuestas cortas a lo que más se pregunta en Inteligencia Humana.
 
 **¿Qué pasa si pagué pero el cupo ya no se puede confirmar?** El pago queda por reembolsar y la administración lo devuelve. Esto pasa, por ejemplo, si la clase se llenó o si hay un cruce de horario en ese momento.
 
-**Cancelé la tutoría, ¿me devuelven el dinero?** Si ya pagaste, tu pago queda por reembolsar. La administración hace la devolución desde su panel. No es automática: puede tardar. Puedes ver el estado en la tutoría.
+**Cancelé la tutoría, ¿me devuelven el dinero?** Si ya pagaste, tu pago queda por reembolsar. La administración te devuelve el dinero por fuera de la plataforma y lo registra en su panel. No es automática: puede tardar. Puedes ver el estado en la tutoría.
 
 **Pagué, pero la clase ya cerró su inscripción, ya empezó o se canceló.** Si el pago llega cuando ya no se pueden tomar cupos (faltando menos de 30 minutos para el inicio, o después del inicio), el cupo no se confirma. Tu pago queda por reembolsar y te avisamos en «Avisos». La administración lo devuelve.
 
