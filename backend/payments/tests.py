@@ -373,10 +373,6 @@ class StatusTests(PaymentBase):
         self.assertEqual(self.client.get('/api/payments/mine/').data, [])
 
 
-def ok_refund(status='APPROVED'):
-    return mock.Mock(status_code=201, json=lambda: {'data': {'id': 1523, 'status': status}})
-
-
 @override_settings(**KEYS)
 class RefundTests(PaymentBase):
     """Cancelar o entregar un cupo solo deja el pago \"por reembolsar\". Ningún evento llama a Wompi."""
@@ -453,7 +449,7 @@ class RefundTests(PaymentBase):
 
 @override_settings(**KEYS)
 class AdminRefundTests(PaymentBase):
-    """Solo el administrador ejecuta el reembolso con Wompi, y solo cuando pulsa el botón."""
+    """La devolución la hace la administración por fuera de la plataforma. La plataforma no llama a Wompi para devolver."""
 
     def setUp(self):
         super().setUp()
@@ -464,11 +460,17 @@ class AdminRefundTests(PaymentBase):
             tutoring_services.cancel_session(self.learner, self.session.pk)
         self.client.force_authenticate(self.admin)
 
-    def retry(self, post_mock=None, **kwargs):
-        with mock.patch('payments.wompi.requests.post', **kwargs) as post:
-            r = self.client.post(f'/api/admin/payments/{self.payment.pk}/refund/')
+    def mark(self):
+        """Pulsa «Marcar como devuelto a mano» y revisa que no salga ninguna llamada a Wompi."""
+        with mock.patch('payments.wompi.requests.post') as wompi_post, \
+                mock.patch('payments.dispersions.requests.post') as payout_post, \
+                mock.patch('payments.dispersions.requests.get') as payout_get:
+            r = self.client.post(f'/api/admin/payments/{self.payment.pk}/mark-refunded/')
         self.payment.refresh_from_db()
-        return r, post
+        wompi_post.assert_not_called()
+        payout_post.assert_not_called()
+        payout_get.assert_not_called()
+        return r
 
     def test_pending_refunds_are_listed_for_the_admin_only(self):
         rows = self.client.get('/api/admin/payments/refunds/').data
@@ -485,80 +487,74 @@ class AdminRefundTests(PaymentBase):
         self.client.force_authenticate(self.learner)
         self.assertEqual(self.client.get('/api/admin/payments/refunds/').status_code, 403)
 
-    def test_admin_can_retry_with_wompi(self):
-        r, post = self.retry(return_value=ok_refund())
-        self.assertEqual(r.data['refund_status'], 'REFUNDED')
-        self.assertEqual(post.call_count, 1)
-        self.assertEqual(self.client.get('/api/admin/payments/refunds/').data, [])
-
-    def test_admin_refund_uses_the_sandbox_or_production_endpoint(self):
-        with mock.patch('payments.wompi.requests.post', return_value=ok_refund()) as post:
-            self.client.post(f'/api/admin/payments/{self.payment.pk}/refund/')
-        self.assertEqual(post.call_args[0][0], 'https://sandbox.wompi.co/v1/refunds')
+    def test_the_wompi_refund_endpoint_no_longer_exists_and_calls_nothing(self):
+        with mock.patch('payments.wompi.requests.post') as wompi_post, \
+                mock.patch('payments.dispersions.requests.post') as payout_post:
+            r = self.client.post(f'/api/admin/payments/{self.payment.pk}/refund/')
+        self.assertEqual(r.status_code, 404)
+        wompi_post.assert_not_called()
+        payout_post.assert_not_called()
         self.payment.refresh_from_db()
-        self.payment.refund_status = 'PENDING'
-        self.payment.save(update_fields=['refund_status'])
-        with override_settings(WOMPI_ENV='production'), mock.patch('payments.wompi.requests.post',
-                                                                   return_value=ok_refund()) as post:
-            self.client.post(f'/api/admin/payments/{self.payment.pk}/refund/')
-        self.assertEqual(post.call_args[0][0], 'https://production.wompi.co/v1/refunds')
+        self.assertEqual((self.payment.refund_status, self.payment.refund_id), ('PENDING', ''))
 
-    def test_the_admin_refund_sends_the_whole_amount_and_stores_the_id(self):
-        _, post = self.retry(return_value=ok_refund())
-        self.assertEqual((self.payment.refund_status, self.payment.refund_id), ('REFUNDED', '1523'))
+    def test_marking_a_refund_done_by_hand_makes_no_call_to_wompi(self):
+        r = self.mark()
+        self.assertEqual((r.status_code, r.data['refund_status']), (200, 'REFUNDED'))
         self.assertIsNotNone(self.payment.refunded_at)
-        kwargs = post.call_args.kwargs
-        self.assertEqual(kwargs['headers'], {'Authorization': 'Bearer prv_test_FAKE'})
-        self.assertEqual(kwargs['json']['transaction_id'], f'TX-{self.payment.pk}')
-        self.assertEqual(kwargs['json']['amount_in_cents'], 2500000)
-        self.assertEqual(kwargs['timeout'], wompi.TIMEOUT_SECONDS)
-
-    def test_learner_sees_refunded_after_the_admin_refund(self):
-        self.retry(return_value=ok_refund())
-        self.client.force_authenticate(self.learner)
-        self.assertEqual(self.client.get(f'/api/payments/sessions/{self.session.pk}/').data['my_status'], 'REFUNDED')
-
-    def test_when_wompi_rejects_the_refund_it_stays_pending_with_the_reason(self):
-        r, _ = self.retry(return_value=mock.Mock(status_code=422))
-        self.assertEqual(r.status_code, 200)
-        self.assertEqual(self.payment.refund_status, 'PENDING')
-        self.assertIn('422', self.payment.refund_error)
-
-    def test_network_errors_leave_it_pending_for_a_later_try(self):
-        r, _ = self.retry(side_effect=requests.ConnectionError('boom'))
-        self.assertEqual(r.status_code, 200)
-        self.assertEqual(self.payment.refund_status, 'PENDING')
-        self.assertEqual(TutoringSession.objects.get(pk=self.session.pk).status, 'CANCELLED')
-
-    def test_asynchronous_refund_is_marked_in_progress_and_not_repeated(self):
-        self.retry(return_value=ok_refund('PENDING'))
-        self.assertEqual(self.payment.refund_status, 'PROCESSING')
-        r, post = self.retry(return_value=ok_refund())
-        post.assert_not_called()  # un segundo clic no devuelve dos veces
-        self.assertEqual(self.payment.refund_status, 'PROCESSING')
-
-    def test_a_second_click_after_success_does_not_refund_again(self):
-        self.retry(return_value=ok_refund())
-        _, post = self.retry(return_value=ok_refund())
-        post.assert_not_called()
-        self.assertEqual(self.payment.refund_id, '1523')
 
     def test_admin_can_mark_a_manual_refund_and_it_is_audited(self):
-        r = self.client.post(f'/api/admin/payments/{self.payment.pk}/mark-refunded/')
-        self.assertEqual(r.data['refund_status'], 'REFUNDED')
+        self.mark()
         entry = AdminAuditLog.objects.get(action='REFUND_MARKED')
         self.assertEqual((entry.actor, entry.target_type, entry.target_id), (self.admin, 'payment', str(self.payment.pk)))
         self.assertIn('25000 COP', entry.detail)
 
-    def test_marking_twice_or_marking_a_payment_without_refund_is_refused(self):
-        self.client.post(f'/api/admin/payments/{self.payment.pk}/mark-refunded/')
-        r = self.client.post(f'/api/admin/payments/{self.payment.pk}/mark-refunded/')
+    def test_marking_a_refunded_payment_again_is_a_conflict_and_changes_nothing(self):
+        self.mark()
+        refunded_at = self.payment.refunded_at
+        r = self.mark()
+        self.assertEqual((r.status_code, r.data['code']), (409, 'ALREADY_REFUNDED'))
+        self.payment.refresh_from_db()
+        self.assertEqual((self.payment.refund_status, self.payment.refunded_at), ('REFUNDED', refunded_at))
+        self.assertEqual(AdminAuditLog.objects.filter(action='REFUND_MARKED').count(), 1)
+
+    def test_a_payment_without_refund_cannot_be_marked(self):
+        Payment.objects.filter(pk=self.payment.pk).update(refund_status='NONE')
+        r = self.mark()
         self.assertEqual((r.status_code, r.data['code']), (400, 'STATE'))
+        self.assertFalse(AdminAuditLog.objects.filter(action='REFUND_MARKED').exists())
+
+    def test_a_refunded_payment_is_not_listed_so_it_has_no_actions(self):
+        self.mark()
+        self.assertEqual(self.client.get('/api/admin/payments/refunds/').data, [])
+
+    def test_refund_with_an_ambiguous_old_dispersion_is_marked_once_by_hand(self):
+        # Pago que quedó con un intento de devolución por Pagos a Terceros sin veredicto (el candado).
+        Payment.objects.filter(pk=self.payment.pk).update(refund_dispersion_attempted_at=timezone.now(),
+                                                          refund_error='Wompi respondió 500. Revisa el panel de Wompi.')
+        r = self.mark()
+        self.assertEqual((r.status_code, self.payment.refund_status), (200, 'REFUNDED'))
+        self.assertEqual(self.mark().status_code, 409)
+
+    def test_a_refunded_payment_is_not_put_back_up_for_refund_by_later_events(self):
+        self.mark()
+        self.assertEqual(services.refund_for_sessions([self.session.pk]), [])
+        self.assertEqual(services.refund_for_seat(self.learner.pk, [], self.session.pk), [])
+        self.payment.refresh_from_db()
+        self.assertEqual(self.payment.refund_status, 'REFUNDED')
+
+    def test_a_refund_in_progress_can_be_marked_by_hand(self):
+        Payment.objects.filter(pk=self.payment.pk).update(refund_status='PROCESSING')
+        self.assertEqual(self.mark().status_code, 200)
+        self.assertEqual(self.payment.refund_status, 'REFUNDED')
+
+    def test_learner_sees_refunded_after_the_admin_marks_it(self):
+        self.mark()
+        self.client.force_authenticate(self.learner)
+        self.assertEqual(self.client.get(f'/api/payments/sessions/{self.session.pk}/').data['my_status'], 'REFUNDED')
 
     def test_regular_users_cannot_act_on_refunds(self):
         self.client.force_authenticate(self.learner)
         self.assertEqual(self.client.post(f'/api/admin/payments/{self.payment.pk}/mark-refunded/').status_code, 403)
-        self.assertEqual(self.client.post(f'/api/admin/payments/{self.payment.pk}/refund/').status_code, 403)
 
 
 class NoSecretsInRepoTests(APITestCase):
@@ -685,9 +681,10 @@ class DoublePaymentTests(PaymentBase):
     def test_learner_still_sees_the_live_payment_as_paid(self):
         first, second = self.two_attempts()
         self.webhook(self.event(first))
-        with mock.patch('payments.wompi.requests.post', return_value=ok_refund('PENDING')), \
+        with mock.patch('payments.wompi.requests.post') as wompi_post, \
                 self.captureOnCommitCallbacks(execute=True):
             self.webhook(self.event(second))
+        wompi_post.assert_not_called()
         self.assertEqual(services.my_status(self.session, self.learner), 'PAID')
 
     def test_the_duplicate_is_not_sent_to_wompi_when_the_webhook_arrives(self):

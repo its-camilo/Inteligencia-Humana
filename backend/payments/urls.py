@@ -19,6 +19,5 @@ urlpatterns = [
     path('admin/payments/payouts/<int:pk>/mark-sent/', payout_views.AdminPayoutMarkSent.as_view()),
     path('admin/payments/payouts/<int:pk>/evidence/<int:evidence_id>/', payout_views.AdminPayoutEvidence.as_view()),
     path('admin/payments/refunds/', views.AdminRefunds.as_view()),
-    path('admin/payments/<int:pk>/refund/', views.AdminRefundRetry.as_view()),
     path('admin/payments/<int:pk>/mark-refunded/', views.AdminRefundMarkDone.as_view()),
 ]

@@ -191,7 +191,7 @@ class RefundSerializer(PaymentSerializer):
 
 
 class AdminRefunds(APIView):
-    """GET /admin/payments/refunds/ — reembolsos por hacer o en curso."""
+    """GET /admin/payments/refunds/ — reembolsos por hacer o en curso. Un pago devuelto no aparece aquí."""
     permission_classes = [IsPlatformAdmin]
 
     def get(self, request):
@@ -200,17 +200,9 @@ class AdminRefunds(APIView):
         return Response(RefundSerializer(qs, many=True).data)
 
 
-class AdminRefundRetry(APIView):
-    """POST /admin/payments/<id>/refund/ — reintenta el reembolso con Wompi."""
-    permission_classes = [IsPlatformAdmin]
-
-    def post(self, request, pk):
-        payment = services.attempt_refund(pk)
-        return Response(RefundSerializer(payment).data)
-
-
 class AdminRefundMarkDone(APIView):
-    """POST /admin/payments/<id>/mark-refunded/ — ya se devolvió el dinero por fuera de la plataforma."""
+    """POST /admin/payments/<id>/mark-refunded/ — el administrador ya devolvió el dinero por fuera. Una sola vez: un pago
+    devuelto responde 409 ALREADY_REFUNDED. No llama a Wompi."""
     permission_classes = [IsPlatformAdmin]
 
     def post(self, request, pk):
