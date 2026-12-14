@@ -393,7 +393,7 @@ export interface AdminRefund {
   status: string;
   /** PENDING: esperando revisión del administrador. PROCESSING: Wompi lo está devolviendo. */
   refundStatus: 'PENDING' | 'PROCESSING' | string;
-  /** Motivo del último intento fallido con Wompi, si lo hubo. */
+  /** Motivo registrado en un intento anterior que no devolvió, si lo hubo. */
   refundError: string;
   createdAt: ISODateTime;
   paidAt?: ISODateTime | null;

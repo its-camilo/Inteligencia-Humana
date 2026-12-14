@@ -178,7 +178,6 @@ export function createHttpRepositories(baseUrl: string, options: { emailLogin?: 
         `/admin/payments/payouts/${id}/mark-sent/`, { sentOn, reference: reference.trim() }),
       payoutEvidence: (payoutId, evidenceId) => http.blob(`/admin/payments/payouts/${payoutId}/evidence/${evidenceId}/`),
       refunds: () => http.get<AdminRefund[]>('/admin/payments/refunds/'),
-      retryRefund: (id) => http.post<AdminRefund>(`/admin/payments/${id}/refund/`),
       markRefunded: (id) => http.post<AdminRefund>(`/admin/payments/${id}/mark-refunded/`),
     },
     payouts: {

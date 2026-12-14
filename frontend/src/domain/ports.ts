@@ -219,11 +219,9 @@ export interface AdminRepository {
   markPayoutSent(id: ID, sentOn: string, reference: string): Promise<AdminPayout>;
   /** Descarga una evidencia. Requiere sesión de administrador: no hay enlace público. */
   payoutEvidence(payoutId: ID, evidenceId: ID): Promise<Blob>;
-  /** Pagos por devolver: pendientes de revisión o en curso con Wompi. Nada se devuelve solo. */
+  /** Pagos por devolver: pendientes de revisión o en curso. La plataforma no devuelve dinero por su cuenta. */
   refunds(): Promise<AdminRefund[]>;
-  /** Ejecuta la devolución con Wompi. Solo cuando el administrador lo pide. Si Wompi falla, queda pendiente con el motivo. */
-  retryRefund(paymentId: ID): Promise<AdminRefund>;
-  /** Marca como devuelto un pago que se devolvió por fuera de la plataforma (p. ej. desde el panel de Wompi). */
+  /** Marca como devuelto un pago que la administración devolvió por fuera (panel de Wompi o transferencia). Una sola vez. */
   markRefunded(paymentId: ID): Promise<AdminRefund>;
 }
 

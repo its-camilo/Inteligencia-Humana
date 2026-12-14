@@ -294,10 +294,6 @@ export function createAdminMock(ctx: MockContext): Omit<AdminRepository, PayoutA
       assertAdmin();
       return delay([]);
     },
-    async retryRefund() {
-      assertAdmin();
-      throw new DomainError('DEMO', 'Esta función necesita el servidor real: en la demo no hay cobros que devolver.');
-    },
     async markRefunded() {
       assertAdmin();
       throw new DomainError('DEMO', 'Esta función necesita el servidor real: en la demo no hay cobros que devolver.');
