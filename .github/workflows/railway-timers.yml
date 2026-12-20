@@ -31,13 +31,14 @@ jobs:
     timeout-minutes: 10
     env:
       RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
+      RAILWAY_API_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
       RAILWAY_PROJECT_ID: 307465fd-3f02-4886-88e8-f2f72852ce69
     steps:
       - name: Instalar Railway CLI y llave SSH
         env:
           RAILWAY_SSH_KEY: ${{ secrets.RAILWAY_SSH_KEY }}
         run: |
-          echo "RAILWAY_TOKEN=$(printf %s "$RAILWAY_TOKEN" | tr -d '[:space:]')" >> "$GITHUB_ENV"
+          CLEAN=$(printf %s "$RAILWAY_TOKEN" | tr -d '[:space:]'); echo "RAILWAY_TOKEN=$CLEAN" >> "$GITHUB_ENV"; echo "RAILWAY_API_TOKEN=$CLEAN" >> "$GITHUB_ENV"
           curl -fsSL https://railway.com/install.sh | sh
           echo "$HOME/.railway/bin" >> "$GITHUB_PATH"
           mkdir -p ~/.ssh
@@ -72,13 +73,14 @@ jobs:
     timeout-minutes: 10
     env:
       RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
+      RAILWAY_API_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
       RAILWAY_PROJECT_ID: 307465fd-3f02-4886-88e8-f2f72852ce69
     steps:
       - name: Instalar Railway CLI y llave SSH
         env:
           RAILWAY_SSH_KEY: ${{ secrets.RAILWAY_SSH_KEY }}
         run: |
-          echo "RAILWAY_TOKEN=$(printf %s "$RAILWAY_TOKEN" | tr -d '[:space:]')" >> "$GITHUB_ENV"
+          CLEAN=$(printf %s "$RAILWAY_TOKEN" | tr -d '[:space:]'); echo "RAILWAY_TOKEN=$CLEAN" >> "$GITHUB_ENV"; echo "RAILWAY_API_TOKEN=$CLEAN" >> "$GITHUB_ENV"
           curl -fsSL https://railway.com/install.sh | sh
           echo "$HOME/.railway/bin" >> "$GITHUB_PATH"
           mkdir -p ~/.ssh
