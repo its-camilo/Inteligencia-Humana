@@ -44,6 +44,7 @@ jobs:
           mkdir -p ~/.ssh
           printf '%s\n' "$RAILWAY_SSH_KEY" > ~/.ssh/railway_key
           chmod 600 ~/.ssh/railway_key
+          printf 'Host *\n  StrictHostKeyChecking accept-new\n' > ~/.ssh/config
       - name: Comandos cada 5 minutos
         if: github.event_name == 'schedule' || inputs.tarea == 'timers'
         run: |
@@ -86,6 +87,7 @@ jobs:
           mkdir -p ~/.ssh
           printf '%s\n' "$RAILWAY_SSH_KEY" > ~/.ssh/railway_key
           chmod 600 ~/.ssh/railway_key
+          printf 'Host *\n  StrictHostKeyChecking accept-new\n' > ~/.ssh/config
       - name: Dump de Postgres
         run: |
           railway ssh --project "$RAILWAY_PROJECT_ID" --service Postgres --environment production \
