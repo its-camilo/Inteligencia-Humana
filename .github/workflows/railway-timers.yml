@@ -37,6 +37,7 @@ jobs:
         env:
           RAILWAY_SSH_KEY: ${{ secrets.RAILWAY_SSH_KEY }}
         run: |
+          echo "RAILWAY_TOKEN=$(printf %s "$RAILWAY_TOKEN" | tr -d '[:space:]')" >> "$GITHUB_ENV"
           curl -fsSL https://railway.com/install.sh | sh
           echo "$HOME/.railway/bin" >> "$GITHUB_PATH"
           mkdir -p ~/.ssh
@@ -77,6 +78,7 @@ jobs:
         env:
           RAILWAY_SSH_KEY: ${{ secrets.RAILWAY_SSH_KEY }}
         run: |
+          echo "RAILWAY_TOKEN=$(printf %s "$RAILWAY_TOKEN" | tr -d '[:space:]')" >> "$GITHUB_ENV"
           curl -fsSL https://railway.com/install.sh | sh
           echo "$HOME/.railway/bin" >> "$GITHUB_PATH"
           mkdir -p ~/.ssh
