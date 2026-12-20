@@ -1,7 +1,7 @@
 # Imagen del backend para un VPS arm64 (por ejemplo Oracle Ampere o AWS Graviton).
 #   docker build -t inteligencia-humana-api .            (en el propio VPS arm64)
 #   docker buildx build --platform linux/arm64 -t ... .  (desde una máquina x86 con buildx y QEMU)
-FROM --platform=linux/arm64 python:3.12-slim-bookworm
+FROM python:3.12-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
