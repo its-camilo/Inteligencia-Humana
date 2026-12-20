@@ -1,0 +1,99 @@
+# Timers de Inteligencia Humana en Railway (reemplazan los systemd del VPS).
+# Cada 5 min: sync de pagos, correos de payout y notificaciones.
+# Cada 15 min (minutos 0/15/30/45): cierre de sesiones.
+# Diario 08:30 UTC (03:30 Bogotá): backup de la base como artefacto.
+# Requiere secrets RAILWAY_TOKEN y RAILWAY_SSH_KEY. Repo público: los
+# secrets no se exponen a PRs de forks y este workflow no corre en PRs.
+name: Railway timers
+
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+    - cron: "30 8 * * *"
+  workflow_dispatch:
+    inputs:
+      tarea:
+        description: "timers, cierre o backup"
+        required: true
+        default: "timers"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: railway-timers
+  cancel-in-progress: false
+
+jobs:
+  timers:
+    if: github.event_name == 'workflow_dispatch' || github.event.schedule == '*/5 * * * *'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
+      RAILWAY_PROJECT_ID: 307465fd-3f02-4886-88e8-f2f72852ce69
+    steps:
+      - name: Instalar Railway CLI y llave SSH
+        env:
+          RAILWAY_SSH_KEY: ${{ secrets.RAILWAY_SSH_KEY }}
+        run: |
+          echo "RAILWAY_TOKEN=$(printf %s "$RAILWAY_TOKEN" | tr -d '[:space:]')" >> "$GITHUB_ENV"
+          curl -fsSL https://railway.com/install.sh | sh
+          echo "$HOME/.railway/bin" >> "$GITHUB_PATH"
+          mkdir -p ~/.ssh
+          printf '%s\n' "$RAILWAY_SSH_KEY" > ~/.ssh/railway_key
+          chmod 600 ~/.ssh/railway_key
+      - name: Comandos cada 5 minutos
+        if: github.event_name == 'schedule' || inputs.tarea == 'timers'
+        run: |
+          railway ssh --project "$RAILWAY_PROJECT_ID" --service api --environment production \
+            -i ~/.ssh/railway_key -- \
+            sh -c "python manage.py sync_pending_payments && python manage.py send_payout_emails && python manage.py send_due_notifications"
+      - name: Cierre de sesiones cada 15 minutos
+        env:
+          TAREA: ${{ inputs.tarea }}
+        run: |
+          MIN=$(date -u +%M)
+          if [ "$TAREA" != "cierre" ] && [ $((10#$MIN % 15)) -ge 5 ]; then
+            echo "Minuto $MIN: cierre no toca en esta corrida"
+            exit 0
+          fi
+          railway ssh --project "$RAILWAY_PROJECT_ID" --service api --environment production \
+            -i ~/.ssh/railway_key -- \
+            python manage.py close_sessions
+      - name: Monitor API
+        run: |
+          curl -fsS -m 60 https://api-production-b21e75ab.up.railway.app/api/categories/ > /dev/null
+          echo "API OK"
+
+  backup:
+    if: github.event.schedule == '30 8 * * *' || inputs.tarea == 'backup'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
+      RAILWAY_PROJECT_ID: 307465fd-3f02-4886-88e8-f2f72852ce69
+    steps:
+      - name: Instalar Railway CLI y llave SSH
+        env:
+          RAILWAY_SSH_KEY: ${{ secrets.RAILWAY_SSH_KEY }}
+        run: |
+          echo "RAILWAY_TOKEN=$(printf %s "$RAILWAY_TOKEN" | tr -d '[:space:]')" >> "$GITHUB_ENV"
+          curl -fsSL https://railway.com/install.sh | sh
+          echo "$HOME/.railway/bin" >> "$GITHUB_PATH"
+          mkdir -p ~/.ssh
+          printf '%s\n' "$RAILWAY_SSH_KEY" > ~/.ssh/railway_key
+          chmod 600 ~/.ssh/railway_key
+      - name: Dump de Postgres
+        run: |
+          railway ssh --project "$RAILWAY_PROJECT_ID" --service Postgres --environment production \
+            -i ~/.ssh/railway_key -- \
+            sh -c 'pg_dump -U "$PGUSER" -d "$PGDATABASE" --no-owner --no-privileges' > ih-backup.sql
+          ls -lh ih-backup.sql
+          grep -c "CREATE TABLE" ih-backup.sql
+      - name: Guardar artefacto
+        uses: actions/upload-artifact@v4
+        with:
+          name: ih-backup-${{ github.run_id }}
+          path: ih-backup.sql
+          retention-days: 30
