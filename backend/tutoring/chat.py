@@ -17,7 +17,9 @@ from .models import SessionMessage, TutoringSession
 MAX_LENGTH = 500
 PAGE = 100
 
-_EMAIL = re.compile(r'[\w.+-]+@[\w-]+(?:\.[\w-]+)+')
+# Correo: parte local, '@' y dominio con al menos un punto. Se revisa a mano, sin regex,
+# porque `[\w.+-]+@...` vuelve a recorrer la parte local desde cada posición y eso es
+# cuadrático con textos largos sin '@' (alerta de CodeQL py/polynomial-redos).
 # Redes y mensajería: llevan la conversación (y los pagos) fuera de la plataforma.
 _CONTACT_LINK = re.compile(
     r'(?:https?://)?(?:www\.)?(?:wa\.me|api\.whatsapp\.com|chat\.whatsapp\.com|t\.me|telegram\.me|'
@@ -44,9 +46,65 @@ def _mask_number(match: re.Match) -> str:
     return HIDDEN_CARD if 13 <= len(digits) <= 19 else HIDDEN_NUMBER
 
 
+def _is_word_char(ch: str) -> bool:
+    return ch == '_' or ch.isalnum()
+
+
+def _domain_end(text: str, start: int) -> int | None:
+    """Fin del dominio `[\w-]+(\.[\w-]+)+` que empieza en start, o None si no hay.
+
+    Equivale a la regex: etiquetas de caracteres de palabra o guion separadas por
+    puntos, al menos dos etiquetas, y se toma el prefijo válido más largo.
+    """
+    i = start
+    labels = 0
+    last_good = None
+    while i < len(text):
+        label_start = i
+        while i < len(text) and (_is_word_char(text[i]) or text[i] == '-'):
+            i += 1
+        if i == label_start:
+            break
+        labels += 1
+        if labels >= 2:
+            last_good = i
+        if i < len(text) and text[i] == '.':
+            i += 1
+            continue
+        break
+    return last_good
+
+
+def _mask_emails(text: str) -> str:
+    """Reemplaza correos por HIDDEN_EMAIL. Mismo resultado que `[\\w.+-]+@[\\w-]+(?:\\.[\\w-]+)+` con re.sub.
+
+    Cada '@' se revisa una vez: se retrocede por su parte local (sin pasar del fin
+    del correo anterior ni de otro '@', que no es carácter local) y se busca el
+    dominio a mano. Cada carácter se recorre un número acotado de veces.
+    """
+    parts: list[str] = []
+    last = 0  # fin del último correo oculto: lo que sigue ya no puede formar parte de otro
+    for end, ch in enumerate(text):
+        if ch != '@' or end < last:
+            continue
+        start = end
+        while start > last and (_is_word_char(text[start - 1]) or text[start - 1] in '.+-'):
+            start -= 1
+        if start == end:
+            continue
+        domain_end = _domain_end(text, end + 1)
+        if domain_end is None:
+            continue
+        parts.append(text[last:start])
+        parts.append(HIDDEN_EMAIL)
+        last = domain_end
+    parts.append(text[last:])
+    return ''.join(parts)
+
+
 def mask_sensitive(text: str) -> tuple[str, bool]:
     """Devuelve (texto sin datos sensibles, si se ocultó algo)."""
-    clean = _EMAIL.sub(HIDDEN_EMAIL, text)
+    clean = _mask_emails(text)
     clean = _CONTACT_LINK.sub(HIDDEN_LINK, clean)
     clean = _SECRET.sub(lambda m: f'{m.group(1)}{m.group(2)}{HIDDEN_SECRET}', clean)
     clean = _LONG_NUMBER.sub(_mask_number, clean)

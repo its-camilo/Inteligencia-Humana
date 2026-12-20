@@ -52,10 +52,24 @@ img, svg { display: block; max-width: 100%; }
   padding-inline: var(--gutter);
 }
 
+/* Entrada de tarjetas y páginas: solo transform y opacidad, así no mueve el diseño. */
+@keyframes rise {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: none; }
+}
+.rise { animation: rise 320ms var(--ease-out) both; animation-delay: var(--delay, 0ms); }
+
+/* Móvil: los campos de texto van con 16 px o más. Con menos, iOS Safari hace zoom al enfocarlos. */
+@media (max-width: 640px) {
+  input, select, textarea { font-size: 16px; }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
   }
+  .rise { animation: none; }
 }

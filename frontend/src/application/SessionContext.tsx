@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState, t
 import type { Account } from '@/domain/types';
 import type { SignInResult, SignUpInput } from '@/domain/ports';
 import { clearStoredChats } from '@/domain/assistantChat';
+import { isUnavailable } from '@/domain/rules';
 import { useRepositories } from './RepositoriesContext';
 import { forgetGoogleSignIn, markGoogleSignIn } from './calendarSignIn';
 
@@ -21,6 +22,10 @@ interface SessionState {
   logout(): Promise<void>;
   /** Reemplaza la cuenta en memoria tras editar perfil o rol. */
   setAccount(a: Account): void;
+  /** El servidor no respondió al leer la sesión guardada (red o 5xx). No es lo mismo que no haber ingresado. */
+  sessionError: unknown;
+  /** Vuelve a leer la sesión guardada (después de un `sessionError`). */
+  retrySession(): void;
 }
 
 const Ctx = createContext<SessionState | null>(null);
@@ -32,15 +37,21 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   // Por dónde entró quien está completando el registro: solo Google activa la sincronización de calendario.
   const [pendingViaGoogle, setPendingViaGoogle] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [sessionError, setSessionError] = useState<unknown>(null);
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     let alive = true;
-    // Si la sesión no se puede leer, se entra como visitante: la página no se queda en "Cargando…".
+    setLoading(true);
+    // Sin sesión válida se entra como visitante. Si el servidor no responde, se avisa en vez de pedir ingresar de nuevo.
     auth.currentAccount()
-      .catch(() => null)
-      .then((a) => { if (alive) { setAccount(a); setLoading(false); } });
+      .then((a) => { if (alive) { setAccount(a); setSessionError(null); } })
+      .catch((e: unknown) => { if (alive) { setAccount(null); setSessionError(isUnavailable(e) ? e : null); } })
+      .finally(() => { if (alive) setLoading(false); });
     return () => { alive = false; };
-  }, [auth]);
+  }, [auth, attempt]);
+
+  const retrySession = useCallback(() => setAttempt((n) => n + 1), []);
 
   /** `viaGoogle` indica el medio de ingreso. Solo el de Google deja activa la sincronización de calendario. */
   const applySignIn = useCallback((r: SignInResult, viaGoogle: boolean) => {
@@ -98,11 +109,14 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     try { clearStoredChats(window.localStorage); } catch { /* sin almacenamiento no hay nada que borrar */ }
     setAccount(null);
     setPending(null);
+    setSessionError(null);
   }, [auth, calendar, account]);
 
   const value = useMemo(() => ({
     account, loading, pendingSignUp, signInWithGoogle, emailSignIn, completeSignUp, adminSignIn, logout, setAccount,
-  }), [account, loading, pendingSignUp, signInWithGoogle, emailSignIn, completeSignUp, adminSignIn, logout]);
+    sessionError, retrySession,
+  }), [account, loading, pendingSignUp, signInWithGoogle, emailSignIn, completeSignUp, adminSignIn, logout,
+    sessionError, retrySession]);
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
 

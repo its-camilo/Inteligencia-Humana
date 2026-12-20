@@ -22,3 +22,14 @@ export function giveUpSeatCopy(): { action: string; explain: string; confirm: st
     confirm: 'Sí, entregar mi cupo',
   };
 }
+
+/**
+ * Nota de la confirmación cuando la tutoría está en Google Calendar: al entregar el cupo se quita de ahí.
+ * Sin permiso vigente no se abre la ventana de Google: queda pendiente hasta reconectar.
+ */
+export function giveUpCalendarNote(state: { inCalendar: boolean; hasAccess: boolean }): string | null {
+  if (!state.inCalendar) return null;
+  return state.hasAccess
+    ? 'También se quitará de tu Google Calendar.'
+    : 'Se quitará de tu Google Calendar al reconectarlo.';
+}

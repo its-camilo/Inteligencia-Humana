@@ -25,7 +25,7 @@ def tutor_account(user, subject):
     a = account(user)
     profile = TutorProfile.objects.create(approval_status='APPROVED', account=a, bio='Tutor de prueba con bio suficiente.', active=True)
     profile.subjects.set([subject])
-    start = timezone.now() + timedelta(days=5)
+    start = (timezone.now() + timedelta(days=5)).replace(hour=10, minute=0, second=0, microsecond=0)
     slot_for(profile, start, start + timedelta(hours=3)).save()
     return a
 

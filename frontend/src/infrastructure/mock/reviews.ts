@@ -31,6 +31,11 @@ export function createReviewsMock(ctx: MockContext): ReviewsRepository {
       if (!session || !mine) throw new DomainError('FORBIDDEN', 'No participas en esta tutoría.');
       if (mine.role !== 'LEARNER') throw new DomainError('NOT_LEARNER', 'Solo quien recibió la tutoría puede reseñar al tutor.');
       if (session.status !== 'COMPLETED') throw new DomainError('NOT_COMPLETED', 'Podrás calificar cuando la tutoría se haya realizado.');
+      // HU-21: igual que el servidor, quien quedó registrado como ausente no califica esa tutoría.
+      const aboutMe = ctx.attendance().filter((r) => r.sessionId === sessionId && r.attendeeId === me);
+      if (aboutMe.some((r) => !r.attended) && !aboutMe.some((r) => r.attended)) {
+        throw new DomainError('ABSENT', 'Quedó registrado que no asististe a esta tutoría, así que no puedes calificarla.');
+      }
       if (!Number.isInteger(rating) || rating < 1 || rating > 5) {
         throw new DomainError('INVALID_RATING', 'La calificación debe ser un número entero de 1 a 5.');
       }

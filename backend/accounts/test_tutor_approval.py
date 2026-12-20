@@ -40,7 +40,7 @@ class TutorApprovalBase(APITestCase):
         self.as_user(user)
         return self.client.post('/api/posts/', {
             'type': 'OFFER', 'subject_id': self.subject.pk, 'title': 'Clase de cálculo', 'modality': 'VIRTUAL',
-            'price': 10000, 'capacity': 3, 'starts_at': start.isoformat(),
+            'price': 15000, 'capacity': 3, 'starts_at': start.isoformat(),
             'ends_at': (start + timedelta(hours=2)).isoformat()}, format='json')
 
     def review(self, action, account, reason=''):
@@ -260,7 +260,7 @@ class OtherApprovalRulesTests(TutorApprovalBase):
         start = testing.in_days(4)
         request = tutoring_services.create_post(learner, {
             'type': 'REQUEST', 'subject': self.subject, 'title': 'Necesito ayuda', 'description': '',
-            'modality': 'VIRTUAL', 'place': '', 'price': 5000, 'capacity': 1,
+            'modality': 'VIRTUAL', 'place': '', 'price': 15000, 'capacity': 1,
             'starts_at': start, 'ends_at': start + timedelta(hours=1)})
         self.activate_profile()
         self.as_user(self.person)
@@ -276,7 +276,7 @@ class OtherApprovalRulesTests(TutorApprovalBase):
         self.as_user(testing.account('aprendiz@unal.edu.co'))
         start = testing.in_days(4)
         r = self.client.post(f'/api/tutors/{self.person.pk}/requests/', {
-            'subject_id': self.subject.pk, 'title': 'Ayuda', 'modality': 'VIRTUAL', 'price': 5000,
+            'subject_id': self.subject.pk, 'title': 'Ayuda', 'modality': 'VIRTUAL', 'price': 15000,
             'starts_at': start.isoformat(), 'ends_at': (start + timedelta(hours=1)).isoformat()}, format='json')
         self.assertEqual((r.status_code, r.data['code']), (400, 'NOT_TUTOR'))
 

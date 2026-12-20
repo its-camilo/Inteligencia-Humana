@@ -44,7 +44,8 @@ class EmailEscapeTests(TestCase):
         tutor = testing.tutor('t@unal.edu.co')
         learner = testing.account('a@unal.edu.co')
         session = testing.scheduled_session(tutor, learner, days=1)
-        payout = PayoutRequest(session=session, tutor=tutor, amount=25000, status=PayoutRequest.Status.APPROVED)
+        payout = PayoutRequest(session=session, tutor=tutor, amount=25000, tutor_amount=17500,
+                               status=PayoutRequest.Status.APPROVED)
         msg = payout_messages.for_tutor(payout, PayoutRequest.Status.APPROVED)
         self.assertIn('Inteligencia Humana', msg.text)
         self.assertIn('<html', msg.html.lower())

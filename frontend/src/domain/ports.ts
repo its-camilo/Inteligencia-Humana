@@ -5,11 +5,12 @@
  */
 import type {
   AdminRefund,
-  Account, AdminMetrics, AdminReview, MyReview, NotificationList, ReviewStatus, TutorReviews, AssistantResult, AuditPage, Category, ChatMessage, CheckoutLink, ID, PostFilters,
+  Account, AdminMetrics, AttendanceStanding, AdminReview, MyReview, NotificationList, ReviewStatus, TutorReviews, AssistantResult, AdminAccount, AdminSubject, AuditPage, Category, Page, SubjectDraft, ChatMessage, CheckoutLink, ID, PostFilters,
   PostResponseView, PostView, SessionPayments, SessionView, Subject, SyntheticDataStatus,
   TutorApproval, TutorCard, TutorFilters, TutorProfile, TutorReview, PublicAccountDetail, WaitlistEntry,
   AdminPayout, LearnerPayoutView, PayoutStatus, TutorPayoutView,
   PostPayment, ResponseResult, PostTimeline, SessionStatus, TimelinePostRow,
+  AdminAttendanceAppeal, AppealStatus,
 } from './types';
 import type { AccountDetailsDraft, DirectRequestDraft, PostDraft } from './rules';
 import type { CalendarEvent } from './calendar';
@@ -33,6 +34,7 @@ export interface SignUpInput {
 }
 
 export interface AuthRepository {
+  /** null si no hay sesión o ya no es válida. Lanza si el servidor no responde: eso no cierra la sesión. */
   currentAccount(): Promise<Account | null>;
   signInWithGoogle(credential: string): Promise<SignInResult>;
   completeSignUp(input: SignUpInput): Promise<Account>;
@@ -80,8 +82,17 @@ export interface CalendarPort {
   syncedLink(sessionId: string, account: string): string | null;
   /** Inicio guardado al sincronizar (para detectar reprogramaciones). */
   syncedStartsAt(sessionId: string, account: string): string | null;
+  /** Ids de las tutorías que esta cuenta tiene sincronizadas desde este navegador (para quitar las huérfanas). */
+  syncedSessionIds(account: string): string[];
   /** Al cerrar sesión: olvida el permiso de Google de este navegador. */
   forgetAccess(): void;
+  /**
+   * Google rechazó el permiso de esta cuenta (token revocado o vencido) y todavía no se reconectó.
+   * Lo que se sincronizó antes puede estar desactualizado en Google Calendar (issue #93, punto 7).
+   */
+  credentialBroken(account: string): boolean;
+  /** Avisa cuando cambia el estado del calendario (p. ej. al reconectar). Devuelve la función para dejar de escuchar. */
+  onChange(listener: () => void): () => void;
 }
 
 export interface CatalogRepository {
@@ -91,6 +102,8 @@ export interface CatalogRepository {
 
 export interface PostRepository {
   list(filters?: PostFilters): Promise<PostView[]>;
+  /** Una página de la cartelera con su total (`count`). Páginas desde 1. */
+  listPage(filters: PostFilters, page: number, pageSize: number): Promise<Page<PostView>>;
   get(id: ID): Promise<PostView>;
   create(authorId: ID, draft: PostDraft): Promise<PostView>;
   cancel(actorId: ID, postId: ID): Promise<void>;
@@ -105,6 +118,11 @@ export interface PostRepository {
   requestTutor(authorId: ID, tutorId: ID, draft: DirectRequestDraft): Promise<PostView>;
   /** Solicitudes directas que esperan mi respuesta como tutor (HU-09). */
   incoming(tutorId: ID): Promise<PostView[]>;
+  /**
+   * Edita una publicación (issue #93, punto 6). Título, descripción, lugar y materia siempre; precio, horario y cupo
+   * solo sin inscritos ni pagos (si no, el servidor responde LOCKED). No cambia tipo ni modalidad.
+   */
+  update(actorId: ID, postId: ID, changes: PostEditChanges): Promise<PostView>;
   /** El tutor acepta (se agenda, BR-10) o rechaza una solicitud directa (HU-10). */
   answer(tutorId: ID, postId: ID, accept: boolean): Promise<void>;
 }
@@ -112,15 +130,40 @@ export interface PostRepository {
 export interface SessionRepository {
   mine(accountId: ID): Promise<SessionView[]>;
   cancel(accountId: ID, sessionId: ID): Promise<void>;
+  /** HU-21: digo si la otra parte (`attendeeId`) asistió. Una sola vez, desde el inicio hasta 48 h después del fin. */
+  reportAttendance(accountId: ID, sessionId: ID, attendeeId: ID, attended: boolean): Promise<void>;
+  /** RF-34: mis inasistencias recientes y si puedo agendar tutorías nuevas. */
+  attendanceStanding(accountId: ID): Promise<AttendanceStanding>;
+  /** Issue #93, punto 2: apelo una marca «no asistió» que se hizo sobre mí. Una vez, dentro de 7 días, con un texto corto. */
+  appealAbsence(accountId: ID, reportId: ID, text: string): Promise<void>;
 }
 
 export interface ProfileRepository {
   publicAccount(id: ID): Promise<PublicAccountDetail>;
   searchTutors(filters?: TutorFilters): Promise<TutorCard[]>;
+  /** Una página de la búsqueda de tutores con su total (`count`). Páginas desde 1. */
+  searchTutorsPage(filters: TutorFilters, page: number, pageSize: number): Promise<Page<TutorCard>>;
   saveTutorProfile(accountId: ID, profile: Pick<TutorProfile, 'bio' | 'subjectIds' | 'availability' | 'active'>): Promise<Account>;
   /** Programa, semestre y teléfono de la propia cuenta. El teléfono es privado (ver types.ts). */
   saveAccountDetails(accountId: ID, details: AccountDetailsDraft): Promise<Account>;
   setActiveRole(accountId: ID, role: Account['activeRole']): Promise<Account>;
+  /**
+   * Descarga mis datos (perfil, historial, reseñas y pagos) en JSON o CSV (issue #93, punto 5).
+   * Va con la sesión de quien lo pide: no hay enlace público.
+   */
+  exportMyData(format: 'json' | 'csv'): Promise<Blob>;
+}
+
+/** Lo que el autor puede cambiar de una publicación ya creada (issue #93, punto 6). Solo se envían los campos cambiados. */
+export interface PostEditChanges {
+  subjectId?: ID;
+  title?: string;
+  description?: string;
+  place?: string;
+  price?: number;
+  capacity?: number;
+  startsAt?: string;
+  endsAt?: string;
 }
 
 export interface MetricsFilters {
@@ -142,6 +185,16 @@ export interface AdminRepository {
   /** Aprueba o rechaza. Rechazar exige un motivo de al menos 5 caracteres, que verá el tutor. */
   reviewTutor(accountId: ID, decision: { approve: boolean; reason: string }): Promise<TutorReview>;
   audit(filters?: { action?: string; page?: number }): Promise<AuditPage>;
+  /** Cuentas por nombre o correo (vacío: todas), de la más reciente. Páginas desde 1. */
+  accounts(filters?: { q?: string; page?: number }): Promise<Page<AdminAccount>>;
+  /** Activa o desactiva una cuenta. No se desactiva a un administrador ni a una misma. */
+  setAccountActive(id: ID, active: boolean, reason?: string): Promise<AdminAccount>;
+  /** Todas las materias del catálogo con su uso. */
+  subjects(): Promise<AdminSubject[]>;
+  createSubject(draft: SubjectDraft): Promise<AdminSubject>;
+  updateSubject(id: ID, draft: SubjectDraft): Promise<AdminSubject>;
+  /** Borra una materia sin uso. Con publicaciones o tutores, el servidor responde 409. */
+  deleteSubject(id: ID): Promise<void>;
   /** Tablero de métricas. Materia, tutor y estado acotan tutorías, cobros y cancelaciones. */
   metrics(filters?: MetricsFilters): Promise<AdminMetrics>;
   /** Publicaciones recientes para elegir cuál revisar (texto opcional: título, autor o materia). */
@@ -152,6 +205,10 @@ export interface AdminRepository {
   reviews(status?: ReviewStatus): Promise<AdminReview[]>;
   /** Oculta (motivo de al menos 5 caracteres) o restaura una reseña. Ocultas no cuentan en el promedio. */
   moderateReview(id: ID, decision: { hide: boolean; reason?: string }): Promise<AdminReview>;
+  /** Apelaciones de marcas «no asistió», por estado (por defecto en revisión). Issue #93, punto 2. */
+  attendanceAppeals(status?: AppealStatus): Promise<AdminAttendanceAppeal[]>;
+  /** Mantiene (UPHOLD) o retira (REVOKE) la marca. El motivo tiene al menos 5 caracteres y lo ven ambas partes. */
+  resolveAttendanceAppeal(id: ID, decision: { uphold: boolean; note: string }): Promise<AdminAttendanceAppeal>;
   /** Solicitudes de pago a tutores, por estado (las más nuevas primero). Sin filtro, todas. */
   payouts(status?: PayoutStatus): Promise<AdminPayout[]>;
   /** Aprueba una solicitud en revisión. Falla si el cobro cambió desde que el tutor la pidió. */
@@ -162,11 +219,9 @@ export interface AdminRepository {
   markPayoutSent(id: ID, sentOn: string, reference: string): Promise<AdminPayout>;
   /** Descarga una evidencia. Requiere sesión de administrador: no hay enlace público. */
   payoutEvidence(payoutId: ID, evidenceId: ID): Promise<Blob>;
-  /** Pagos por devolver: pendientes de revisión o en curso con Wompi. Nada se devuelve solo. */
+  /** Pagos por devolver: pendientes de revisión o en curso. La plataforma no devuelve dinero por su cuenta. */
   refunds(): Promise<AdminRefund[]>;
-  /** Ejecuta la devolución con Wompi. Solo cuando el administrador lo pide. Si Wompi falla, queda pendiente con el motivo. */
-  retryRefund(paymentId: ID): Promise<AdminRefund>;
-  /** Marca como devuelto un pago que se devolvió por fuera de la plataforma (p. ej. desde el panel de Wompi). */
+  /** Marca como devuelto un pago que la administración devolvió por fuera (panel de Wompi o transferencia). Una sola vez. */
   markRefunded(paymentId: ID): Promise<AdminRefund>;
 }
 

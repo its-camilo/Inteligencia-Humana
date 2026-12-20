@@ -4,6 +4,7 @@ El frontend (frontend/src/infrastructure/http/httpClient.ts) lee ese formato
 y muestra `detail` tal cual, así que el texto debe servirle a una persona.
 """
 from django.core.exceptions import ObjectDoesNotExist
+from django.http import Http404
 from rest_framework import exceptions, status
 from rest_framework.response import Response
 from rest_framework.views import exception_handler as drf_handler
@@ -30,7 +31,9 @@ def _first_message(data) -> str:
 def exception_handler(exc, context):
     if isinstance(exc, DomainError):
         return Response({'code': exc.code, 'detail': exc.detail}, status=exc.http_status)
-    if isinstance(exc, ObjectDoesNotExist):
+    # Http404 sale de get_object()/get_object_or_404 (p. ej. /accounts/<id>/ o /posts/<id>/ que no existen).
+    # Sin esto DRF respondería code "ERROR" y un texto en inglés ("No Account matches the given query.").
+    if isinstance(exc, (ObjectDoesNotExist, Http404)):
         return Response({'code': 'NOT_FOUND', 'detail': 'Lo que buscas ya no existe.'}, status=status.HTTP_404_NOT_FOUND)
     response = drf_handler(exc, context)
     if response is None:

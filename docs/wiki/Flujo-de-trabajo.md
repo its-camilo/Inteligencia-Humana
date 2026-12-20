@@ -4,31 +4,33 @@ Cómo trabaja el equipo **G2 Reboco** en el repositorio de Inteligencia Humana: 
 
 ## Ramas
 
-El flujo de ramas del proyecto es:
+El flujo vigente es directo hacia `production`:
 
-`feature/*` → `develop` → `production`
+`feature/<integrante>-<tema>` → pull request → `production`
 
 | Rama | Uso |
 | --- | --- |
-| `feature/*` | Una rama por funcionalidad o corrección. El nombre describe brevemente el trabajo (p. ej., `feature/pagos-wompi`). |
-| `develop` | Integración del trabajo del equipo: aquí se revisa y se prueba el conjunto antes de producción. |
-| `production` | Versión desplegada: frontend en Vercel y backend en el Oracle VPS (ver [[Despliegue]]). |
+| `feature/<integrante>-<tema>` | Una rama por funcionalidad o corrección, creada desde `production`. Ejemplo: `feature/camilo-solicitudes-directas`. |
+| `production` | Versión desplegada: frontend en Vercel y backend en el VPS con Docker Compose (ver [[Despliegue]]). Es el destino de todos los pull requests. |
 
 Reglas:
 
-- Ningún cambio llega a `production` sin pasar por `develop`.
-- Las ramas `feature/*` se integran a `develop` mediante pull request, nunca con *push* directo a `develop` o `production`.
+- Ningún cambio llega a `production` sin pull request y con CI en verde.
+- Nunca se hacen commits directos en `production`.
 - Una rama `feature/*` debe ser pequeña y revisable; si crece, se divide.
+
+El flujo completo está en `CONTRIBUTING.md` del repositorio.
 
 ## CI/CD
 
-- **CI (integración continua):** cada pull request y cada *push* a las ramas de integración ejecuta las verificaciones automáticas del repositorio (pruebas y comprobaciones de calidad de frontend y backend). Un PR con CI en rojo no se integra.
+- **CI (integración continua):** cada pull request hacia `production` ejecuta los jobs `Backend (Django)` y `Frontend (React)`. Un PR con CI en rojo no se integra.
+- **Revisiones por etiquetas:** si el PR toca código de `backend/`, `frontend/`, `mobile/` o `mcp_server/`, el workflow `thermo-review.yml` exige las etiquetas `thermo-review-ok`, `frontend-ui-review-ok` y `performance-review-ok`.
 - **Análisis de seguridad en CI:** CodeQL y Dependabot vigilan el código y las dependencias (ver [[Seguridad]]).
-- **CD (entrega continua):** lo que llega a `production` se despliega: el frontend (React + TypeScript + Vite) en **Vercel** y el backend (Django + DRF) en el **Oracle VPS** con Podman detrás de Caddy. Detalle en [[Despliegue]].
+- **CD (entrega continua):** lo que llega a `production` se despliega. El frontend (React + TypeScript + Vite) se publica en **Vercel**. El backend (Django + DRF) se actualiza a mano en el **VPS** con Docker Compose y Caddy. Detalle en [[Despliegue]].
 
 ## Revisión *thermo-nuclear*
 
-La revisión de código del proyecto sigue el criterio *thermo-nuclear*: una revisión exhaustiva y sin concesiones antes de integrar, orientada a cazar defectos antes de que lleguen a `develop`/`production`. En la práctica:
+La revisión de código del proyecto sigue el criterio *thermo-nuclear*: una revisión exhaustiva y sin concesiones antes de integrar, orientada a cazar defectos antes de que lleguen a `production`. En la práctica:
 
 - El PR se revisa línea a línea: corrección, casos borde, manejo de errores y efectos sobre otros módulos (`accounts`, `catalog`, `tutoring`, `payments`, `ai`, `notifications`).
 - Se cuestionan supuestos: estados imposibles, dobles confirmaciones (p. ej., webhooks repetidos de Wompi), condiciones de carrera en reservas y pagos, y fugas de secretos.
@@ -37,19 +39,17 @@ La revisión de código del proyecto sigue el criterio *thermo-nuclear*: una rev
 
 ## Propiedad de archivos (code ownership)
 
-- Cada área del repositorio tiene responsables (*owners*) definidos: quien conoce un módulo revisa los cambios que lo tocan.
+- Cada área del repositorio tiene responsables (*owners*) definidos en `AGENTS.md`: quien conoce un módulo revisa los cambios que lo tocan.
 - Los cambios en módulos sensibles —`payments`, `accounts` (OAuth UNAL y roles) y la configuración de despliegue— requieren revisión de su responsable antes de integrarse.
-- La propiedad se refleja en la configuración de *code owners* del repositorio, de modo que GitHub solicita automáticamente la revisión correspondiente en cada PR.
 - Si un cambio toca archivos de varios responsables, todos deben dar su visto bueno.
 
 ## Resumen del proceso
 
-1. Crear una rama `feature/*` desde `develop`.
+1. Actualizar `production` y crear la rama `feature/<integrante>-<tema>` desde ella.
 2. Desarrollar y probar el cambio en esa rama.
-3. Abrir PR hacia `develop`: CI en verde, revisión *thermo-nuclear* y aprobación de los *owners* de los archivos tocados.
-4. Integrar en `develop` y validar el conjunto.
-5. Pasar el código validado de `develop` a `production`.
-6. Despliegue automático: Vercel (frontend) y Oracle VPS (backend).
+3. Abrir PR hacia `production`: CI en verde, etiquetas de revisión y aprobación de los *owners* de los archivos tocados.
+4. Mezclar con **merge commit**.
+5. Despliegue: Vercel (frontend) desde `production`; backend actualizado a mano en el VPS.
 
 ## Páginas relacionadas
 

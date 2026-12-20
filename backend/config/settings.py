@@ -101,7 +101,9 @@ if os.getenv('DATABASE_URL'):
     db['OPTIONS'] = {**db.get('OPTIONS', {}), 'connect_timeout': 15}
     DATABASES = {'default': db}
 elif os.getenv('DB_ENGINE', 'mysql') == 'sqlite':
-    DATABASES = {'default': {'ENGINE': 'django.db.backends.sqlite3', 'NAME': BASE_DIR / 'db.sqlite3'}}
+    # SQLITE_PATH lo usa el E2E (frontend/e2e) para no tocar la base local de desarrollo.
+    DATABASES = {'default': {'ENGINE': 'django.db.backends.sqlite3',
+                             'NAME': os.getenv('SQLITE_PATH') or BASE_DIR / 'db.sqlite3'}}
 else:
     import pymysql  # Driver en Python puro: no hay que compilar nada en Windows ni macOS.
     pymysql.install_as_MySQLdb()
@@ -146,6 +148,7 @@ REST_FRAMEWORK = {
     'DEFAULT_THROTTLE_RATES': {
         'admin_login': os.getenv('ADMIN_LOGIN_RATE', '10/min'),
         'wompi_webhook': '120/min',
+        'wompi_payouts_webhook': '120/min',
         'payments_confirm': '30/min',
     },
 }
@@ -176,6 +179,17 @@ WOMPI_EVENTS_SECRET = os.getenv('WOMPI_EVENTS_SECRET', '')
 WOMPI_INTEGRITY_SECRET = os.getenv('WOMPI_INTEGRITY_SECRET', '')
 # Página del front a la que Wompi devuelve a la persona después de pagar (opcional).
 WOMPI_REDIRECT_URL = os.getenv('WOMPI_REDIRECT_URL', '')
+# Pagos a Terceros de Wompi (dispersiones al tutor). Credenciales propias, distintas de las de recaudo.
+# Sin API key o sin user principal, el desembolso queda manual (como antes). La cuenta de origen sale de
+# WOMPI_PAYOUTS_ACCOUNT_ID o, si falta, de GET /accounts (la Wompi Cuenta). BASE_URL es opcional: por
+# defecto usa el host de producción o sandbox según WOMPI_ENV.
+WOMPI_PAYOUTS_API_KEY = os.getenv('WOMPI_PAYOUTS_API_KEY', '')
+WOMPI_PAYOUTS_USER_PRINCIPAL_ID = os.getenv('WOMPI_PAYOUTS_USER_PRINCIPAL_ID', '')
+WOMPI_PAYOUTS_ACCOUNT_ID = os.getenv('WOMPI_PAYOUTS_ACCOUNT_ID', '')
+WOMPI_PAYOUTS_BASE_URL = os.getenv('WOMPI_PAYOUTS_BASE_URL', '')
+# Secreto de eventos de Pagos a Terceros (Desarrolladores > Pagos a Terceros > Secretos de integración).
+# Es distinto de WOMPI_EVENTS_SECRET (recaudo). Sin él, el webhook de dispersiones responde 503.
+WOMPI_PAYOUTS_EVENTS_SECRET = os.getenv('WOMPI_PAYOUTS_EVENTS_SECRET', '')
 # Fotos y documentos de evidencia de las solicitudes de pago al tutor. Son datos personales: van fuera de
 # MEDIA_ROOT y nunca se sirven por URL pública. Solo el administrador los descarga desde el admin.
 PAYOUT_EVIDENCE_ROOT = os.getenv('PAYOUT_EVIDENCE_ROOT', str(BASE_DIR / 'private_media' / 'payouts'))

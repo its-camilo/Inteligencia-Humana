@@ -1,6 +1,10 @@
-"""Límites de una publicación nueva. Frontend: frontend/src/domain/rules.ts (mismos valores)."""
+"""Límites de una publicación nueva. Frontend: frontend/src/domain/rules.ts (mismos valores).
 
-PRICE_MIN = 2000  # pesos COP, total de la sesión (tutorías pagas)
+Las publicaciones ya guardadas con un precio anterior (p. ej. $2.000) no se invalidan: estos límites solo se
+revisan al crear o al cambiar el precio o el cupo.
+"""
+
+PRICE_MIN = 15000  # pesos COP, total de la sesión (tutorías pagas). Decisión de Camilo, 14 dic 2026.
 PRICE_MAX = 500000
 CAPACITY_MIN = 1  # personas por oferta
 CAPACITY_MAX = 40
@@ -25,8 +29,8 @@ def validate_publish_price(price: int) -> None:
     if 1 <= price < PRICE_MIN:
         raise DomainError(
             'PRICE_RANGE',
-            f'El precio puede ser gratuito ($0) o de ${_money(PRICE_MIN)} a ${_money(PRICE_MAX)} COP. '
-            f'Los montos entre $1 y ${_money(PRICE_MIN - 1)} no están permitidos.',
+            f'El precio mínimo de una tutoría paga es ${_money(PRICE_MIN)} COP. '
+            f'Si la tutoría es gratuita, usa $0.',
         )
     raise DomainError(
         'PRICE_RANGE',
@@ -34,10 +38,14 @@ def validate_publish_price(price: int) -> None:
     )
 
 
-def check_publish_limits(price: int, capacity: int) -> None:
-    """Para publicar desde cualquier entrada (API, asistente): precio y cupo dentro de los límites."""
+def check_capacity(capacity: int) -> None:
     from config.errors import DomainError
 
-    validate_publish_price(price)
     if not CAPACITY_MIN <= capacity <= CAPACITY_MAX:
         raise DomainError('CAPACITY_RANGE', f'El cupo va de {CAPACITY_MIN} a {CAPACITY_MAX} personas.')
+
+
+def check_publish_limits(price: int, capacity: int) -> None:
+    """Para publicar desde cualquier entrada (API, asistente): precio y cupo dentro de los límites."""
+    validate_publish_price(price)
+    check_capacity(capacity)

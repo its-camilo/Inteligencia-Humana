@@ -7,7 +7,7 @@ import type { Account, AvailabilitySlot, ISODateTime, Post, PostType, Modality, 
 export const INSTITUTIONAL_DOMAIN = '@unal.edu.co';
 
 /** Límites de una publicación nueva. Espejo de backend/tutoring/limits.py. */
-export const PRICE_MIN = 2000; // pesos COP, total de la sesión
+export const PRICE_MIN = 15000; // pesos COP, total de la sesión (tutorías pagas)
 export const PRICE_MAX = 500000;
 export const CAPACITY_MIN = 1; // personas por oferta
 export const CAPACITY_MAX = 40;
@@ -16,7 +16,7 @@ export const APPLY_DEADLINE_MINUTES = 30;
 /** Plazo mínimo antes del inicio para cancelar o entregar cupo. Espejo de backend/tutoring/limits.py. */
 export const CANCEL_DEADLINE_MINUTES = 15;
 
-/** 2000 → "$2.000" (pesos colombianos con punto de miles). */
+/** 15000 → "$15.000" (pesos colombianos con punto de miles). */
 export const formatPesosLimit = (n: number) => `$${n.toLocaleString('es-CO')}`;
 
 /** Precio 0 o entre PRICE_MIN y PRICE_MAX. Entre 1 y PRICE_MIN - 1 devuelve mensaje de error. */
@@ -25,7 +25,7 @@ export function validatePublishPrice(price: number): string | undefined {
   if (price === 0) return undefined;
   if (price >= PRICE_MIN && price <= PRICE_MAX) return undefined;
   if (price >= 1 && price < PRICE_MIN) {
-    return `El precio puede ser gratuito ($0) o mínimo ${formatPesosLimit(PRICE_MIN)} COP.`;
+    return `El precio mínimo de una tutoría paga es ${formatPesosLimit(PRICE_MIN)} COP. Si la tutoría es gratuita, usa $0.`;
   }
   if (price > PRICE_MAX) return `El precio máximo es ${formatPesosLimit(PRICE_MAX)} COP.`;
   return 'El valor es un monto total en pesos, sin decimales.';
@@ -39,6 +39,21 @@ export class DomainError extends Error {
     this.code = code;
     this.name = 'DomainError';
   }
+}
+
+/** Lo pedido no existe (404). Distinto de "no pudimos cargarlo" (red o servidor), que se puede reintentar. */
+export function isNotFound(e: unknown): boolean {
+  return e instanceof DomainError && e.code === 'NOT_FOUND';
+}
+
+/** No hubo respuesta útil: sin red o el servidor falló (5xx). Reintentar puede funcionar; no es "no tienes permiso". */
+export function isUnavailable(e: unknown): boolean {
+  return e instanceof DomainError && (e.code === 'NETWORK' || /^HTTP_5\d\d$/.test(e.code));
+}
+
+/** Mensaje apto para una persona: el de una regla o del backend; nunca un error técnico del navegador. */
+export function friendlyMessage(e: unknown, fallback = 'Revisa tu conexión y vuelve a intentarlo.'): string {
+  return e instanceof DomainError && e.message ? e.message : fallback;
 }
 
 export function isInstitutionalEmail(email: string): boolean {
@@ -55,9 +70,10 @@ export interface AccountDetailsDraft {
 
 export type AccountDetailsErrors = Partial<Record<keyof AccountDetailsDraft, string>>;
 
-/** Teléfono opcional: dígitos, prefijo + opcional, espacios, guiones o paréntesis; 7 a 20 caracteres. */
+/** Teléfono: dígitos, prefijo + opcional, espacios, guiones o paréntesis; 7 a 20 caracteres. */
 export const PHONE_PATTERN = /^\+?[0-9 ()-]{7,20}$/;
 
+/** Obligatorio al guardar el perfil. Espejo de accounts/serializers.py (validate_phone) y de models.PHONE_VALIDATOR. */
 export function validateAccountDetails(d: AccountDetailsDraft): AccountDetailsErrors {
   const errors: AccountDetailsErrors = {};
   if (d.program.trim().length > 120) errors.program = 'El programa admite hasta 120 caracteres.';
@@ -65,10 +81,18 @@ export function validateAccountDetails(d: AccountDetailsDraft): AccountDetailsEr
     errors.semester = 'El semestre va de 1 a 20.';
   }
   const phone = d.phone.trim();
-  if (phone && !PHONE_PATTERN.test(phone)) {
+  if (!phone) {
+    errors.phone = 'Escribe tu teléfono. Lo necesitamos para que tus contrapartes te contacten.';
+  } else if (!PHONE_PATTERN.test(phone)) {
     errors.phone = 'Escribe un teléfono válido, con 7 a 20 caracteres (dígitos, espacios, guiones o paréntesis).';
   }
   return errors;
+}
+
+/** Enlace tel: para un teléfono guardado con espacios o guiones. Vacío si no hay teléfono. */
+export function telephoneHref(phone: string): string {
+  const digits = phone.replace(/[^+\d]/g, '');
+  return digits ? `tel:${digits}` : '';
 }
 
 export interface PostDraft {

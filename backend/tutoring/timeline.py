@@ -100,8 +100,7 @@ def post_timeline(post: Post) -> dict:
 
     for po in payouts:
         who = _name(po.tutor)
-        money = f'${po.amount:,} COP'.replace(',', '.')
-        events.append(_event(po.created_at, PAGO_TUTOR, 'El tutor pidió el pago de la tutoría', money, who))
+        money = f'${po.tutor_amount:,} COP al tutor (de ${po.amount:,} cobrados)'.replace(',', '.')
         if po.reviewed_at and ('payout', str(po.pk)) not in audited:
             verdict = 'Pago a tutor rechazado' if po.status == PayoutRequest.Status.REJECTED else 'Pago a tutor aprobado'
             events.append(_event(po.reviewed_at, PAGO_TUTOR, verdict, po.rejection_reason, _name(po.reviewed_by)))

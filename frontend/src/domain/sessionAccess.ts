@@ -32,3 +32,26 @@ export function canCancelSession(session: Pick<SessionView, 'status' | 'myRole' 
   if (session.post.capacity <= 1) return true;
   return session.myRole === 'TUTOR' || session.post.authorId === accountId;
 }
+
+/** La tutoría está pasando ahora: ya empezó, no ha terminado y sigue programada. */
+export function isInProgress(session: Pick<SessionView, 'status'> & { post: { startsAt: string; endsAt: string } },
+  now: Date = new Date()): boolean {
+  const t = now.getTime();
+  return session.status === 'SCHEDULED' && Date.parse(session.post.startsAt) <= t && t < Date.parse(session.post.endsAt);
+}
+
+type Reviewable = Pick<SessionView, 'status' | 'myRole' | 'myAttendance' | 'myReview'> & { post: { endsAt: string } };
+
+/** Puede calificar al tutor: aprendiz de una tutoría realizada a la que no quedó registrado como ausente (HU-21). */
+export function canReview(session: Omit<Reviewable, 'myReview' | 'post'>): boolean {
+  return session.status === 'COMPLETED' && session.myRole === 'LEARNER' && session.myAttendance !== false;
+}
+
+/** Días después del fin en que se recuerda calificar. Más tarde se puede calificar igual, pero ya no se insiste. */
+export const REVIEW_REMINDER_DAYS = 30;
+
+/** Tutorías recientes que la persona puede calificar y aún no calificó. */
+export function pendingReviews<T extends Reviewable>(sessions: T[], now: Date = new Date()): T[] {
+  const since = now.getTime() - REVIEW_REMINDER_DAYS * 86_400_000;
+  return sessions.filter((x) => canReview(x) && !x.myReview && Date.parse(x.post.endsAt) >= since);
+}

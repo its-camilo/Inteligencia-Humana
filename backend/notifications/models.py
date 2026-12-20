@@ -17,6 +17,8 @@ class Notification(models.Model):
         REMINDER_1H = 'REMINDER_1H', 'Recordatorio 1 hora antes'
         CANCELLED = 'CANCELLED', 'Aviso de cancelación'
         RESCHEDULED = 'RESCHEDULED', 'Aviso de nuevo horario'
+        # Un aprendiz entregó su cupo: la tutoría sigue. Va a quien entregó y al tutor (payload `for`).
+        SEAT_LEFT = 'SEAT_LEFT', 'Aviso de cupo entregado'
 
     class Status(models.TextChoices):
         PENDING = 'PENDING', 'En cola'
@@ -83,9 +85,12 @@ class InAppNotification(models.Model):
         PAYOUT_REJECTED = 'PAYOUT_REJECTED', 'Solicitud de pago rechazada'
         PAYOUT_SENT = 'PAYOUT_SENT', 'Pago enviado'
         OPINION_REQUESTED = 'OPINION_REQUESTED', 'Falta tu opinión de una tutoría'
+        ATTENDANCE_APPEAL_FILED = 'ATTENDANCE_APPEAL_FILED', 'Apelaron una marca de inasistencia'
+        ATTENDANCE_APPEAL_RESOLVED = 'ATTENDANCE_APPEAL_RESOLVED', 'Decisión sobre una apelación de asistencia'
+        SEAT_REFUND_PENDING = 'SEAT_REFUND_PENDING', 'Pago por devolver: no se confirmó el cupo'
 
     recipient = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='inbox')
-    kind = models.CharField(max_length=24, choices=Kind.choices)
+    kind = models.CharField(max_length=32, choices=Kind.choices)
     title = models.CharField(max_length=120)
     body = models.CharField(max_length=300, blank=True)
     link = models.CharField(max_length=120, blank=True, help_text='Ruta del front a la que lleva el aviso.')

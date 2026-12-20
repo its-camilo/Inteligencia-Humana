@@ -57,19 +57,21 @@ class PayoutDecisionForm(forms.ModelForm):
 class PayoutRequestAdmin(admin.ModelAdmin):
     """Revisión manual de pagos a tutores: evidencias, opiniones y la decisión (aprobar, rechazar, enviar)."""
     form = PayoutDecisionForm
-    list_display = ['id', 'tutor', 'session', 'amount', 'status', 'created_at']
+    list_display = ['id', 'tutor', 'session', 'amount', 'tutor_amount', 'status', 'created_at']
     list_filter = ['status']
     search_fields = ['tutor__email', 'tutor__full_name']
-    readonly_fields = ['session', 'tutor', 'summary', 'amount', 'status', 'created_at', 'reviewers_status',
+    readonly_fields = ['session', 'tutor', 'summary', 'amount', 'tutor_amount', 'status', 'created_at',
+                       'reviewers_status',
                        'evidence_links', 'rejection_reason', 'reviewed_by', 'reviewed_at', 'sent_on',
-                       'transfer_reference', 'sent_by']
+                       'transfer_reference', 'sent_by', 'wompi_payout_id', 'dispersion_error']
     fieldsets = [
-        ('Solicitud', {'fields': ['status', 'tutor', 'session', 'amount', 'summary', 'reviewers_status', 'created_at']}),
+        ('Solicitud', {'fields': ['status', 'tutor', 'session', 'amount', 'tutor_amount', 'summary',
+                                  'reviewers_status', 'created_at']}),
         ('Evidencias', {'fields': ['evidence_links']}),
         ('Decisión del administrador', {'fields': ['decision', 'decision_reason', 'decision_sent_on',
                                                    'decision_reference']}),
         ('Registro', {'fields': ['rejection_reason', 'reviewed_by', 'reviewed_at', 'sent_on', 'transfer_reference',
-                                 'sent_by']}),
+                                 'sent_by', 'wompi_payout_id', 'dispersion_error']}),
     ]
 
     def has_add_permission(self, request):

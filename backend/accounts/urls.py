@@ -11,6 +11,7 @@ urlpatterns = [
     path('accounts/register/', views.Register.as_view()),
     path('accounts/me/', views.Me.as_view()),
     path('accounts/me/tutor-profile/', views.MyTutorProfile.as_view()),
+    path('accounts/me/export/', views.MyDataExport.as_view()),
     path('accounts/<int:pk>/', views.PublicAccount.as_view()),
     path('tutors/', views.TutorSearch.as_view()),
     path('tutors/<int:pk>/favorite/', views.FavoriteTutorToggle.as_view()),
@@ -19,4 +20,6 @@ urlpatterns = [
     path('admin/tutors/<int:pk>/approve/', admin_views.TutorApprove.as_view()),
     path('admin/tutors/<int:pk>/reject/', admin_views.TutorReject.as_view()),
     path('admin/audit/', admin_views.AuditLogList.as_view()),
+    path('admin/accounts/', admin_views.AccountAdminList.as_view()),
+    path('admin/accounts/<int:pk>/active/', admin_views.AccountActiveToggle.as_view()),
 ]

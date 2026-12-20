@@ -24,7 +24,7 @@ class CancelDeadlineTests(APITestCase):
     def _offer(self, capacity=2):
         body = {
             'type': 'OFFER', 'subject_id': self.subject.pk, 'title': 'Clase',
-            'modality': 'VIRTUAL', 'price': 2000, 'capacity': capacity,
+            'modality': 'VIRTUAL', 'price': 15000, 'capacity': capacity,
             'starts_at': self.start.isoformat(),
             'ends_at': (self.start + timedelta(hours=1)).isoformat(),
         }

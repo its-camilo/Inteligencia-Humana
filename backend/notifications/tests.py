@@ -110,15 +110,16 @@ class EnqueueTests(Base):
         tutoring_services.cancel_post(self.tutor, self.session.post_id)
         self.assertEqual(self.rows(kind=K.CANCELLED).count(), 2)
 
-    def test_leaving_a_group_class_notifies_only_the_one_who_left(self):
+    def test_leaving_a_group_class_notifies_only_the_one_who_left_and_the_tutor(self):
         post = testing.offer(self.tutor, days=9, capacity=2)
         other = testing.account('otra@unal.edu.co')
         for who in (self.learner, other):
             tutoring_services.respond(who, post.pk, '')
         group = post.sessions.get()
         scheduling.leave_offer(other, post.pk)
-        notices = Notification.objects.filter(session=group, kind=K.CANCELLED)
-        self.assertEqual(list(notices.values_list('recipient__email', flat=True)), ['otra@unal.edu.co'])
+        notices = Notification.objects.filter(session=group, kind=K.SEAT_LEFT)
+        self.assertEqual(sorted(notices.values_list('recipient__email', flat=True)),
+                         ['otra@unal.edu.co', 'tutor@unal.edu.co'])
 
     def test_joining_a_group_class_confirms_the_newcomer_without_repeating_the_tutor(self):
         post = testing.offer(self.tutor, days=9, capacity=3)
@@ -433,6 +434,84 @@ def google_post(token=None, send=None):
     def post(url, **kw):
         return token if url == gmail.TOKEN_URL else send
     return mock.patch('notifications.gmail.requests.post', side_effect=post)
+
+
+@override_settings(**GMAIL)
+class SeatLeftTests(Base):
+    """Entregar un cupo (learner_left): aviso a quien entregó y al tutor, con textos distintos (Issue: calendario)."""
+
+    def setUp(self):
+        super().setUp()
+        self.post = testing.offer(self.tutor, days=9, capacity=3)
+        self.other = testing.account('otra@unal.edu.co', 'Otra Persona')
+        for who in (self.learner, self.other):
+            tutoring_services.respond(who, self.post.pk, '')
+        self.group = self.post.sessions.get()
+
+    def group_rows(self, **filters):
+        return Notification.objects.filter(session=self.group, **filters)
+
+    def test_leaving_queues_one_notice_for_the_one_who_left_and_one_for_the_tutor(self):
+        scheduling.leave_offer(self.other, self.post.pk)
+        seat_left = self.group_rows(kind=K.SEAT_LEFT)
+        self.assertEqual(sorted(seat_left.values_list('recipient__email', flat=True)),
+                         ['otra@unal.edu.co', 'tutor@unal.edu.co'])
+        self.assertEqual(self.group_rows(kind=K.CANCELLED).count(), 0, 'la tutoría sigue: no es una cancelación')
+        self.assertFalse(self.group_rows(recipient=self.learner, kind=K.SEAT_LEFT).exists(),
+                         'quien sigue en la tutoría no recibe el aviso')
+
+    def test_the_same_notice_queued_again_adds_nothing(self):
+        scheduling.leave_offer(self.other, self.post.pk)
+        services.notify_seat_left(self.group.pk, self.other.pk)
+        services.notify_seat_left(self.group.pk, self.other.pk)
+        self.assertEqual(self.group_rows(kind=K.SEAT_LEFT).count(), 2)
+
+    def test_both_notices_go_out_and_a_later_cancellation_is_still_sent_to_the_tutor(self):
+        scheduling.leave_offer(self.other, self.post.pk)
+        sender = FakeSender()
+        services.deliver_due(now=timezone.now() + timedelta(minutes=1), sender=sender)
+        left = sorted(to for to, subj, *_ in sender.sent if subj.startswith(('Entregaste tu cupo', 'Un aprendiz entregó')))
+        self.assertEqual(left, ['otra@unal.edu.co', 'tutor@unal.edu.co'])
+        # La clave de idempotencia es por tipo: el aviso de cupo no bloquea la cancelación real que venga después.
+        tutoring_services.cancel_session(self.tutor, self.group.pk)
+        self.assertEqual(sorted(self.group_rows(kind=K.CANCELLED).values_list('recipient__email', flat=True)),
+                         ['aprendiz@unal.edu.co', 'tutor@unal.edu.co'])
+
+    def test_the_learner_and_the_tutor_read_different_texts(self):
+        scheduling.leave_offer(self.other, self.post.pk)
+        to_learner = messages.render(self.group_rows(kind=K.SEAT_LEFT, recipient=self.other)
+                                     .select_related('session__post__subject', 'recipient').get())
+        to_tutor = messages.render(self.group_rows(kind=K.SEAT_LEFT, recipient=self.tutor)
+                                   .select_related('session__post__subject', 'recipient').get())
+        (l_subject, l_text, l_html), (t_subject, t_text, t_html) = to_learner, to_tutor
+        self.assertEqual(l_subject, 'Entregaste tu cupo: Clase de prueba')
+        self.assertEqual(t_subject, 'Un aprendiz entregó su cupo: Clase de prueba')
+        self.assertIn('Tu cupo quedó entregado. Ya no estás en esta tutoría.', l_text)
+        self.assertIn('La tutoría sigue para los demás aprendices.', t_text)
+        self.assertNotIn('Tu cupo quedó entregado', t_text)
+        self.assertNotIn('Ya no estás en esta tutoría', t_text)
+        self.assertNotIn('Tutoría cancelada', l_text + t_text)
+        self.assertIn('Tu cupo quedó entregado', l_html)
+        self.assertIn('La tutoría sigue', t_html)
+        self.assertIn('Tu rol: tutor', t_text)
+        self.assertNotIn('Otra Persona', t_text, 'el tutor no ve el nombre de quien entregó')
+        self.assertNotIn('Otra Persona', l_text, 'quien entregó no ve el nombre de quien entregó')
+
+    def test_a_paid_class_tells_the_learner_the_refund_is_reviewed_not_automatic(self):
+        scheduling.leave_offer(self.other, self.post.pk)
+        row = self.group_rows(kind=K.SEAT_LEFT, recipient=self.other).select_related('session__post__subject', 'recipient').get()
+        row.session.post.price = 20000
+        _, text, html = messages.render(row)
+        self.assertIn('la administración revisará la devolución; no es automática.', text)
+        self.assertIn('la administración revisará la devolución; no es automática.', html)
+        row.session.post.price = 0
+        _, free_text, _ = messages.render(row)
+        self.assertNotIn('devolución', free_text)
+
+    def test_cancelling_the_whole_session_notifies_the_canceller_and_the_tutor(self):
+        tutoring_services.cancel_session(self.tutor, self.group.pk)
+        self.assertEqual(sorted(self.group_rows(kind=K.CANCELLED).values_list('recipient__email', flat=True)),
+                         ['aprendiz@unal.edu.co', 'otra@unal.edu.co', 'tutor@unal.edu.co'])
 
 
 @override_settings(**GMAIL)

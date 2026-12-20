@@ -123,6 +123,56 @@ class SessionParticipant(models.Model):
         constraints = [models.UniqueConstraint(fields=['session', 'account'], name='one_role_per_session')]
 
 
+class AttendanceReport(models.Model):
+    """HU-21: lo que una parte dice de la asistencia de la otra en una tutoría. Reglas en attendance.py."""
+    session = models.ForeignKey(TutoringSession, on_delete=models.CASCADE, related_name='attendance_reports')
+    reporter = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='+',
+                                 help_text='Quién responde.')
+    attendee = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='attendance_reports',
+                                 help_text='De quién se dice si asistió.')
+    attended = models.BooleanField()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name = 'registro de asistencia'
+        verbose_name_plural = 'registros de asistencia'
+        # Cada persona responde una sola vez por cada otra persona de la tutoría.
+        constraints = [models.UniqueConstraint(fields=['session', 'reporter', 'attendee'],
+                                               name='one_attendance_report_per_pair')]
+        indexes = [models.Index(fields=['attendee', 'attended'])]
+
+
+class AttendanceAppeal(models.Model):
+    """Apelación de una marca «no asistió» (issue #93, punto 2). Una sola por marca, dentro de 7 días.
+
+    Quien recibió la marca (el `attendee` de la marca) la apela. Mientras está en revisión, o si el
+    administrador la retiró, esa ausencia no cuenta para el bloqueo de RF-34 (ver attendance.py).
+    """
+
+    class Status(models.TextChoices):
+        PENDING = 'PENDING', 'En revisión'
+        UPHELD = 'UPHELD', 'Se mantiene la ausencia'
+        REVOKED = 'REVOKED', 'Se retiró la ausencia'
+
+    report = models.OneToOneField(AttendanceReport, on_delete=models.CASCADE, related_name='appeal')
+    text = models.CharField(max_length=300, help_text='Por qué la marca no es correcta. Lo ve el administrador.')
+    status = models.CharField(max_length=8, choices=Status.choices, default=Status.PENDING)
+    created_at = models.DateTimeField(auto_now_add=True)
+    resolved_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL,
+                                    related_name='+')
+    resolved_at = models.DateTimeField(null=True, blank=True)
+    resolution_note = models.CharField(max_length=300, blank=True, help_text='Motivo de la decisión del administrador.')
+
+    class Meta:
+        verbose_name = 'apelación de asistencia'
+        verbose_name_plural = 'apelaciones de asistencia'
+        ordering = ['created_at', 'id']
+        indexes = [models.Index(fields=['status', 'created_at'])]
+
+    def __str__(self):
+        return f'Apelación de la marca {self.report_id} ({self.status})'
+
+
 class SessionMessage(models.Model):
     """Mensaje del chat de una tutoría. Solo lo ven sus participantes."""
     session = models.ForeignKey(TutoringSession, on_delete=models.CASCADE, related_name='messages')

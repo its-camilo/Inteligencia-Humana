@@ -65,7 +65,8 @@ class LockUsageOrderTests(TestCase):
         self.subject = Subject.objects.create(category=Category.objects.create(name='Académico'), name='Cálculo')
         self.learner = make_account('ana')
         self.tutor = make_account('beto', tutor_of=[self.subject])
-        self.start = (timezone.now() + timedelta(days=2)).replace(microsecond=0)
+        # Hora fija: si se corre de noche, la franja cruzaría medianoche y violaría slot_end_after_start.
+        self.start = (timezone.now() + timedelta(days=2)).replace(hour=10, minute=0, second=0, microsecond=0)
         self.end = self.start + timedelta(hours=2)
         slot_for(self.tutor.tutor_profile, self.start - timedelta(hours=1), self.end + timedelta(hours=1)).save()
 

@@ -8,7 +8,7 @@
 import type { AdminRepository, PayoutsRepository, PayoutRequestInput } from '@/domain/ports';
 import type { AdminPayout, LearnerPayoutView, PayoutRequestView, PayoutStatus, TutorPayoutView, TutoringSession } from '@/domain/types';
 import { DomainError } from '@/domain/rules';
-import { checkEvidenceFiles, checkRejectReason, checkSummary, checkTransfer, isPhoto, localIsoDay } from '@/domain/payouts';
+import { checkEvidenceFiles, checkRejectReason, checkSummary, checkTransfer, isPhoto, localIsoDay, tutorShare } from '@/domain/payouts';
 import type { MockContext } from './mockContext';
 import type { StoredPayout } from './seed';
 
@@ -46,7 +46,8 @@ export function createPayoutsMock(ctx: MockContext): PayoutsRepository & Pick<Ad
   const view = (p: StoredPayout): PayoutRequestView => {
     const done = new Set(reviews().filter((r) => r.sessionId === p.sessionId).map((r) => r.reviewerId));
     return {
-      id: p.id, status: p.status, statusLabel: LABEL[p.status], amount: p.amount, currency: 'COP', summary: p.summary,
+      id: p.id, status: p.status, statusLabel: LABEL[p.status], amount: p.amount, tutorAmount: tutorShare(p.amount),
+      currency: 'COP', summary: p.summary,
       expectedCount: p.expectedIds.length, receivedCount: p.expectedIds.filter((id) => done.has(id)).length,
       rejectionReason: p.rejectionReason, sentOn: p.sentOn, transferReference: p.transferReference,
       createdAt: p.createdAt, evidences: p.evidences,

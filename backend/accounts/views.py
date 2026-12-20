@@ -1,5 +1,6 @@
 from django.conf import settings
 from django.db import transaction
+from django.http import HttpResponse
 from django.db.models import Q
 from rest_framework import generics, permissions, status
 from rest_framework.response import Response
@@ -8,11 +9,12 @@ from rest_framework.views import APIView
 
 from config.cache import invalidate_public, cached_public_list
 from config.errors import DomainError
+from config.pagination import page_payload, page_request
 from config.search import match_words
 from reviews.stats import rating_annotations
 from tutoring.models import completed_as_tutor
 
-from . import services
+from . import export, services
 from .models import Account, AvailabilitySlot, FavoriteTutor, TutorProfile
 from .serializers import (
     AccountSerializer, SignUpSerializer, TutorCardSerializer, TutorProfileSerializer,
@@ -39,16 +41,17 @@ class EmailSignIn(APIView):
 
 
 class LocalAdminSignIn(APIView):
-    """POST /auth/admin/ {username, password} → tokens del administrador local.
+    """POST /auth/admin/ {username, password} → tokens del administrador local o de la cuenta de prueba.
 
     No usa Google ni cuentas @unal.edu.co. Limitado por intentos para frenar adivinación de contraseñas.
+    La cuenta de prueba entra por este mismo ingreso, pero sin privilegios de administración.
     """
     permission_classes = [permissions.AllowAny]
     throttle_classes = [ScopedRateThrottle]
     throttle_scope = 'admin_login'
 
     def post(self, request):
-        return Response(services.local_admin_sign_in(request.data.get('username', ''), request.data.get('password', '')))
+        return Response(services.local_sign_in(request.data.get('username', ''), request.data.get('password', '')))
 
 
 class Register(APIView):
@@ -80,6 +83,25 @@ class Me(generics.RetrieveUpdateAPIView):
     def perform_update(self, serializer):
         super().perform_update(serializer)
         invalidate_public()  # el nombre y la facultad aparecen en la cartelera y en tutores
+
+
+class MyDataExport(APIView):
+    """GET /accounts/me/export/?formato=json|csv — descarga mis datos (issue #93, punto 5). Ver accounts/export.py."""
+    permission_classes = [permissions.IsAuthenticated]
+
+    def get(self, request):
+        fmt = request.query_params.get('formato', 'json')  # no `format`: DRF lo usa para elegir el renderer
+        if fmt not in ('json', 'csv'):
+            raise DomainError('INVALID', 'El formato debe ser json o csv.')
+        data = export.build(request.user)
+        name = f'inteligencia-humana-mis-datos-{request.user.pk}.{fmt}'
+        if fmt == 'json':
+            response = HttpResponse(export.to_json(data), content_type='application/json; charset=utf-8')
+        else:
+            response = HttpResponse(export.to_csv(data), content_type='text/csv; charset=utf-8')
+        response['Content-Disposition'] = f'attachment; filename="{name}"'
+        response['Cache-Control'] = 'no-store'
+        return response
 
 
 def expand_slots(items):
@@ -123,10 +145,14 @@ class MyTutorProfile(APIView):
 
 
 class PublicAccount(generics.RetrieveAPIView):
-    """GET /accounts/<id>/ — perfil público, con su perfil de tutor si lo tiene (HU-07)."""
+    """GET /accounts/<id>/ — perfil público, con su perfil de tutor si lo tiene (HU-07).
+
+    La cuenta de administración local no es una persona de la comunidad: no tiene perfil público (404).
+    """
     serializer_class = TutorCardSerializer
     permission_classes = [permissions.AllowAny]
     queryset = (Account.objects.filter(is_active=True)
+                .exclude(is_admin=True, is_local_admin=True)
                 .select_related('tutor_profile')
                 .prefetch_related('tutor_profile__subjects', 'tutor_profile__availability')
                 .annotate(completed_tutorings=completed_as_tutor(), **rating_annotations()))
@@ -154,9 +180,15 @@ class TutorSearch(generics.ListAPIView):
 
     def list(self, request, *args, **kwargs):
         p = request.query_params
-        data = cached_public_list('tutors', request, p,
-                                  lambda: list(TutorCardSerializer(self.get_queryset(), many=True).data))
+        request_page = page_request(p)  # se valida antes de consultar o de guardar en caché
+        data = cached_public_list('tutors', request, p, lambda: self.build(request_page))
         return Response(data)
+
+    def build(self, request_page):
+        qs = self.get_queryset()
+        if request_page is None:
+            return list(TutorCardSerializer(qs, many=True).data)
+        return page_payload(qs, request_page, lambda rows: list(TutorCardSerializer(rows, many=True).data))
 
     def get_queryset(self):
         qs = (Account.objects.filter(is_active=True, tutor_profile__active=True,
@@ -172,7 +204,7 @@ class TutorSearch(generics.ListAPIView):
             # Tutores con una franja ese día de la semana o con franja de todos los días.
             qs = qs.filter(Q(tutor_profile__availability__weekday=weekday_param(p['weekday']))
                            | Q(tutor_profile__availability__weekday__isnull=True))
-        return qs.distinct().order_by('full_name')
+        return qs.distinct().order_by('full_name', 'pk')
 
 
 class FavoriteTutorToggle(APIView):

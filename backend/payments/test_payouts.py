@@ -27,7 +27,7 @@ from reviews.models import Review
 from tutoring import lifecycle, services as tutoring_services
 
 from . import evidence, payout_outbox, payouts
-from .models import Payment, PayoutEmail, PayoutEvidence, PayoutRequest
+from .models import TUTOR_SHARE_PERCENT, Payment, PayoutEmail, PayoutEvidence, PayoutRequest
 
 JPEG = b'\xff\xd8\xff\xe0' + b'0' * 200
 PNG = b'\x89PNG\r\n\x1a\n' + b'0' * 200
@@ -158,7 +158,7 @@ class SubmitRequestTests(PayoutBase):
         self.assertEqual(r.status_code, 201, r.data)
         payout = self.payout()
         self.assertEqual(payout.status, PayoutRequest.Status.PENDING_OPINIONS)
-        self.assertEqual(payout.amount, 50000)  # 2 estudiantes × 25.000 COP, sin comisión
+        self.assertEqual((payout.amount, payout.tutor_amount), (50000, 35000))  # cobrado; el tutor recibe el 70 %
         self.assertEqual(set(payout.expected_reviewers.values_list('pk', flat=True)), {self.l1.pk, self.l2.pk})
         self.assertEqual(r.data['payout']['expected_count'], 2)
         self.assertEqual(r.data['payout']['received_count'], 0)
@@ -522,7 +522,8 @@ class AdminApiTests(PayoutBase):
         self.assertEqual(r.status_code, 200)
         row = r.data[0]
         self.assertEqual((row['status'], row['tutor_name'], row['tutor_email']), ('IN_REVIEW', 'Tutora Uno', 'tutora@unal.edu.co'))
-        self.assertEqual((row['expected_count'], row['received_count'], row['amount']), (2, 2, 50000))
+        self.assertEqual((row['expected_count'], row['received_count'], row['amount'], row['tutor_amount']),
+                         (2, 2, 50000, 35000))
         self.assertEqual(row['evidences'][0]['original_name'], 'practica.jpg')
         self.assertEqual(self.call('get', '?status=SENT').data, [])
         self.assertEqual(self.call('get', '?status=NOPE').status_code, 400)
@@ -575,3 +576,26 @@ class NoSecretsInExampleTests(APITestCase):
         for name, value in env.items():
             self.assertTrue(value in ('', f'${{{name}}}'), f'{name} debe ser vacío o una referencia ${{NOMBRE}}')
         self.assertIn('WOMPI_PRIVATE_KEY', env)
+
+
+class TutorShareTests(PayoutBase):
+    """Reparto 70/30: el tutor recibe el 70 % de lo cobrado a los aprendices, redondeado hacia abajo a pesos."""
+
+    def test_formula_takes_70_percent_rounded_down_to_whole_pesos(self):
+        self.assertEqual(TUTOR_SHARE_PERCENT, 70)
+        self.assertEqual(payouts.tutor_share(20000), 14000)
+        self.assertEqual(payouts.tutor_share(15000), 10500)
+        self.assertEqual(payouts.tutor_share(50000), 35000)
+        self.assertEqual(payouts.tutor_share(14999), 10499)  # 10.499,3 → 10.499: nunca se paga más del 70 %
+        self.assertEqual(payouts.tutor_share(15001), 10500)  # 10.500,7 → 10.500
+
+    def test_request_for_20000_pays_the_tutor_14000(self):
+        # Un solo aprendiz pagó $20.000: se quita el pago del otro y se ajusta el del que queda.
+        Payment.objects.filter(session=self.session, payer=self.l2).delete()
+        Payment.objects.filter(session=self.session, payer=self.l1).update(amount_in_cents=2000000)
+        r = self.request_payout()
+        self.assertEqual(r.status_code, 201, r.data)
+        payout = self.payout()
+        self.assertEqual((payout.amount, payout.tutor_amount), (20000, 14000))
+        self.assertEqual((r.data['payout']['amount'], r.data['payout']['tutor_amount']), (20000, 14000))
+

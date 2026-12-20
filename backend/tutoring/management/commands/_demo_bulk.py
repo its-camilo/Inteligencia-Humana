@@ -2,7 +2,7 @@
 
 `seed_demo` llama a `seed_bulk` después de los escenarios con nombre propio (comunidad, Valeria
 y Camilo). Crea las cuentas que faltan hasta llegar a 40 cuentas demo y luego las publicaciones que
-faltan hasta llegar a 81 publicaciones de cuentas demo. Camilo no cuenta como demo: si existe, sus
+faltan hasta llegar a 83 publicaciones de cuentas demo. Camilo no cuenta como demo: si existe, sus
 publicaciones se suman aparte y el total de demo se mantiene.
 
 Todo sale de un generador con semilla fija: correr el seed dos veces da los mismos datos.
@@ -24,7 +24,7 @@ from tutoring.demo_data import PEOPLE, at
 from tutoring.models import Post, PostResponse, SessionParticipant, TutoringSession
 
 TOTAL_ACCOUNTS = 40
-TOTAL_POSTS = 81  # incluye la oferta gratuita extra en _demo_scenarios (demo.*)
+TOTAL_POSTS = 83  # incluye la oferta gratuita extra y las dos de prueba de Calendar en _demo_scenarios (demo.*)
 NUM_TUTORS = 12
 SEED = 20261210
 HOURS = [8, 9, 10, 11, 14, 15, 16, 17]
@@ -84,7 +84,7 @@ REVIEW_COMMENTS = [
     'Sesión práctica y bien organizada.',
 ]
 PAYMENT_METHODS = ['CARD', 'PSE', 'NEQUI']
-PRICES_OFFER = [8000, 10000, 12000, 14000, 15000, 18000]
+PRICES_OFFER = [15000, 16000, 18000, 20000]  # mínimo pagado de $15.000 (tutoring/limits.py)
 PRICES_REQUEST = [20000, 25000, 30000, 35000]
 # (tipo de publicación, cantidad). Suman 59; las publicaciones que falten se agregan como oferta futura.
 QUOTAS = [

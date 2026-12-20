@@ -7,7 +7,7 @@ from rest_framework.test import APITestCase
 from accounts.models import AdminAuditLog
 from config import testing
 from tutoring import lifecycle
-from tutoring.models import TutoringSession
+from tutoring.models import AttendanceReport, TutoringSession
 
 from .models import Review
 
@@ -102,6 +102,24 @@ class CreateReviewTests(Base):
         lifecycle.complete_due_sessions()
         self.assertEqual(self.review(self.learner, 5, session=session).status_code, 201)
         self.assertEqual(self.review(self.other, 3, session=session).status_code, 201)
+
+
+class AbsentLearnerTests(Base):
+    """HU-21: quien quedó registrado como ausente no califica esa tutoría (evita reseñas de una clase que no vio)."""
+
+    def test_learner_marked_absent_cannot_review(self):
+        AttendanceReport.objects.create(session=self.session, reporter=self.tutor, attendee=self.learner, attended=False)
+        r = self.review(self.learner, 1, 'No me gustó')
+        self.assertEqual((r.status_code, r.data['code']), (409, 'ABSENT'))
+        self.assertFalse(Review.objects.exists())
+
+    def test_learner_marked_present_can_review(self):
+        AttendanceReport.objects.create(session=self.session, reporter=self.tutor, attendee=self.learner, attended=True)
+        self.assertEqual(self.review(self.learner, 5).status_code, 201)
+
+    def test_learner_who_says_the_tutor_did_not_come_can_still_review(self):
+        AttendanceReport.objects.create(session=self.session, reporter=self.learner, attendee=self.tutor, attended=False)
+        self.assertEqual(self.review(self.learner, 1, 'La tutora no llegó').status_code, 201)
 
 
 class AverageTests(Base):

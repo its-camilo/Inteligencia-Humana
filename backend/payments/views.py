@@ -11,7 +11,7 @@ from accounts.permissions import IsPlatformAdmin
 from config.errors import DomainError
 from tutoring.models import Post, SessionParticipant, TutoringSession
 
-from . import services, wompi
+from . import payouts, services, wompi
 from .models import Payment
 
 log = logging.getLogger(__name__)
@@ -153,17 +153,45 @@ class WompiWebhook(APIView):
         return Response({'ok': True})
 
 
+class WompiPayoutsWebhook(APIView):
+    """POST /payments/wompi/payouts/webhook/ — eventos de Pagos a Terceros (dispersiones al tutor).
+
+    Igual que el webhook de recaudo, pero con su propio secreto (`WOMPI_PAYOUTS_EVENTS_SECRET`). Responde 200
+    sin llamar a Wompi: solo aplica el veredicto a la solicitud de pago. 403 si la firma no cuadra y 503 si
+    falta el secreto (Wompi reintenta).
+    """
+    permission_classes = [permissions.AllowAny]
+    authentication_classes = []
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = 'wompi_payouts_webhook'
+
+    def post(self, request):
+        secret = settings.WOMPI_PAYOUTS_EVENTS_SECRET
+        if not secret:
+            return Response({'code': 'PAYOUTS_DISABLED', 'detail': 'Eventos de Pagos a Terceros no configurados.'},
+                            status=status.HTTP_503_SERVICE_UNAVAILABLE)
+        event = request.data if isinstance(request.data, dict) else {}
+        if not wompi.verify_event(event, secret, request.headers.get('X-Event-Checksum', '')):
+            log.warning('Wompi: evento de Pagos a Terceros con firma inválida')
+            return Response({'code': 'BAD_SIGNATURE', 'detail': 'Firma inválida.'}, status=status.HTTP_403_FORBIDDEN)
+        payouts.apply_wompi_event(event)
+        return Response({'ok': True})
+
+
 class RefundSerializer(PaymentSerializer):
     payer_name = serializers.CharField(source='payer.full_name')
+    # Para que el administrador ubique a quien pagó y lo contacte por la devolución (solo en este panel).
+    payer_email = serializers.CharField(source='payer.email')
+    payer_phone = serializers.CharField(source='payer.phone')
     reference = serializers.CharField()
     refund_error = serializers.CharField()
 
     class Meta(PaymentSerializer.Meta):
-        fields = PaymentSerializer.Meta.fields + ['payer_name', 'reference', 'refund_error']
+        fields = PaymentSerializer.Meta.fields + ['payer_name', 'payer_email', 'payer_phone', 'reference', 'refund_error']
 
 
 class AdminRefunds(APIView):
-    """GET /admin/payments/refunds/ — reembolsos por hacer o en curso."""
+    """GET /admin/payments/refunds/ — reembolsos por hacer o en curso. Un pago devuelto no aparece aquí."""
     permission_classes = [IsPlatformAdmin]
 
     def get(self, request):
@@ -172,17 +200,9 @@ class AdminRefunds(APIView):
         return Response(RefundSerializer(qs, many=True).data)
 
 
-class AdminRefundRetry(APIView):
-    """POST /admin/payments/<id>/refund/ — reintenta el reembolso con Wompi."""
-    permission_classes = [IsPlatformAdmin]
-
-    def post(self, request, pk):
-        payment = services.attempt_refund(pk)
-        return Response(RefundSerializer(payment).data)
-
-
 class AdminRefundMarkDone(APIView):
-    """POST /admin/payments/<id>/mark-refunded/ — ya se devolvió el dinero por fuera de la plataforma."""
+    """POST /admin/payments/<id>/mark-refunded/ — el administrador ya devolvió el dinero por fuera. Una sola vez: un pago
+    devuelto responde 409 ALREADY_REFUNDED. No llama a Wompi."""
     permission_classes = [IsPlatformAdmin]
 
     def post(self, request, pk):

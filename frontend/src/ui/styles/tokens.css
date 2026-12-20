@@ -38,6 +38,8 @@
   --t-64: 4rem;
   --t-88: 5.5rem;
 
+  --ease-out: cubic-bezier(0.2, 0.8, 0.3, 1);
+
   /* Espaciado (múltiplos de 4) */
   --s-1: 4px; --s-2: 8px; --s-3: 12px; --s-4: 16px; --s-5: 24px;
   --s-6: 32px; --s-7: 48px; --s-8: 64px; --s-9: 96px;

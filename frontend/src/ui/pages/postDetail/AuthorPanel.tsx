@@ -3,10 +3,12 @@ import { Link, useNavigate } from 'react-router-dom';
 import { useRepositories } from '@/application/RepositoriesContext';
 import { useSession } from '@/application/SessionContext';
 import { useAction } from '@/application/useAsync';
+import { editBlock } from '@/domain/postEdit';
 import { applyWindowOpen, cancelWindowOpen } from '@/domain/rules';
 import type { PostResponseView, PostView } from '@/domain/types';
 import { Avatar, Button, Notice } from '@/ui/components/controls';
 import { usePostCheckout } from '@/ui/hooks/usePostCheckout';
+import { EditPostForm } from './EditPostForm';
 import { firstName, formatCOP, reputationLine } from '@/ui/lib/format';
 import s from '../PostDetailPage.module.css';
 
@@ -18,6 +20,7 @@ export function AuthorPanel({ post, responses, onChange }: { post: PostView; res
   const cancel = useAction(posts.cancel);
   const payment = usePostCheckout();
   const [confirming, setConfirming] = useState<string | null>(null);
+  const [editing, setEditing] = useState(false);
   const isOffer = post.type === 'OFFER';
   const paid = post.price > 0;
   const accepted = responses.find((r) => r.status === 'ACCEPTED');
@@ -92,6 +95,18 @@ export function AuthorPanel({ post, responses, onChange }: { post: PostView; res
       {payment.error ? <Notice tone="error">{payment.error}</Notice> : null}
       {accepted && !isOffer ? (
         <Notice tone="success">Tutoría agendada. En <Link to="/mis-tutorias">Mis tutorías</Link> aparece y se sincroniza sola con tu Google Calendar cuando tienes el permiso conectado.</Notice>
+      ) : null}
+
+      {/* Issue #93, punto 6: editar. Lo que tiene inscritos o pagos queda bloqueado y el formulario lo dice. */}
+      {editing ? (
+        <EditPostForm post={post} onSaved={() => { setEditing(false); onChange(); }} onCancel={() => setEditing(false)} />
+      ) : (post.status === 'OPEN' || post.status === 'FULL') ? (
+        <Button size="small" disabled={!!editBlock(post)} onClick={() => setEditing(true)}>
+          Editar publicación
+        </Button>
+      ) : null}
+      {!editing && (post.status === 'OPEN' || post.status === 'FULL') && editBlock(post) ? (
+        <p className={s.muted}>{editBlock(post)}</p>
       ) : null}
 
       {post.status === 'OPEN' ? (

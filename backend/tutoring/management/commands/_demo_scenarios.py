@@ -44,13 +44,13 @@ def seed_community(seed) -> None:
         P['demo.smora'], type='OFFER', subject='Física mecánica',
         title='Dinámica: diagramas de cuerpo libre',
         description='Problemas tipo parcial. Cupo pequeño para que todos pasen al tablero.',
-        modality='IN_PERSON', place='Edificio 405, salón 112', price=12000, capacity=6,
+        modality='IN_PERSON', place='Edificio 405, salón 112', price=18000, capacity=6,
         starts_at=at(5, 14), ends_at=at(5, 16))
     seed.posts['m1'] = seed.post(
         P['demo.mospina'], type='OFFER', subject='Guitarra',
         title='Guitarra desde cero: acordes abiertos y primer ritmo',
         description='Trae tu guitarra; si no tienes, avísame en el mensaje.',
-        modality='IN_PERSON', place='Facultad de Artes, plazoleta del Conservatorio', price=10000,
+        modality='IN_PERSON', place='Facultad de Artes, plazoleta del Conservatorio', price=16000,
         capacity=5, starts_at=at(4, 16), ends_at=at(4, 17, 30))
     seed.posts['n1'] = seed.post(
         P['demo.ncardenas'], type='OFFER', subject='Química básica',
@@ -62,31 +62,31 @@ def seed_community(seed) -> None:
         P['demo.sgomez'], type='OFFER', subject='Lectura y escritura académica',
         title='Taller de citas APA y estructura del ensayo',
         description='Traigan un texto propio; revisamos citas y la tesis en vivo.',
-        modality='IN_PERSON', place='Biblioteca Central, sala grupal 3', price=8000, capacity=4,
+        modality='IN_PERSON', place='Biblioteca Central, sala grupal 3', price=15000, capacity=4,
         starts_at=at(12, 10), ends_at=at(12, 12))
     seed.posts['d1'] = seed.post(
         P['demo.dmendoza'], type='OFFER', subject='Dibujo',
         title='Dibujo de observación: luz y sombra',
         description='Bodegón con lápiz de grafito. Trae papel de 150 g o más y un borrador blando.',
-        modality='IN_PERSON', place='Facultad de Artes, taller de dibujo 2', price=9000, capacity=6,
+        modality='IN_PERSON', place='Facultad de Artes, taller de dibujo 2', price=15000, capacity=6,
         starts_at=at(5, 9), ends_at=at(5, 11))
     seed.posts['f1'] = seed.post(
         P['demo.fteliez'], type='OFFER', subject='Natación',
         title='Técnica de crol para principiantes',
         description='Respiración, patada y brazada en el carril. Necesitas gorro y traje de baño.',
-        modality='IN_PERSON', place='Piscina del Coliseo, carril 3', price=14000, capacity=5,
+        modality='IN_PERSON', place='Piscina del Coliseo, carril 3', price=20000, capacity=5,
         starts_at=at(11, 7), ends_at=at(11, 8, 30))
     seed.posts['t1'] = seed.post(
         P['demo.vsalazar'], type='OFFER', subject='Teatro e improvisación',
         title='Improvisación en grupo: escenas cortas',
         description='Juegos de escena para perder el miedo a hablar en público. No necesitas experiencia.',
-        modality='IN_PERSON', place='Sala de teatro, Ciencias Humanas', price=10000, capacity=8,
+        modality='IN_PERSON', place='Sala de teatro, Ciencias Humanas', price=16000, capacity=8,
         starts_at=at(6, 18), ends_at=at(6, 20))
     seed.posts['t2'] = seed.post(
         P['demo.vsalazar'], type='OFFER', subject='Salsa',
         title='Salsa para principiantes: pasos básicos',
         description='Cuenta de ocho y el paso básico en pareja. Ropa cómoda y zapatos de suela lisa.',
-        modality='IN_PERSON', place='Coliseo, sala de danza', price=10000, capacity=10,
+        modality='IN_PERSON', place='Coliseo, sala de danza', price=16000, capacity=10,
         starts_at=at(13, 17), ends_at=at(13, 18, 30))
 
     seed.respond(P['demo.jcastano'], seed.posts['a1'],
@@ -120,24 +120,24 @@ def seed_valeria(seed) -> None:
               starts_at=at(-12, 10), ends_at=at(-12, 12))
     seed.past(valeria, [P['demo.smora']], 'Me sirve repasar la reducción por filas antes del parcial.',
               subject='Álgebra lineal', title='Matrices y sistemas de ecuaciones: repaso',
-              description='Eliminación gaussiana con ejemplos.', modality='VIRTUAL', price=12000,
+              description='Eliminación gaussiana con ejemplos.', modality='VIRTUAL', price=18000,
               starts_at=at(-5, 15), ends_at=at(-5, 16, 30))
     seed.past(valeria, [lucia, sofia], 'Quiero ver la regla de la cadena con funciones compuestas.',
               subject='Cálculo diferencial', title='Derivadas: regla de la cadena en ejercicios',
               description='Ejercicios del parcial anterior, con solución en el tablero.',
-              modality='IN_PERSON', place='Biblioteca Central, sala grupal 2', price=14000,
+              modality='IN_PERSON', place='Biblioteca Central, sala grupal 2', price=20000,
               starts_at=at(-20, 9), ends_at=at(-20, 11))
     seed.past(valeria, [P['demo.ncardenas']], 'Tengo un programa que falla y no sé en qué línea.',
               subject='Programación', title='Depurar un programa: errores comunes',
               description='Leer el error, imprimir valores y reducir el caso de prueba.',
-              modality='VIRTUAL', price=12000, starts_at=at(-9, 16), ends_at=at(-9, 17, 30))
+              modality='VIRTUAL', price=18000, starts_at=at(-9, 16), ends_at=at(-9, 17, 30))
 
     # Oferta abierta con un inscrito: cupo parcial (6 lugares).
     v5 = seed.post(
         valeria, type='OFFER', subject='Programación',
         title='Programación para principiantes: primer programa en Python',
         description='Variables, condicionales y ciclos con ejercicios cortos. No necesitas experiencia.',
-        modality='IN_PERSON', place='Edificio 404, sala de cómputo 3', price=12000, capacity=6,
+        modality='IN_PERSON', place='Edificio 404, sala de cómputo 3', price=18000, capacity=6,
         starts_at=at(3, 9), ends_at=at(3, 11))
     seed.respond(andres, v5, 'Nunca programé; quiero el primer ejercicio con alguien al lado.')
     seed.posts['v5'] = v5
@@ -166,6 +166,23 @@ def seed_valeria(seed) -> None:
                 description='Quiero practicar funciones con retorno antes de la práctica.',
                 modality='VIRTUAL', price=15000, starts_at=at(6, 15), ends_at=at(6, 16))
     # Sus inscripciones como aprendiza (ofertas de Julián y Nicolás) están en seed_community.
+
+
+CALENDAR_TEST_TITLE = 'Tutoría gratuita de prueba: sincronización con Calendar'
+
+
+def seed_calendar_test(seed) -> None:
+    """Dos ofertas gratuitas abiertas y sin inscritos, para verificar la sincronización con Calendar.
+
+    Mañana a las 19:00 y pasado mañana a las 18:00 (hora de Bogotá), de una hora cada una. Las publica
+    Valeria, tutora demo, así que `synthetic.disable` las borra con el resto de datos demo.
+    """
+    tutor = seed.people['demo.vrojas']
+    for key, (days, hour) in {'calendar_1': (1, 19), 'calendar_2': (2, 18)}.items():
+        seed.posts[key] = seed.post(
+            tutor, type='OFFER', subject='Programación', title=CALENDAR_TEST_TITLE,
+            description='Sesión gratuita para probar que la tutoría aparece en Google Calendar.',
+            modality='VIRTUAL', price=0, capacity=5, starts_at=at(days, hour), ends_at=at(days, hour + 1))
 
 
 def seed_camilo(seed) -> None:
@@ -200,7 +217,7 @@ def seed_camilo(seed) -> None:
     # Dos publicaciones propias abiertas, sin inscritos.
     seed.post(camilo, type='OFFER', subject='Programación', title=CAMILO_OFFER_TITLE,
               description='Condicionales, ciclos for y while con ejercicios cortos. Trae tu computador.',
-              modality='VIRTUAL', price=12000, capacity=4, starts_at=at(9, 10), ends_at=at(9, 12))
+              modality='VIRTUAL', price=18000, capacity=4, starts_at=at(9, 10), ends_at=at(9, 12))
     seed.post(camilo, type='OFFER', subject='Programación', title=CAMILO_FREE_OFFER_TITLE,
               description='Cupos sin pago para probar el flujo gratuito.',
               modality='VIRTUAL', price=0, capacity=8, starts_at=at(10, 16), ends_at=at(10, 18))
@@ -218,12 +235,12 @@ def seed_camilo(seed) -> None:
     seed.past(camilo, [P['demo.smora']], 'Me sirve repasar determinantes antes del parcial.',
               subject='Álgebra lineal', title=CAMILO_PAST_DETERMINANTS_TITLE,
               description='Determinantes por expansión y por reducción de filas.',
-              modality='VIRTUAL', price=12000, starts_at=at(-6, 16), ends_at=at(-6, 17, 30))
+              modality='VIRTUAL', price=18000, starts_at=at(-6, 16), ends_at=at(-6, 17, 30))
     seed.past(camilo, [P['demo.ltorres'], P['demo.vrojas']],
               'Quiero entender cómo recorrer un diccionario sin perderme.',
               subject='Programación', title=CAMILO_PAST_DICTIONARIES_TITLE,
               description='Recorrer listas y diccionarios con ciclos for.',
-              modality='VIRTUAL', price=12000, starts_at=at(-20, 14), ends_at=at(-20, 16))
+              modality='VIRTUAL', price=18000, starts_at=at(-20, 14), ends_at=at(-20, 16))
     seed.past(camilo, [P['demo.fteliez']], 'Quiero entender cuándo existe un límite lateral.',
               subject='Cálculo diferencial', title=CAMILO_PAST_LIMITS_TITLE,
               description='Límites laterales, saltos y funciones por partes.',

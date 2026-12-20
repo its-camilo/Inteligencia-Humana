@@ -26,3 +26,14 @@ direct_request_answered = Signal()
 application_chosen = Signal()
 # post_id: int, account_id: int. Una persona de la lista de espera obtuvo cupo.
 waitlist_promoted = Signal()
+# session_ids: list[int], actor_id: int | None, exit_account_id: int | None, exit_kind: str. Tutorías canceladas
+# porque su cuenta sale de la plataforma: `exit_account_id` es esa cuenta (no recibe avisos) y `exit_kind` dice
+# por qué ('DEACTIVATED' o 'TUTOR_REJECTED'). Sin `exit_account_id`, es una cancelación normal.
+# (La señal `sessions_cancelled` se envía también en esos casos; sus receptores leen estos campos opcionales.)
+# appeal_id: int. Alguien apeló una marca «no asistió» (aviso a quien marcó).
+attendance_appealed = Signal()
+# appeal_id: int. El administrador resolvió una apelación (aviso a ambas partes).
+attendance_appeal_resolved = Signal()
+# payment_id: int, account_id: int, post_id: int. Un pago aprobado llegó tarde y no se pudo confirmar el cupo: queda
+# por reembolsar manualmente (aviso a quien pagó). Lo envía payments, no tutoring.
+paid_seat_refund_pending = Signal()

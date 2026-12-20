@@ -12,6 +12,7 @@ from django.db.models import Count, Q, Sum
 from django.utils import timezone
 
 from accounts.models import Account, TutorProfile
+from accounts.services import DEMO_EMAIL as PRUEBA_EMAIL
 from catalog.models import Subject
 from payments.models import Payment
 
@@ -99,9 +100,10 @@ def collect(start: date | None = None, end: date | None = None, include_demo: bo
     sessions = TutoringSession.objects.all()
     posts = Post.objects.all()
     if not include_demo:
-        users = users.exclude(email__startswith=DEMO_EMAIL_PREFIX)
-        sessions = sessions.exclude(participants__account__email__startswith=DEMO_EMAIL_PREFIX)
-        posts = posts.exclude(author__email__startswith=DEMO_EMAIL_PREFIX)
+        users = users.exclude(email__startswith=DEMO_EMAIL_PREFIX).exclude(email=PRUEBA_EMAIL)
+        sessions = sessions.exclude(participants__account__email__startswith=DEMO_EMAIL_PREFIX).exclude(
+            participants__account__email=PRUEBA_EMAIL)
+        posts = posts.exclude(author__email__startswith=DEMO_EMAIL_PREFIX).exclude(author__email=PRUEBA_EMAIL)
     new_users = users
     if since:
         sessions, posts, new_users = (sessions.filter(post__starts_at__gte=since), posts.filter(starts_at__gte=since),

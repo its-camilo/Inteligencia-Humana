@@ -151,6 +151,12 @@ class AccountSerializer(serializers.ModelSerializer):
         data['interest_category_ids'] = [str(x) for x in data['interest_category_ids']]
         return data
 
+    def validate_phone(self, value):
+        # El campo es blank=True en BD (cuentas Google y seed nacen sin teléfono); la obligación es al guardar.
+        if not value.strip():
+            raise serializers.ValidationError('Escribe tu teléfono. Lo necesitamos para que tus contrapartes te contacten.')
+        return value.strip()
+
     def validate_active_role(self, role):
         if role == Account.Role.TUTOR and not self.instance.is_active_tutor:
             profile = getattr(self.instance, 'tutor_profile', None)

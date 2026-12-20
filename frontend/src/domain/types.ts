@@ -191,6 +191,11 @@ export interface PostView extends Post {
   category: Category;
   responseCount: number;
   acceptedCount: number;
+  /**
+   * Solo en la vista del autor: hay inscritos o pagos. Con ellos, el precio, el horario y el cupo quedan bloqueados
+   * (issue #93, punto 6). Sin la marca se trata como sin inscritos, pero el servidor vuelve a revisar.
+   */
+  hasEnrollments?: boolean;
 }
 
 export interface PostResponseView extends PostResponse {
@@ -203,6 +208,8 @@ export interface SessionCounterpart extends PublicAccount {
   institutionalEmail: string;
   /** Solo en tutorías programadas y solo para quien participa en ellas. */
   phone?: string;
+  /** HU-21: lo que yo respondí de su asistencia. null: todavía no respondí. */
+  attended?: boolean | null;
 }
 
 export interface SessionView extends TutoringSession {
@@ -217,6 +224,51 @@ export interface SessionView extends TutoringSession {
   paymentRequired?: boolean;
   /** Mi reseña de esta tutoría, si ya la escribí. */
   myReview?: MyReview | null;
+  /** HU-21: lo que dijeron de mí. true si alguien dijo que asistí, false si solo dijeron que no, null si nadie respondió. */
+  myAttendance?: boolean | null;
+  /** HU-21: hasta cuándo se puede responder por la asistencia (se abre a la hora de inicio). */
+  attendanceClosesAt?: ISODateTime;
+  /** Marcas «no asistió» que me pusieron en esta tutoría, con su apelación (issue #93, punto 2). */
+  myAbsenceAppeals?: AbsenceAppeal[];
+}
+
+/** Estado de una apelación: en revisión, mantenida por el administrador o retirada. */
+export type AppealStatus = 'PENDING' | 'UPHELD' | 'REVOKED';
+
+/** Una marca «no asistió» que me pusieron, y lo que puedo hacer con ella. */
+export interface AbsenceAppeal {
+  reportId: ID;
+  /** null si todavía no la apelé. */
+  appealStatus: AppealStatus | null;
+  appealText: string;
+  canAppeal: boolean;
+  appealClosesAt: ISODateTime;
+}
+
+/** Apelación de una marca «no asistió», tal como la ve el administrador. */
+export interface AdminAttendanceAppeal {
+  id: ID;
+  status: AppealStatus;
+  text: string;
+  createdAt: ISODateTime;
+  sessionId: ID;
+  postTitle: string;
+  subject: string;
+  startsAt: ISODateTime;
+  reporterName: string;
+  attendeeName: string;
+  markedAt: ISODateTime;
+  resolvedAt: ISODateTime | null;
+  resolvedBy: string | null;
+  resolutionNote: string;
+}
+
+/** RF-34: inasistencias recientes y hasta cuándo no se pueden agendar tutorías nuevas (null: se puede). */
+export interface AttendanceStanding {
+  absences: number;
+  limit: number;
+  periodDays: number;
+  blockedUntil: ISODateTime | null;
 }
 
 export type ReviewStatus = 'VISIBLE' | 'HIDDEN';
@@ -330,6 +382,10 @@ export interface AdminRefund {
   sessionId: ID | null;
   payerId: ID;
   payerName: string;
+  /** Correo institucional de quien pagó. Solo llega a este panel de administración. */
+  payerEmail: string;
+  /** Teléfono de quien pagó; vacío si no lo registró. Solo llega a este panel de administración. */
+  payerPhone: string;
   reference: string;
   amount: COP;
   currency: string;
@@ -337,7 +393,7 @@ export interface AdminRefund {
   status: string;
   /** PENDING: esperando revisión del administrador. PROCESSING: Wompi lo está devolviendo. */
   refundStatus: 'PENDING' | 'PROCESSING' | string;
-  /** Motivo del último intento fallido con Wompi, si lo hubo. */
+  /** Motivo registrado en un intento anterior que no devolvió, si lo hubo. */
   refundError: string;
   createdAt: ISODateTime;
   paidAt?: ISODateTime | null;
@@ -376,6 +432,8 @@ export interface CheckoutLink {
 export interface TutorReview {
   /** Id de la cuenta. */
   id: ID;
+  /** Solo en la respuesta de rechazar: tutorías futuras canceladas (issue #93, punto 3). */
+  cancelledSessions?: number;
   fullName: string;
   institutionalEmail: string;
   faculty?: string;
@@ -388,6 +446,39 @@ export interface TutorReview {
   reviewedBy?: string | null;
 }
 
+/** Una cuenta en el panel de administración (listado y activación). */
+export interface AdminAccount {
+  id: ID;
+  fullName: string;
+  email: string;
+  faculty: string;
+  program: string;
+  /** Rol activo: LEARNER o TUTOR. */
+  role: string;
+  isActive: boolean;
+  /** Solo en la respuesta de desactivar: cuántas tutorías futuras se cancelaron (issue #93, punto 1). */
+  cancelledSessions?: number;
+  /** Cuentas de administración: no se pueden desactivar. */
+  protected: boolean;
+  tutorStatus: TutorApproval | null;
+  dateJoined: string;
+}
+
+/** Materia del catálogo con cuántas publicaciones y tutores la usan (para decidir si se puede borrar). */
+export interface AdminSubject {
+  id: ID;
+  categoryId: ID;
+  categoryName: string;
+  name: string;
+  posts: number;
+  tutors: number;
+}
+
+export interface SubjectDraft {
+  name: string;
+  categoryId: ID;
+}
+
 export interface AuditEntry {
   id: ID;
   actorLabel: string;
@@ -396,6 +487,14 @@ export interface AuditEntry {
   targetLabel: string;
   detail: string;
   createdAt: ISODateTime;
+}
+
+/** Una página de una lista paginada del backend (`page` y `page_size` en la petición). */
+export interface Page<T> {
+  count: number;
+  page: number;
+  pageSize: number;
+  results: T[];
 }
 
 export interface AuditPage {
@@ -519,8 +618,10 @@ export interface PayoutRequestView {
   id: ID;
   status: PayoutStatus;
   statusLabel: string;
-  /** Pesos COP cobrados a los aprendices de la tutoría (no es una comisión: no hay comisión). */
+  /** Pesos COP cobrados a los aprendices de la tutoría. */
   amount: COP;
+  /** Pesos COP que recibe el tutor: el 70 % de lo cobrado, redondeado hacia abajo. */
+  tutorAmount: COP;
   currency: string;
   summary: string;
   /** Aprendices que pagaron y deben dejar su opinión, y cuántos ya la dejaron. */

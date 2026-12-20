@@ -21,12 +21,16 @@ _compose_files() {
 ALERT_STATE_FILE="${ALERT_STATE_FILE:-/var/lib/inteligencia-humana/monitor-alert.state}"
 
 compose() {
-    extras=""
-    for file in $(_compose_files); do
-        extras="$extras -f $IH_DIR/$file"
+    # Ojo: no usar nombres genéricos (file, extras): en sh las variables son
+    # globales y pisarían las del script que carga este archivo (backup.sh
+    # perdía su $file y verificaba otro archivo, declarando ilegible un
+    # respaldo válido).
+    _compose_extras=""
+    for _compose_file in $(_compose_files); do
+        _compose_extras="$_compose_extras -f $IH_DIR/$_compose_file"
     done
     # shellcheck disable=SC2086
-    docker compose -p "$COMPOSE_PROJECT" --env-file "$ENV_FILE" $extras "$@"
+    docker compose -p "$COMPOSE_PROJECT" --env-file "$ENV_FILE" $_compose_extras "$@"
 }
 
 # Lee UNA variable del archivo de entorno sin ejecutarlo como shell (así un valor con espacios o $ no se interpreta).

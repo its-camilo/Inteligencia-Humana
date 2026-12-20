@@ -11,7 +11,7 @@ from django.db import IntegrityError, transaction
 from django.db.models import F, Q
 from django.utils import timezone
 
-from tutoring.models import TutoringSession
+from tutoring.models import SessionParticipant, TutoringSession
 
 from . import gmail, inbox, messages
 from .models import Notification
@@ -99,6 +99,23 @@ def notify_cancelled(session_id: int, account_ids: list[int] | None = None, now=
     _enqueue(session, K.CANCELLED, accounts, send_at=now)
 
 
+def notify_seat_left(session_id: int, learner_id: int, now=None) -> None:
+    """Entregar un cupo: quien entregó recibe que su cupo quedó entregado; el tutor, que la tutoría sigue.
+
+    Dos filas por separado (payload `for`), así cada una lleva su texto y la clave de idempotencia no choca.
+    """
+    now = now or timezone.now()
+    session = TutoringSession.objects.select_related('post').filter(pk=session_id).first()
+    if session is None:
+        return
+    from accounts.models import Account
+    leaver = list(Account.objects.filter(pk=learner_id))
+    tutors = list(Account.objects.filter(pk__in=session.participants.filter(
+        role=SessionParticipant.Role.TUTOR).values_list('account_id', flat=True)))
+    _enqueue(session, K.SEAT_LEFT, leaver, send_at=now, payload={'for': 'learner'})
+    _enqueue(session, K.SEAT_LEFT, tutors, send_at=now, payload={'for': 'tutor'})
+
+
 def backfill_reminders(now=None) -> int:
     """Recordatorios para tutorías que ya estaban agendadas antes de la cola. Devuelve cuántas filas creó."""
     now = now or timezone.now()
@@ -135,7 +152,7 @@ def _skip_reason(n: Notification, now) -> str:
     """Por qué este correo ya no debe salir ('' si sigue valiendo)."""
     if is_demo(n.to_email):
         return 'Cuenta de demostración.'
-    if n.kind == K.CANCELLED:
+    if n.kind in (K.CANCELLED, K.SEAT_LEFT):  # avisos de algo que ya pasó: no dependen de seguir inscrito
         return ''
     session, post = n.session, n.session.post
     if session.status != TutoringSession.Status.SCHEDULED:

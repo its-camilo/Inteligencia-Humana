@@ -10,3 +10,8 @@ dist/
 # Archivos generados por TypeScript y logs.
 *.tsbuildinfo
 *.log
+
+# Salidas de Playwright (E2E).
+test-results/
+playwright-report/
+blob-report/

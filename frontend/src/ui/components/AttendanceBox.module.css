@@ -1,0 +1,18 @@
+.box { display: grid; gap: var(--s-2); }
+.box:empty { display: none; }
+/* Reciben el foco por código (tabIndex -1) solo para no perderlo; no son controles. */
+.box:focus, .warn:focus { outline: none; }
+.question {
+  display: grid;
+  gap: var(--s-2);
+  margin: 0;
+  padding: var(--s-3);
+  border: 0;
+  background: var(--wall);
+  font-size: var(--t-14);
+}
+.legend { float: left; padding: 0; font-weight: 700; color: var(--ink); }
+.legend + * { clear: both; }
+.row { display: flex; flex-wrap: wrap; gap: var(--s-2); }
+.warn { color: var(--ink); }
+.done, .hint { font-size: var(--t-14); color: var(--ink-soft); }

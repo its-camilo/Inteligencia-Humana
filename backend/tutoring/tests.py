@@ -29,7 +29,7 @@ class TutoringFlowTests(APITestCase):
         self.learner = make_account('ana')
         self.tutor = make_account('beto', tutor_of=[self.subject])
         self.tutor2 = make_account('caro', tutor_of=[self.subject])
-        self.start = (timezone.now() + timedelta(days=2)).replace(microsecond=0)
+        self.start = (timezone.now() + timedelta(days=2)).replace(hour=10, minute=0, second=0, microsecond=0)
 
     def as_user(self, account):
         self.client.force_authenticate(account)

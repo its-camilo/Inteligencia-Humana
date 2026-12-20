@@ -3,22 +3,25 @@ from django.utils import timezone
 from django.http import Http404
 from django.shortcuts import get_object_or_404
 from rest_framework import permissions, status
+from rest_framework.exceptions import NotAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from accounts.models import Account
 from accounts.services import get_tutor
 from config.cache import cached_public_list
+from config.errors import DomainError
+from config.pagination import page_payload, page_request
 from config.search import match_words
 from payments.guard import payment_pending_ids
 from reviews.models import Review
 from reviews.stats import rating_annotations
 
-from . import chat, lifecycle, scheduling, services, user_timeline
+from . import attendance, chat, lifecycle, scheduling, services, user_timeline
 from .services import offer_author_rejected, on_board
 from .models import (Post, PostResponse, TutoringSession, WaitlistEntry, completed_as_tutor)
 from .serializers import (
-    DirectRequestInputSerializer, MessageViewSerializer, MyResponseSerializer, PostInputSerializer,
+    DirectRequestInputSerializer, MessageViewSerializer, MyResponseSerializer, PostEditSerializer, PostInputSerializer,
     PostResponseViewSerializer, PostViewSerializer, ReservationResultSerializer, SessionViewSerializer,
     WaitlistViewSerializer,
 )
@@ -74,7 +77,7 @@ class PostList(APIView):
                                   cacheable=not p.get('author_id'))
         return Response(data)
 
-    def posts(self, request) -> list:
+    def posts(self, request) -> list | dict:
         services.expire_old_posts()
         p = request.query_params
         qs = post_queryset()
@@ -89,8 +92,11 @@ class PostList(APIView):
                 qs = qs.filter(**{field: p[field]})
         if p.get('category_id'):
             qs = qs.filter(subject__category_id=p['category_id'])
-        qs = match_words(qs, p.get('text'), *POST_SEARCH_FIELDS)
-        return list(PostViewSerializer(qs.order_by('starts_at'), many=True).data)
+        qs = match_words(qs, p.get('text'), *POST_SEARCH_FIELDS).order_by('starts_at', 'pk')
+        request_page = page_request(p)
+        if request_page is None:
+            return list(PostViewSerializer(qs, many=True).data)
+        return page_payload(qs, request_page, lambda rows: list(PostViewSerializer(rows, many=True).data))
 
     def post(self, request):
         s = PostInputSerializer(data=request.data)
@@ -104,7 +110,23 @@ class PostDetail(APIView):
 
     def get(self, request, pk):
         services.expire_old_posts()
-        return Response(PostViewSerializer(visible_post(request, pk)).data)
+        post = visible_post(request, pk)
+        data = PostViewSerializer(post).data
+        if post.author_id == request.user.pk:
+            # Issue #93, punto 6: el autor ve si hay inscritos o pagos (bloquea precio, horario y cupo al editar).
+            data['has_enrollments'] = services.has_enrollments(post)
+        return Response(data)
+
+    def patch(self, request, pk):
+        """PATCH /posts/<id>/ — el autor edita su publicación (issue #93, punto 6). Reglas en services.update_post."""
+        if not request.user.is_authenticated:
+            raise NotAuthenticated()
+        if 'type' in request.data or 'modality' in request.data:
+            raise DomainError('INVALID', 'El tipo y la modalidad no se pueden cambiar. Retira la publicación y publica otra.')
+        s = PostEditSerializer(data=request.data, partial=True)
+        s.is_valid(raise_exception=True)
+        services.update_post(request.user, pk, dict(s.validated_data))
+        return Response(created_post_view(get_object_or_404(Post, pk=pk)))
 
 
 class PostCancel(APIView):
@@ -198,7 +220,8 @@ class MySessions(APIView):
         pending = payment_pending_ids([s.pk for s in sessions], request.user)  # sin pago, sin calendario ni chat
         past = [s for s in sessions if s.status != TutoringSession.Status.SCHEDULED]
         timelines = user_timeline.timelines_for_sessions(past, request.user) if past else {}
-        context = {'request': request, 'posts': posts, 'payment_pending': pending, 'timelines': timelines}
+        context = {'request': request, 'posts': posts, 'payment_pending': pending, 'timelines': timelines,
+                   'attendance': attendance.reports_by_session(s.pk for s in sessions)}
         return Response(SessionViewSerializer(sessions, many=True, context=context).data)
 
 
@@ -228,6 +251,38 @@ class SessionConfirm(APIView):
     def post(self, request, pk):
         lifecycle.confirm_session(request.user, pk)
         return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class SessionAttendance(APIView):
+    """POST /sessions/<id>/attendance/ {account_id, attended} — digo si la otra parte asistió (HU-21)."""
+
+    def post(self, request, pk):
+        try:
+            attendee_id = int(request.data.get('account_id'))
+        except (TypeError, ValueError):
+            raise DomainError('INVALID', 'Falta decir por quién respondes.') from None
+        attended = request.data.get('attended')
+        if not isinstance(attended, bool):
+            raise DomainError('INVALID', 'Responde si asistió o no.')
+        attendance.report_attendance(request.user, pk, attendee_id, attended)
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class AttendanceAppealCreate(APIView):
+    """POST /attendance/reports/<id>/appeal/ {text} — apelo una marca «no asistió» que se hizo sobre mí (issue #93)."""
+    permission_classes = [permissions.IsAuthenticated]
+
+    def post(self, request, pk):
+        attendance.appeal_absence(request.user, pk, request.data.get('text'))
+        return Response(status=status.HTTP_201_CREATED)
+
+
+class MyAttendance(APIView):
+    """GET /attendance/mine/ — mis inasistencias recientes y si puedo agendar tutorías nuevas (RF-34)."""
+    permission_classes = [permissions.IsAuthenticated]
+
+    def get(self, request):
+        return Response(attendance.standing(request.user.pk))
 
 
 class SessionMessages(APIView):

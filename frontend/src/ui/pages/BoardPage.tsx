@@ -1,11 +1,14 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type CSSProperties } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useRepositories } from '@/application/RepositoriesContext';
 import { useAsync } from '@/application/useAsync';
 import { useCatalog } from '@/application/useCatalog';
 import type { Modality, PostFilters, PostType } from '@/domain/types';
+import { PAGE_SIZE, pageCount, parsePage } from '@/domain/pagination';
 import { Flyer } from '@/ui/components/Flyer';
 import { Button, ButtonLink, Segmented } from '@/ui/components/controls';
+import { LoadError } from '@/ui/components/LoadError';
+import { Pager } from '@/ui/components/Pager';
 import s from './BoardPage.module.css';
 
 type TypeFilter = 'ALL' | PostType;
@@ -24,8 +27,9 @@ export function BoardPage() {
     modality: (params.get('modalidad') as Modality | null) ?? undefined,
     text: params.get('q') ?? undefined,
   };
+  const page = parsePage(params.get('pagina'));
   const key = params.toString();
-  const { data, loading, error, reload } = useAsync(() => posts.list(filters), [posts, key]);
+  const { data, loading, error, reload } = useAsync(() => posts.listPage(filters, page, PAGE_SIZE), [posts, key]);
 
   // El texto se escribe libre y se aplica con una pequeña pausa.
   const [text, setText] = useState(filters.text ?? '');
@@ -40,8 +44,18 @@ export function BoardPage() {
       const next = new URLSearchParams(prev);
       if (value) next.set(name, value); else next.delete(name);
       if (name === 'area') next.delete('materia');
+      // Un filtro nuevo vuelve a la primera página. Repetir el mismo valor no (el texto se aplica con una pausa).
+      if (name !== 'pagina' && prev.get(name) !== value) next.delete('pagina');
       return next;
     }, { replace: true });
+  }
+
+  function goToPage(n: number) {
+    setParams((prev) => {
+      const next = new URLSearchParams(prev);
+      if (n <= 1) next.delete('pagina'); else next.set('pagina', String(n));
+      return next;
+    });
   }
 
   const typeValue: TypeFilter = filters.type ?? 'ALL';
@@ -52,9 +66,12 @@ export function BoardPage() {
     <div className="container">
       <header className={s.head}>
         <h1 className={s.title}>Cartelera</h1>
-        <p className={s.sub}>
-          {loading && !data ? 'Cargando publicaciones…' : `${data?.length ?? 0} publicaciones abiertas`}
-        </p>
+        {/* Si la API falla no hay un número que mostrar: "0 publicaciones" haría creer que no hay ninguna. */}
+        {error ? null : (
+          <p className={s.sub}>
+            {loading && !data ? 'Cargando publicaciones…' : `${data?.count ?? 0} publicaciones abiertas`}
+          </p>
+        )}
       </header>
 
       <div className={s.filters} role="search" aria-label="Filtrar la cartelera">
@@ -97,12 +114,8 @@ export function BoardPage() {
       </div>
 
       {error ? (
-        <div className={s.empty}>
-          <h2>No pudimos cargar la cartelera.</h2>
-          <p>Revisa tu conexión y vuelve a intentarlo.</p>
-          <Button onClick={reload}>Reintentar</Button>
-        </div>
-      ) : data && data.length === 0 ? (
+        <LoadError title="No pudimos cargar la cartelera." error={error} onRetry={reload} retrying={loading} />
+      ) : data && data.count === 0 ? (
         <div className={s.empty}>
           <h2>Nada clavado con esos filtros.</h2>
           <p>Quita algún filtro o publica tú lo que buscas: los tutores revisan la cartelera a diario.</p>
@@ -111,12 +124,25 @@ export function BoardPage() {
             <ButtonLink to="/publicar" tone="primary">Publicar una solicitud</ButtonLink>
           </div>
         </div>
+      ) : data && data.results.length === 0 ? (
+        <div className={s.empty}>
+          <h2>Esta página ya no tiene publicaciones.</h2>
+          <p>Alguien tomó o quitó las últimas que había aquí. Vuelve a la primera página.</p>
+          <div className={s.emptyActions}>
+            <Button tone="ghost" onClick={() => goToPage(1)}>Ir a la primera página</Button>
+          </div>
+        </div>
       ) : (
-        <ul className={s.wall} aria-busy={loading}>
-          {data?.map((p) => (
-            <li key={p.id}><Flyer post={p} /></li>
-          ))}
-        </ul>
+        <>
+          <ul className={s.wall} aria-busy={loading}>
+            {data?.results.map((p, i) => (
+              <li key={p.id} className="rise" style={{ '--delay': `${Math.min(i, 8) * 50}ms` } as CSSProperties}>
+                <Flyer post={p} />
+              </li>
+            ))}
+          </ul>
+          {data ? <Pager page={data.page} pages={pageCount(data.count, data.pageSize)} label="Páginas de la cartelera" onPage={goToPage} /> : null}
+        </>
       )}
     </div>
   );

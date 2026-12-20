@@ -7,7 +7,7 @@ from accounts import audit
 from accounts.models import Account, AdminAuditLog
 from config.cache import invalidate_public
 from config.errors import DomainError
-from tutoring import lifecycle
+from tutoring import attendance, lifecycle
 from tutoring.chat import mask_sensitive
 from tutoring.models import SessionParticipant, TutoringSession
 
@@ -29,6 +29,9 @@ def create_review(actor: Account, session_id: int, rating, comment: str = '') ->
         raise DomainError('NOT_LEARNER', 'Solo quien recibió la tutoría puede reseñar al tutor.', status.HTTP_403_FORBIDDEN)
     if session.status != TutoringSession.Status.COMPLETED:
         raise DomainError('NOT_COMPLETED', 'Podrás calificar cuando la tutoría se haya realizado.', status.HTTP_409_CONFLICT)
+    if attendance.was_absent(session.pk, actor.pk):  # HU-21: no se califica una clase a la que no se fue
+        raise DomainError('ABSENT', 'Quedó registrado que no asististe a esta tutoría, así que no puedes calificarla.',
+                          status.HTTP_409_CONFLICT)
     if isinstance(rating, bool) or not isinstance(rating, int) or not 1 <= rating <= 5:
         raise DomainError('INVALID_RATING', 'La calificación debe ser un número entero de 1 a 5.')
     comment = (comment or '').strip()

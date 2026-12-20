@@ -8,6 +8,9 @@ import { DomainError } from '@/domain/rules';
 const ACCESS = 'ih-access';
 const REFRESH = 'ih-refresh';
 
+const NETWORK_MESSAGE = 'No pudimos conectarnos con el servidor. Revisa tu conexión e intenta de nuevo.';
+const SERVER_MESSAGE = 'El servidor tuvo un problema. Intenta de nuevo en un momento.';
+
 const camel = (s: string) => s.replace(/_([a-z])/g, (_, c: string) => c.toUpperCase());
 export const snake = (s: string) => s.replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`);
 
@@ -53,30 +56,40 @@ export function createHttpClient(baseUrl: string) {
     const headers: Record<string, string> = isForm ? {} : { 'Content-Type': 'application/json' };
     if (tokens.access) headers.Authorization = `Bearer ${tokens.access}`;
     const payload = body === undefined ? undefined : isForm ? body : JSON.stringify(mapKeys(body, snake));
-    const res = await fetch(`${baseUrl}${path}`, { method, headers, body: payload });
-    if (res.status === 401 && retry && (await refreshAccess())) return send(method, path, body, false);
+    let res: Response;
+    try {
+      res = await fetch(`${baseUrl}${path}`, { method, headers, body: payload });
+    } catch {
+      // Sin red, servidor caído o bloqueo del navegador: fetch no da una respuesta que leer.
+      throw new DomainError('NETWORK', NETWORK_MESSAGE);
+    }
+    if (res.status === 401 && retry && (await refreshAccess().catch(() => false))) return send(method, path, body, false);
     return res;
+  }
+
+  /** Error del backend ({ code, detail }, ver backend/config/errors.py) con un texto claro si no trae detalle. */
+  async function failure(res: Response, fallback: string): Promise<DomainError> {
+    const err = (await res.json().catch(() => ({}))) as { code?: string; detail?: string };
+    const detail = err.detail ?? (res.status >= 500 ? SERVER_MESSAGE : fallback);
+    // Un 404 sin código propio es "no existe" (backends anteriores respondían code "ERROR"):
+    // las páginas lo tratan distinto de un fallo de red o del servidor.
+    const generic = !err.code || err.code === 'ERROR';
+    const code = res.status === 404 && generic ? 'NOT_FOUND' : err.code ?? `HTTP_${res.status}`;
+    return new DomainError(code, detail);
   }
 
   async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
     const res = await send(method, path, body);
     if (res.status === 204) return undefined as T;
+    if (!res.ok) throw await failure(res, 'No pudimos completar la acción. Intenta de nuevo.');
     const data = await res.json().catch(() => ({}));
-    if (!res.ok) {
-      // Formato de error del backend (backend/config/errors.py): { code, detail }
-      const err = data as { code?: string; detail?: string };
-      throw new DomainError(err.code ?? `HTTP_${res.status}`, err.detail ?? 'No pudimos completar la acción. Intenta de nuevo.');
-    }
     return mapKeys(data, camel) as T;
   }
 
   /** Archivo binario (por ejemplo, una evidencia de pago). Va con el token: no es un enlace público. */
   async function blob(path: string): Promise<Blob> {
     const res = await send('GET', path);
-    if (!res.ok) {
-      const err = (await res.json().catch(() => ({}))) as { code?: string; detail?: string };
-      throw new DomainError(err.code ?? `HTTP_${res.status}`, err.detail ?? 'No pudimos descargar el archivo.');
-    }
+    if (!res.ok) throw await failure(res, 'No pudimos descargar el archivo.');
     return res.blob();
   }
 

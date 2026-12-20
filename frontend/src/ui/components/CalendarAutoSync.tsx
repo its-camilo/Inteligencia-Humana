@@ -1,3 +1,4 @@
+import { Link } from 'react-router-dom';
 import type { CalendarAutoSync as AutoSyncState } from '@/application/useCalendarAutoSync';
 import { Button, Notice } from './controls';
 import s from './CalendarAutoSync.module.css';
@@ -9,24 +10,35 @@ import s from './CalendarAutoSync.module.css';
 export function CalendarAutoSync({ state }: { state: AutoSyncState }) {
   if (!state.active) return null;
 
-  const pending = state.plan.create.length + state.plan.remove.length;
-  const hasNotice = state.busy || state.needsPermission || state.summary || state.errors.length > 0;
+  const hasNotice = state.busy || state.needsPermission || state.summary || state.errors.length > 0 || state.credentialBroken
+    || state.permissionError;
   if (!hasNotice) return null;
 
   return (
     <section className={s.panel} aria-label="Sincronización con Google Calendar" aria-live="polite">
       {state.busy ? <p className={s.hint}>Sincronizando con Google Calendar…</p> : null}
 
+      {state.credentialBroken ? (
+        <Notice tone="error">
+          Google Calendar dejó de aceptar el permiso de tu cuenta: tus tutorías no se están sincronizando.{' '}
+          <Link to="/mis-tutorias">Reconéctalo en Mis tutorías</Link>.
+        </Notice>
+      ) : null}
+
       {state.needsPermission ? (
         <Notice>
           <span className={s.actions}>
-            {pending === 1 ? 'Falta 1 tutoría por sincronizar con Google Calendar.' : `Faltan ${pending} tutorías por sincronizar con Google Calendar.`}
-            <Button size="small" tone="primary" disabled={state.busy} onClick={() => void state.reconnect()}>
+            {state.pending === 1 ? 'Falta 1 tutoría por sincronizar con Google Calendar.' : `Faltan ${state.pending} tutorías por sincronizar con Google Calendar.`}
+            <Button size="small" tone="primary" disabled={state.busy} onClick={() => void state.resync()}>
               Dar permiso a Google Calendar
             </Button>
           </span>
           {state.permissionError ? <p className={s.hint}>{state.permissionError}</p> : null}
         </Notice>
+      ) : null}
+
+      {state.permissionError && !state.needsPermission ? (
+        <Notice tone="error">{state.permissionError}</Notice>
       ) : null}
 
       {state.summary ? <Notice tone="success">{state.summary}</Notice> : null}

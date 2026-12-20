@@ -5,9 +5,9 @@ Documentación oficial usada:
   firma = SHA256(<referencia><monto en centavos><moneda>[<expiración>]<secreto de integridad>)
 - Eventos y su firma: https://docs.wompi.co/en/docs/colombia/eventos/
   checksum = SHA256(<valores de signature.properties, en ese orden><timestamp><secreto de eventos>)
-- Reembolsos V2: https://docs.wompi.co/en/docs/colombia/reembolsos-sandbox/  (POST /v1/refunds, llave privada)
 
 Las llaves salen de variables de entorno (config/settings.py). Sin ellas, los pagos quedan apagados.
+La API de Reembolsos ya no se llama: las devoluciones las hace la administración por fuera (ver services.py).
 """
 import hashlib
 import hmac
@@ -23,7 +23,15 @@ TIMEOUT_SECONDS = 10
 
 
 class WompiError(Exception):
-    """Wompi no aceptó la operación o no respondió."""
+    """Wompi no aceptó la operación o no respondió.
+
+    `rejected=True` solo si Wompi no hizo la operación con certeza (4xx, sin llave, conexión que nunca se abrió).
+    Un 5xx o un timeout de lectura dejan la duda: la operación pudo hacerse.
+    """
+
+    def __init__(self, message: str, *, rejected: bool = True):
+        super().__init__(message)
+        self.rejected = rejected
 
 
 # Cada llave de Wompi lleva el entorno en el prefijo. Mezclar entornos (p. ej. llave pública de pruebas
@@ -116,24 +124,14 @@ def verify_event(event: dict, secret: str, header_checksum: str = '') -> bool:
     return hmac.compare_digest(expected.lower(), received.lower())
 
 
-def create_refund(*, transaction_id: str, amount_in_cents: int, reason: str, reference: str) -> dict:
-    """Pide el reembolso total de una transacción aprobada. Devuelve `data` de la respuesta de Wompi."""
-    if not settings.WOMPI_PRIVATE_KEY:
-        raise WompiError('Falta la llave privada de Wompi.')
-    try:
-        r = requests.post(
-            f'{api_base()}/refunds', timeout=TIMEOUT_SECONDS,
-            headers={'Authorization': f'Bearer {settings.WOMPI_PRIVATE_KEY}'},
-            json={'transaction_id': transaction_id, 'amount_in_cents': amount_in_cents,
-                  'reason': reason, 'reference': reference})
-    except requests.RequestException as e:
-        raise WompiError(f'Wompi no respondió: {type(e).__name__}')
-    if r.status_code not in (200, 201):
-        raise WompiError(f'Wompi respondió {r.status_code}.')
-    try:
-        return r.json()['data']
-    except (ValueError, KeyError):
-        raise WompiError('Respuesta de Wompi no válida.')
+def redact(text: str) -> str:
+    """Quita de un texto cualquier llave o secreto configurado. Por si Wompi los repite en un mensaje de error."""
+    for name in ('WOMPI_PRIVATE_KEY', 'WOMPI_INTEGRITY_SECRET', 'WOMPI_EVENTS_SECRET',
+                 'WOMPI_PAYOUTS_API_KEY', 'WOMPI_PAYOUTS_EVENTS_SECRET'):
+        secret = getattr(settings, name, '')
+        if secret:
+            text = text.replace(secret, '[oculto]')
+    return text
 
 
 TRANSACTION_ID = re.compile(r'^[A-Za-z0-9_-]{1,60}$')

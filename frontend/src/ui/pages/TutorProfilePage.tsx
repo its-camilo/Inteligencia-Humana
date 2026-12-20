@@ -4,10 +4,13 @@ import { useRepositories } from '@/application/RepositoriesContext';
 import { useSession } from '@/application/SessionContext';
 import { useAction, useAsync } from '@/application/useAsync';
 import { useCatalog } from '@/application/useCatalog';
-import { PRICE_MAX, PRICE_MIN, formatPesosLimit, validateDirectRequest, type DirectRequestDraft, type DraftErrors } from '@/domain/rules';
+import {
+  PRICE_MAX, PRICE_MIN, formatPesosLimit, isNotFound, validateDirectRequest, type DirectRequestDraft, type DraftErrors,
+} from '@/domain/rules';
 import type { AvailabilitySlot, TutorCard } from '@/domain/types';
 import { Avatar, Button, ButtonLink, Notice, Segmented, SelectField, TextArea, TextField } from '@/ui/components/controls';
 import { FollowButton } from '@/ui/components/FollowButton';
+import { LoadError } from '@/ui/components/LoadError';
 import { RatingSummary } from '@/ui/components/Rating';
 import { TutorReviewsList } from '@/ui/components/TutorReviewsList';
 import { academicLine, formatSlot, tutoringsDone } from '@/ui/lib/format';
@@ -24,11 +27,21 @@ export function TutorProfilePage() {
   const { account } = useSession();
   const tutor = useAsync(() => profiles.publicAccount(id), [profiles, id]);
 
-  if (tutor.error) {
+  if (tutor.error && isNotFound(tutor.error)) {
     return (
       <div className={`container ${s.page}`}>
         <h1 className={s.title}>No encontramos a este tutor.</h1>
         <ButtonLink to="/tutores">Ver todos los tutores</ButtonLink>
+      </div>
+    );
+  }
+  if (tutor.error) {
+    return (
+      <div className="container">
+        <LoadError level={1} title="No pudimos cargar este perfil." error={tutor.error}
+          onRetry={tutor.reload} retrying={tutor.loading}>
+          <ButtonLink to="/tutores" tone="ghost">Ver todos los tutores</ButtonLink>
+        </LoadError>
       </div>
     );
   }

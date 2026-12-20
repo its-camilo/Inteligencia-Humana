@@ -1,6 +1,7 @@
 import { useId, useState, type FormEvent } from 'react';
 import { useRepositories } from '@/application/RepositoriesContext';
 import { useAction } from '@/application/useAsync';
+import { canReview } from '@/domain/sessionAccess';
 import type { MyReview, SessionView } from '@/domain/types';
 import { Button, Notice, TextArea } from '@/ui/components/controls';
 import { ratingLine, starsText } from '@/ui/lib/format';
@@ -53,7 +54,8 @@ export function ReviewBox({ session, onDone }: { session: SessionView; onDone():
   const [saved, setSaved] = useState<MyReview | null>(null);
   const mine = session.myReview ?? saved;
 
-  if (session.status !== 'COMPLETED' || session.myRole !== 'LEARNER') return null;
+  // Solo el aprendiz de una tutoría realizada, y no si quedó registrado como ausente (HU-21).
+  if (!canReview(session)) return null;
 
   if (mine) {
     return (

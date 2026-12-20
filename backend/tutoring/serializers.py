@@ -6,6 +6,8 @@ from catalog.serializers import CategorySerializer, SubjectSerializer
 from payments.guard import payment_pending_ids
 from reviews.serializers import MyReviewSerializer
 
+from . import attendance
+from .attendance import window_closes_at
 from .limits import CAPACITY_MAX, CAPACITY_MIN, PRICE_MAX, validate_publish_price
 from .models import (Post, PostResponse, SessionMessage, SessionParticipant, TutoringSession, WaitlistEntry)
 
@@ -18,7 +20,7 @@ def _money(n: int) -> str:
 class PostInputSerializer(serializers.ModelSerializer):
     """Lo que llega al publicar (BR-03: todos estos campos son obligatorios).
 
-    Precio: 0 (gratuita) o entre 2.000 y 500.000 COP, total de la sesión. Cupo: de 1 a 40 en una oferta.
+    Precio: 0 (gratuita) o entre 15.000 y 500.000 COP, total de la sesión. Cupo: de 1 a 40 en una oferta.
     Estos límites solo se revisan al recibir datos nuevos: lo que ya está guardado se sigue leyendo.
     """
     subject_id = serializers.PrimaryKeyRelatedField(source='subject', queryset=Subject.objects.all())
@@ -56,6 +58,20 @@ class PostInputSerializer(serializers.ModelSerializer):
                 },
             },
         }
+
+
+class PostEditSerializer(PostInputSerializer):
+    """Lo que se puede cambiar de una publicación ya creada (issue #93, punto 6). Todo es opcional (PATCH).
+
+    El rango del precio no se revisa aquí: `services.update_post` lo revisa solo si el precio cambia, para que una
+    publicación guardada antes de un cambio de mínimo se pueda editar sin tocar el precio.
+    """
+
+    class Meta(PostInputSerializer.Meta):
+        fields = ['subject_id', 'title', 'description', 'place', 'price', 'capacity', 'starts_at', 'ends_at']
+
+    def validate_price(self, value: int) -> int:
+        return value
 
 
 class DirectRequestInputSerializer(PostInputSerializer):
@@ -140,12 +156,49 @@ class SessionViewSerializer(serializers.ModelSerializer):
     my_review = serializers.SerializerMethodField()
     payment_required = serializers.SerializerMethodField()
     timeline = serializers.SerializerMethodField()
+    my_attendance = serializers.SerializerMethodField()
+    attendance_closes_at = serializers.SerializerMethodField()
+    my_absence_appeals = serializers.SerializerMethodField()
 
     class Meta:
         model = TutoringSession
         fields = ['id', 'post_id', 'participants', 'place_or_link', 'status', 'created_at',
                   'completed_at', 'completion', 'post', 'counterparts', 'my_role', 'i_confirmed',
-                  'my_review', 'payment_required', 'timeline']
+                  'my_review', 'payment_required', 'timeline', 'my_attendance', 'attendance_closes_at',
+                  'my_absence_appeals']
+
+    def _attendance(self, obj) -> list:
+        """Registros de asistencia de esta tutoría (la vista los trae todos en una consulta)."""
+        by_session = self.context.get('attendance')
+        if by_session is None:
+            return list(obj.attendance_reports.all())
+        return by_session.get(obj.pk, [])
+
+    def get_my_attendance(self, obj) -> bool | None:
+        """Lo que dijeron de mí: True si alguien dijo que asistí, False si solo dijeron que no, None si nadie respondió."""
+        about_me = [r.attended for r in self._attendance(obj) if r.attendee_id == self.context['request'].user.pk]
+        return any(about_me) if about_me else None
+
+    def get_my_absence_appeals(self, obj) -> list:
+        """Marcas «no asistió» que me pusieron en esta tutoría, con su apelación (issue #93, punto 2)."""
+        me = self.context['request'].user
+        rows = []
+        for report in self._attendance(obj):
+            if report.attendee_id != me.pk or report.attended:
+                continue
+            appeal = attendance.appeal_of(report)
+            rows.append({
+                'report_id': str(report.pk),
+                'appeal_status': appeal.status if appeal else None,
+                'appeal_text': appeal.text if appeal else '',
+                'can_appeal': attendance.can_appeal(report, me),
+                'appeal_closes_at': serializers.DateTimeField().to_representation(attendance.appeal_closes_at(report)),
+            })
+        return rows
+
+    def get_attendance_closes_at(self, obj):
+        """Hasta cuándo se puede responder por la asistencia (HU-21). Se abre a la hora de inicio."""
+        return serializers.DateTimeField().to_representation(window_closes_at(self.context['posts'][obj.post_id]))
 
     def get_timeline(self, obj):
         timelines = self.context.get('timelines') or {}
@@ -184,8 +237,11 @@ class SessionViewSerializer(serializers.ModelSerializer):
         others = [p for p in obj.participants.all() if p.account_id != me.account_id
                   and (me.role == SessionParticipant.Role.TUTOR or p.role == SessionParticipant.Role.TUTOR)]
         scheduled = obj.status == TutoringSession.Status.SCHEDULED
+        # Lo que yo respondí de la asistencia de cada uno (None si todavía no respondí).
+        mine = {r.attendee_id: r.attended for r in self._attendance(obj) if r.reporter_id == me.account_id}
         # El teléfono solo aparece en tutorías programadas (confirmadas), nunca en las realizadas o canceladas.
         return [{**PublicAccountSerializer(p.account).data, 'institutional_email': p.account.email,
+                 'attended': mine.get(p.account_id),
                  **({'phone': p.account.phone} if scheduled else {})} for p in others]
 
 

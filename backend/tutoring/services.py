@@ -20,9 +20,10 @@ from accounts.models import Account, TutorProfile
 from config.cache import invalidates_public
 from config.errors import DomainError
 
-from . import lifecycle, signals
+from . import attendance, lifecycle, signals
 from .limits import (
-    APPLY_DEADLINE_MINUTES, CANCEL_DEADLINE_MINUTES, CAPACITY_MAX, check_publish_limits,
+    APPLY_DEADLINE_MINUTES, CANCEL_DEADLINE_MINUTES, CAPACITY_MAX, check_capacity, check_publish_limits,
+    validate_publish_price,
 )
 from .models import Post, PostResponse, SessionParticipant, TutoringSession, WaitlistEntry
 
@@ -93,6 +94,7 @@ def validate_post(data: dict) -> None:
 
 @invalidates_public
 def create_post(author: Account, data: dict) -> Post:
+    attendance.assert_can_schedule(author)  # RF-34
     validate_post(data)
     check_publish_limits(data['price'], data.get('capacity', 1))
     if data['type'] == Post.Type.OFFER and not author.is_active_tutor:
@@ -102,10 +104,75 @@ def create_post(author: Account, data: dict) -> Post:
     return Post.objects.create(author=author, **data)
 
 
+# Issue #93, punto 6. Qué se puede cambiar de una publicación (frontend: domain/postEdit.ts, mismos nombres).
+# Título, descripción, lugar y materia: siempre. Precio, horario y cupo: solo si nadie se inscribió ni pagó.
+# El tipo y la modalidad no se cambian nunca.
+EDIT_ALWAYS = ('subject', 'title', 'description', 'place')
+EDIT_WITHOUT_ENROLLMENTS = ('price', 'starts_at', 'ends_at', 'capacity')
+EDIT_LABELS = {'price': 'el precio', 'starts_at': 'la fecha y hora de inicio', 'ends_at': 'la hora de fin',
+               'capacity': 'el cupo'}
+
+
+def has_enrollments(post: Post) -> bool:
+    """Hay inscritos o pagos: alguien tiene un cupo, una tutoría agendada o un pago (aprobado o en curso)."""
+    return (post.responses.filter(status__in=[PENDING, ACCEPTED]).exists()
+            or post.sessions.filter(status__in=[TutoringSession.Status.SCHEDULED, TutoringSession.Status.COMPLETED]).exists()
+            or post.payments.exists())
+
+
+@invalidates_public
+@transaction.atomic
+def update_post(actor: Account, post_id: int, changes: dict) -> Post:
+    """Edita una publicación con las reglas de `EDIT_*`. `changes` solo trae los campos que se quieren cambiar."""
+    post = Post.objects.select_for_update().select_related('subject').get(pk=post_id)
+    if post.author_id != actor.pk:
+        raise DomainError('FORBIDDEN', 'Solo quien publicó puede editarla.', status.HTTP_403_FORBIDDEN)
+    if post.status not in (Post.Status.OPEN, Post.Status.FULL):
+        raise DomainError('STATE', 'Esta publicación ya no se puede editar.', status.HTTP_409_CONFLICT)
+    now = timezone.now()
+    if post.starts_at <= now:
+        raise DomainError('STATE', 'La clase ya empezó: no se puede editar.', status.HTTP_409_CONFLICT)
+    if post.starts_at - now < CANCEL_DEADLINE:
+        raise DomainError('EDIT_CLOSED', 'Con menos de 15 minutos para el inicio ya no se puede editar.',
+                          status.HTTP_409_CONFLICT)
+
+    if post.type == Post.Type.REQUEST:
+        changes = {k: v for k, v in changes.items() if k != 'capacity'}  # una solicitud siempre es para una persona
+    locked = [f for f in EDIT_WITHOUT_ENROLLMENTS if f in changes and changes[f] != getattr(post, f)]
+    if locked and has_enrollments(post):
+        names = ', '.join(EDIT_LABELS[f] for f in locked)
+        raise DomainError(
+            'LOCKED',
+            f'Ya hay inscritos o pagos en esta publicación, así que no se puede cambiar {names}. '
+            'Sí puedes cambiar el título, la descripción, el lugar y la materia. Para cambiar el horario, el precio '
+            'o el cupo, retírala y publícala de nuevo; los pagos se revisan con la administración.',
+            status.HTTP_409_CONFLICT)
+
+    merged = {'type': post.type, 'modality': post.modality, 'subject': post.subject, 'title': post.title,
+              'description': post.description, 'place': post.place, 'price': post.price, 'capacity': post.capacity,
+              'starts_at': post.starts_at, 'ends_at': post.ends_at, **changes}
+    if merged['modality'] == Post.Modality.VIRTUAL:
+        merged['place'] = ''
+    validate_post(merged)
+    # Solo se revisa lo que cambia: una publicación ya guardada (p. ej. de $2.000) se puede editar sin tocar el precio.
+    if 'price' in changes and changes['price'] != post.price:
+        validate_publish_price(merged['price'])
+    if 'capacity' in changes and changes['capacity'] != post.capacity:
+        check_capacity(merged['capacity'])
+    for field in (*EDIT_ALWAYS, *EDIT_WITHOUT_ENROLLMENTS):
+        if field in changes:
+            setattr(post, field, merged[field])
+    if merged['modality'] == Post.Modality.VIRTUAL:
+        post.place = ''
+    post.save(update_fields=['subject', 'title', 'description', 'place', 'price', 'capacity', 'starts_at', 'ends_at'])
+    return post
+
+
 @invalidates_public
 @transaction.atomic
 def create_direct_request(author: Account, tutor: Account, data: dict) -> Post:
     """HU-08: pedirle la tutoría a un tutor concreto, dentro de su disponibilidad."""
+    attendance.assert_can_schedule(author)  # RF-34
     data = {**data, 'type': Post.Type.REQUEST, 'capacity': 1}
     validate_post(data)
     check_publish_limits(data['price'], 1)
@@ -189,6 +256,7 @@ def respond(actor: Account, post_id: int, message: str, *, charge: bool = True) 
         raise DomainError('OWN_POST', 'Es tu publicación.')  # BR-08
     if post.status != Post.Status.OPEN or post.target_tutor_id:
         raise DomainError('CLOSED', 'Esta publicación ya no recibe respuestas.')
+    attendance.assert_can_schedule(actor)  # RF-34
     assert_apply_open(post)
     if offer_author_rejected(post):
         raise DomainError('CLOSED', 'Esta publicación ya no recibe respuestas.')
@@ -240,6 +308,12 @@ def seat_blocker(post: Post, learner: Account, response: PostResponse | None = N
     Solicitud: `response` es la postulación o aceptación del tutor, y la persona que paga es quien la pidió.
     """
     now = timezone.now()
+    blocked = attendance.schedule_blocker(learner)  # RF-34: quien paga es quien toma el cupo o pidió la tutoría
+    if blocked is None and response is not None and response.responder_id != learner.pk:
+        # Solicitud: el tutor elegido pudo quedar bloqueado después de postularse.
+        blocked = attendance.schedule_blocker(response.responder, _first_name(response.responder))
+    if blocked:
+        return blocked
     if post.status in (Post.Status.CANCELLED, Post.Status.EXPIRED, Post.Status.DECLINED):
         return DomainError('CLOSED', 'Esta publicación ya no recibe respuestas.', status.HTTP_409_CONFLICT)
     try:
@@ -379,6 +453,9 @@ def accept(actor: Account, response_id: int) -> PostResponse:
         raise DomainError('FORBIDDEN', 'Solo quien publicó puede elegir.', status.HTTP_403_FORBIDDEN)
     if post.status != Post.Status.OPEN or response.status != PENDING:
         raise DomainError('STATE', 'Esta postulación ya no se puede aceptar.')
+    attendance.assert_can_schedule(actor)  # RF-34
+    # La otra parte se revisó al postularse, pero pudo quedar bloqueada mientras esperaba.
+    attendance.assert_can_schedule(response.responder, _first_name(response.responder))
     if post.starts_at <= timezone.now():
         raise DomainError('EXPIRED', 'La hora de esta solicitud ya pasó: no se puede aceptar.')
     assert_apply_window(post)
@@ -407,6 +484,8 @@ def answer_direct_request(tutor: Account, post_id: int, accepted: bool, *, charg
         raise DomainError('STATE', 'Esta solicitud ya fue respondida o venció.')
     now = timezone.now()
     if accepted:
+        attendance.assert_can_schedule(tutor)  # RF-34: rechazar sí se puede
+        attendance.assert_can_schedule(post.author, _first_name(post.author))  # pudo quedar bloqueado al esperar
         if post.starts_at <= now:
             raise DomainError('EXPIRED', 'La hora de esta solicitud ya pasó: no se puede aceptar.')
         assert_apply_window(post)

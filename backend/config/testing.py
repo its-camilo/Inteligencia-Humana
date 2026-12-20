@@ -4,6 +4,7 @@ Crean los datos por los mismos servicios que usa la API, así las pruebas no se 
 """
 import uuid
 from datetime import timedelta
+from unittest import mock
 
 from django.utils import timezone
 
@@ -44,12 +45,18 @@ def in_days(days: float, hour: int = 10):
 
 
 def offer(author: Account, subj=None, days=3, hour=10, hours=1, capacity=1, price=0, **extra) -> Post:
-    """Oferta gratuita por defecto: así se agenda al instante. Con precio, el cupo se confirma solo al aprobarse el pago."""
+    """Oferta gratuita por defecto: así se agenda al instante. Con precio, el cupo se confirma solo al aprobarse el pago.
+
+    Los precios de prueba no siempre cumplen el mínimo pagado: muchas pruebas miden cifras con precios de $8.000 o
+    $12.000. Por eso solo se salta la revisión de rango de precio aquí. El mínimo se prueba en
+    tutoring/test_limits_and_rejected_offers.py, por la API y por el servicio.
+    """
     start = in_days(days, hour)
     data = {'type': Post.Type.OFFER, 'subject': subj or subject(), 'title': 'Clase de prueba', 'description': '',
             'modality': Post.Modality.VIRTUAL, 'place': '', 'price': price, 'capacity': capacity,
             'starts_at': start, 'ends_at': start + timedelta(hours=hours), **extra}
-    return services.create_post(author, data)
+    with mock.patch('tutoring.limits.validate_publish_price'):
+        return services.create_post(author, data)
 
 
 def scheduled_session(tutor_acc: Account, learner: Account, days=3, hour=10, price=10000, paid=True) -> TutoringSession:

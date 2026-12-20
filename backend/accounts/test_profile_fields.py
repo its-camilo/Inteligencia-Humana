@@ -53,12 +53,29 @@ class ProfileFieldsTests(APITestCase):
                 self.assertEqual(r.status_code, 400)
                 self.assertEqual(r.data['code'], 'INVALID')
 
-    def test_phone_and_program_can_be_cleared(self):
+    def test_phone_is_required_when_saving(self):
+        self.patch({'phone': PHONE})
+        for value in ('', '   '):
+            with self.subTest(phone=value):
+                r = self.patch({'phone': value})
+                self.assertEqual(r.status_code, 400)
+                self.assertEqual(r.data['code'], 'INVALID')
+                self.assertIn('Escribe tu teléfono', r.data['detail'])
+        self.me.refresh_from_db()
+        self.assertEqual(self.me.phone, PHONE)  # el intento vacío no borró el teléfono guardado
+
+    def test_program_can_be_cleared_and_phone_stays_required(self):
         self.patch({'phone': PHONE, 'program': 'Física'})
-        r = self.patch({'phone': '', 'program': ''})
+        r = self.patch({'phone': PHONE, 'program': ''})
         self.assertEqual(r.status_code, 200, r.data)
         self.me.refresh_from_db()
-        self.assertEqual((self.me.phone, self.me.program), ('', ''))
+        self.assertEqual((self.me.phone, self.me.program), (PHONE, ''))
+
+    def test_account_without_phone_can_still_exist_and_save_other_fields(self):
+        # Cuentas Google y seed nacen sin teléfono: el modelo lo permite; la obligación es al guardar perfil.
+        self.assertEqual(self.me.phone, '')
+        r = self.patch({'program': 'Física'})
+        self.assertEqual(r.status_code, 200, r.data)
 
     def test_own_profile_shows_phone(self):
         self.patch({'phone': PHONE})

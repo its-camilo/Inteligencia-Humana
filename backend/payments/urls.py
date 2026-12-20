@@ -9,6 +9,7 @@ urlpatterns = [
     path('payments/confirm/', views.ConfirmReturn.as_view()),
     path('payments/posts/<int:pk>/', views.PostPayments.as_view()),
     path('payments/wompi/webhook/', views.WompiWebhook.as_view()),
+    path('payments/wompi/payouts/webhook/', views.WompiPayoutsWebhook.as_view()),
     path('payments/payouts/sessions/<int:pk>/', payout_views.PayoutStatus.as_view()),
     path('payments/payouts/sessions/<int:pk>/request/', payout_views.PayoutRequestCreate.as_view()),
     path('payments/payouts/sessions/<int:pk>/opinion/', payout_views.PayoutOpinion.as_view()),
@@ -18,6 +19,5 @@ urlpatterns = [
     path('admin/payments/payouts/<int:pk>/mark-sent/', payout_views.AdminPayoutMarkSent.as_view()),
     path('admin/payments/payouts/<int:pk>/evidence/<int:evidence_id>/', payout_views.AdminPayoutEvidence.as_view()),
     path('admin/payments/refunds/', views.AdminRefunds.as_view()),
-    path('admin/payments/<int:pk>/refund/', views.AdminRefundRetry.as_view()),
     path('admin/payments/<int:pk>/mark-refunded/', views.AdminRefundMarkDone.as_view()),
 ]

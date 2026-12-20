@@ -9,6 +9,7 @@ from django.db import transaction
 from django.dispatch import receiver
 
 from tutoring import signals
+from tutoring.models import TutoringSession
 
 from . import inbox, services
 
@@ -35,21 +36,31 @@ def on_session_scheduled(sender, session_id, account_ids, **kwargs):
 
 @receiver(signals.sessions_cancelled)
 @_isolated
-def on_sessions_cancelled(sender, session_ids, **kwargs):
+def on_sessions_cancelled(sender, session_ids, exit_account_id=None, actor_id=None, **kwargs):
     for session_id in session_ids:
-        services.notify_cancelled(session_id)
+        if exit_account_id is None:
+            # Incluye a quien canceló/entregó el cupo: puede ya no ser participante (único aprendiz).
+            ids = list(TutoringSession.objects.get(pk=session_id).participants.values_list('account_id', flat=True))
+            if actor_id and actor_id not in ids:
+                ids.append(actor_id)
+            services.notify_cancelled(session_id, ids)
+        else:
+            # Cuenta que sale: el correo va a las otras personas de la tutoría, no a la cuenta que sale.
+            others = list(TutoringSession.objects.get(pk=session_id).participants.exclude(
+                account_id=exit_account_id).values_list('account_id', flat=True))
+            services.notify_cancelled(session_id, others)
 
 
 @receiver(signals.sessions_cancelled)
 @_isolated
-def inbox_sessions_cancelled(sender, session_ids, actor_id=None, **kwargs):
-    inbox.on_sessions_cancelled(session_ids, actor_id)
+def inbox_sessions_cancelled(sender, session_ids, actor_id=None, exit_account_id=None, exit_kind=None, **kwargs):
+    inbox.on_sessions_cancelled(session_ids, actor_id, exit_account_id, exit_kind)
 
 
 @receiver(signals.learner_left)
 @_isolated
 def on_learner_left(sender, session_id, account_id, **kwargs):
-    services.notify_cancelled(session_id, [account_id])  # solo a quien entregó el cupo: la tutoría sigue para los demás
+    services.notify_seat_left(session_id, account_id)  # a quien entregó y al tutor: la tutoría sigue para los demás
 
 
 @receiver(signals.learner_left)
@@ -88,3 +99,19 @@ def inbox_waitlist_promoted(sender, post_id, account_id, **kwargs):
     inbox.on_waitlist_promoted(post_id, account_id)
 
 
+@receiver(signals.attendance_appealed)
+@_isolated
+def inbox_attendance_appealed(sender, appeal_id, **kwargs):
+    inbox.on_attendance_appealed(appeal_id)
+
+
+@receiver(signals.attendance_appeal_resolved)
+@_isolated
+def inbox_attendance_appeal_resolved(sender, appeal_id, **kwargs):
+    inbox.on_attendance_appeal_resolved(appeal_id)
+
+
+@receiver(signals.paid_seat_refund_pending)
+@_isolated
+def inbox_paid_seat_refund_pending(sender, payment_id, account_id, post_id, **kwargs):
+    inbox.on_paid_seat_refund_pending(payment_id, account_id, post_id)

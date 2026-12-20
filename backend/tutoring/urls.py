@@ -17,6 +17,9 @@ urlpatterns = [
     path('sessions/<int:pk>/timeline/', views.SessionTimeline.as_view()),
     path('sessions/<int:pk>/cancel/', views.SessionCancel.as_view()),
     path('sessions/<int:pk>/confirm/', views.SessionConfirm.as_view()),
+    path('sessions/<int:pk>/attendance/', views.SessionAttendance.as_view()),
+    path('attendance/mine/', views.MyAttendance.as_view()),
+    path('attendance/reports/<int:pk>/appeal/', views.AttendanceAppealCreate.as_view()),
     path('sessions/<int:pk>/messages/', views.SessionMessages.as_view()),
     path('posts/<int:pk>/leave/', views.OfferLeave.as_view()),
     path('posts/<int:pk>/waitlist/', views.OfferWaitlist.as_view()),
@@ -26,4 +29,6 @@ urlpatterns = [
     path('admin/metrics/', admin_views.Metrics.as_view()),
     path('admin/timeline/', admin_views.Timeline.as_view()),
     path('admin/timeline/posts/', admin_views.TimelinePosts.as_view()),
+    path('admin/attendance-appeals/', admin_views.AttendanceAppealList.as_view()),
+    path('admin/attendance-appeals/<int:pk>/resolve/', admin_views.AttendanceAppealResolve.as_view()),
 ]

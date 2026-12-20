@@ -26,7 +26,7 @@ export function LoginPage() {
   const navigate = useNavigate();
   const returnTo = useReturnTo();
   const google = useAction(signInWithGoogle);
-  const asAdmin = useAction(adminSignIn ?? (async () => { throw new Error('Sin ingreso de administración.'); }));
+  const asAdmin = useAction(adminSignIn ?? (async () => { throw new Error('Sin ingreso con usuario y contraseña.'); }));
   const byEmail = useAction(emailSignIn ?? (async () => { throw new Error('Sin ingreso por correo.'); }));
   const [email, setEmail] = useState('');
   const [username, setUsername] = useState('');
@@ -52,7 +52,10 @@ export function LoginPage() {
   const onAdmin = async (e: FormEvent) => {
     e.preventDefault();
     const r = await asAdmin.run(username, password);
-    if (r.ok) navigate('/admin', { replace: true });
+    if (!r.ok) return;
+    // La cuenta de prueba entra por este mismo ingreso sin ser administradora: va a donde iba, no a /admin.
+    if (r.value.status === 'signed-in' && r.value.account.isAdmin) navigate('/admin', { replace: true });
+    else afterSignIn(r);
   };
 
   // Solo en desarrollo con datos de ejemplo: permite probar el flujo sin un ID de cliente real.
@@ -92,7 +95,7 @@ export function LoginPage() {
         ) : null}
         {adminSignIn ? (
           <details className={s.admin}>
-            <summary>Soy de la administración</summary>
+            <summary>Usuario y contraseña</summary>
             <form onSubmit={onAdmin}>
               <TextField label="Usuario" autoComplete="username" value={username}
                 onChange={(e) => setUsername(e.target.value)} required />

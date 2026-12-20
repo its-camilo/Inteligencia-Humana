@@ -60,7 +60,7 @@ class WaitlistTests(APITestCase):
     def test_requests_and_closed_posts_have_no_waitlist(self):
         request = services.create_post(self.c, {
             'type': 'REQUEST', 'subject': testing.subject(), 'title': 'Necesito ayuda', 'description': '',
-            'modality': 'VIRTUAL', 'place': '', 'price': 5000, 'capacity': 1,
+            'modality': 'VIRTUAL', 'place': '', 'price': 15000, 'capacity': 1,
             'starts_at': testing.in_days(5), 'ends_at': testing.in_days(5, 11)})
         self.assertEqual(self.join(self.a, request).data['code'], 'NOT_OFFER')
         services.cancel_post(self.tutor, self.post.pk)

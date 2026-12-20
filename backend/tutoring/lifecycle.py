@@ -63,6 +63,16 @@ def confirm_session(actor: Account, session_id: int) -> TutoringSession:
         return session  # ya está cerrada: confirmar de nuevo no hace nada
     if session.post.starts_at > timezone.now():
         raise DomainError('TOO_EARLY', 'Podrás confirmar cuando empiece la tutoría.')
+    record_confirmation(session, me)
+    return session
+
+
+def record_confirmation(session: TutoringSession, me: SessionParticipant) -> None:
+    """Anota que `me` confirmó. Con el tutor y un aprendiz confirmados, la tutoría queda COMPLETED.
+
+    Quien llama ya bloqueó la tutoría, revisó que empezó y que sigue programada.
+    También lo usa la asistencia: decir que la otra parte asistió es confirmar que la tutoría se hizo.
+    """
     if me.confirmed_at is None:
         me.confirmed_at = timezone.now()
         me.save(update_fields=['confirmed_at'])
@@ -74,4 +84,3 @@ def confirm_session(actor: Account, session_id: int) -> TutoringSession:
         session.completion = TutoringSession.Completion.CONFIRMED
         session.save(update_fields=['status', 'completed_at', 'completion'])
         invalidate_public()
-    return session

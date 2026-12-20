@@ -447,8 +447,8 @@ async function planPublish(ctx: Ctx, kind: 'offer' | 'request'): Promise<PlanRes
   if (!ctx.slots.start) return ask(ctx, '¿A qué hora empieza?');
   if (!ctx.slots.duration) return ask(ctx, '¿Cuánto dura? Por ejemplo, "1 hora" o "2 horas".');
   if (ctx.slots.price === undefined) {
-    return ask(ctx, kind === 'offer' ? '¿Cuánto cobras por persona? Gratis ($0) o entre $2.000 y $500.000 COP.'
-      : '¿Cuánto pagarías por la tutoría en total? Gratis ($0) o entre $2.000 y $500.000 COP.');
+    return ask(ctx, kind === 'offer' ? '¿Cuánto cobras por persona? Gratis ($0) o entre $15.000 y $500.000 COP.'
+      : '¿Cuánto pagarías por la tutoría en total? Gratis ($0) o entre $15.000 y $500.000 COP.');
   }
   if (ctx.slots.modality === undefined) {
     return { type: 'options', message: '¿La tutoría es virtual o presencial?', slots: ctx.slots, intent: ctx.intent,

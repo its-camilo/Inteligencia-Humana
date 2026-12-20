@@ -100,3 +100,8 @@ CAMILO_SEED_TITLES = (
     CAMILO_OFFER_TITLE, CAMILO_FREE_OFFER_TITLE, CAMILO_PAST_INTEGRAL_TITLE, CAMILO_PAST_DETERMINANTS_TITLE,
     CAMILO_REQUEST_TITLE, CAMILO_PAST_DICTIONARIES_TITLE, CAMILO_PAST_LIMITS_TITLE,
 )
+
+# Ofertas gratuitas de la cuenta prueba@unal.edu.co (ver management/commands/_demo_prueba.py).
+PRUEBA_TITLES = (
+    'Tutoría gratuita de prueba 1', 'Tutoría gratuita de prueba 2', 'Tutoría gratuita de prueba 3',
+)

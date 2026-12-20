@@ -1,8 +1,8 @@
-import { useEffect, useId, useState, type ChangeEvent, type FormEvent } from 'react';
+import { useEffect, useId, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import { useRepositories } from '@/application/RepositoriesContext';
 import { useAction, useAsync } from '@/application/useAsync';
 import type { PayoutRequestView, SessionView } from '@/domain/types';
-import { EVIDENCE_ACCEPT, PAYOUT_RULES, checkEvidenceFiles, checkSummary, isPhoto } from '@/domain/payouts';
+import { EVIDENCE_ACCEPT, PAYOUT_RULES, TUTOR_SHARE_PERCENT, checkEvidenceFiles, checkSummary, isPhoto } from '@/domain/payouts';
 import { Button, Notice } from './controls';
 import { formatCOP } from '@/ui/lib/format';
 import { formatIsoDay } from '@/ui/lib/payouts';
@@ -32,7 +32,9 @@ function PayoutStatusCard({ payout: p }: { payout: PayoutRequestView }) {
   return (
     <section className={s.box} data-status={p.status} aria-label="Solicitud de pago">
       <p className={s.status}><strong>Tu pago: {p.statusLabel}</strong></p>
-      <p className={s.hint}>Monto cobrado a los aprendices: {formatCOP(p.amount)}.</p>
+      <p className={s.hint}>
+        Monto cobrado a los aprendices: {formatCOP(p.amount)}. Recibes el {TUTOR_SHARE_PERCENT} %: {formatCOP(p.tutorAmount)}.
+      </p>
       {p.status === 'PENDING_OPINIONS' ? (
         <p className={s.hint}>Revisaremos tu solicitud cuando dejen su opinión los {p.expectedCount} aprendices que pagaron ({p.receivedCount} ya la dejaron).</p>
       ) : null}
@@ -72,7 +74,7 @@ function PayoutRequestForm({ sessionId, payingLearners, onDone }: { sessionId: s
       <p className={s.status}><strong>Pide tu pago</strong></p>
       <p className={s.hint}>
         Describe la práctica y adjunta fotos como evidencia. Cuando los {payingLearners} {payingLearners === 1 ? 'aprendiz que pagó deje' : 'aprendices que pagaron dejen'} su opinión,
-        la administración revisa la solicitud y te transfiere lo cobrado.
+        la administración revisa la solicitud y te transfiere el {TUTOR_SHARE_PERCENT} % de lo cobrado.
       </p>
       <div className={s.form}>
         <div className={s.field}>
@@ -105,23 +107,16 @@ function PayoutRequestForm({ sessionId, payingLearners, onDone }: { sessionId: s
   );
 }
 
-/** Lista de archivos elegidos, con miniatura para las fotos. Las URL de vista previa se crean y liberan aquí. */
+/** Lado de la miniatura en píxeles (el CSS la muestra a 56 px; 112 px se ve nítida en pantallas de alta densidad). */
+const THUMB_PX = 112;
+
+/** Lista de archivos elegidos, con miniatura para las fotos. */
 function SelectedFiles({ files, onRemove }: { files: File[]; onRemove(index: number): void }) {
-  const [urls, setUrls] = useState<(string | null)[]>([]);
-
-  useEffect(() => {
-    const made = files.map((f) => (isPhoto(f) ? URL.createObjectURL(f) : null));
-    setUrls(made);
-    return () => made.forEach((u) => { if (u) URL.revokeObjectURL(u); });
-  }, [files]);
-
   return (
     <ul className={s.list} aria-label="Archivos elegidos">
       {files.map((f, i) => (
         <li key={`${f.name}-${i}`} className={s.file}>
-          {!isPhoto(f) ? <span className={s.tile} aria-hidden="true">PDF</span>
-            : urls[i] ? <img className={s.thumb} src={urls[i]!} alt="" />
-              : <span className={s.tile} aria-hidden="true">Foto</span>}
+          {isPhoto(f) ? <PhotoThumb file={f} /> : <span className={s.tile} aria-hidden="true">PDF</span>}
           <span>
             <span className={s.name}>{f.name}</span>{' '}
             <span className={s.hint}>{Math.max(1, Math.round(f.size / 1024))} KB</span>
@@ -131,4 +126,38 @@ function SelectedFiles({ files, onRemove }: { files: File[]; onRemove(index: num
       ))}
     </ul>
   );
+}
+
+/**
+ * Vista previa de una foto elegida. Se dibuja en un canvas con createImageBitmap, así que el archivo nunca llega
+ * a un atributo `src` ni a una URL de objeto (CodeQL js/xss-through-dom). Solo se llama para archivos que ya
+ * pasaron la lista blanca `isPhoto`; si el navegador no puede decodificarlo, se muestra la etiqueta «Foto».
+ */
+function PhotoThumb({ file }: { file: File }) {
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    let current = true;
+    setFailed(false);
+    const draw = async () => {
+      const bitmap = await createImageBitmap(file);
+      try {
+        const ctx = canvasRef.current?.getContext('2d');
+        if (!ctx || !current) return;
+        // Recorte centrado que cubre todo el cuadro, como object-fit: cover.
+        const scale = Math.max(THUMB_PX / bitmap.width, THUMB_PX / bitmap.height);
+        const w = bitmap.width * scale;
+        const h = bitmap.height * scale;
+        ctx.drawImage(bitmap, (THUMB_PX - w) / 2, (THUMB_PX - h) / 2, w, h);
+      } finally {
+        bitmap.close();
+      }
+    };
+    draw().catch(() => { if (current) setFailed(true); });
+    return () => { current = false; };
+  }, [file]);
+
+  if (failed) return <span className={s.tile} aria-hidden="true">Foto</span>;
+  return <canvas ref={canvasRef} className={s.thumb} width={THUMB_PX} height={THUMB_PX} aria-hidden="true" />;
 }

@@ -16,6 +16,12 @@ export const PAYOUT_RULES = {
   referenceMax: 80,
 } as const;
 
+/** Reparto de lo cobrado: el tutor recibe este porcentaje. Espejo de backend/payments/models.py (TUTOR_SHARE_PERCENT). */
+export const TUTOR_SHARE_PERCENT = 70;
+
+/** Lo que recibe el tutor de `collected` pesos cobrados, redondeado hacia abajo a pesos enteros. */
+export const tutorShare = (collected: number): number => Math.floor((collected * TUTOR_SHARE_PERCENT) / 100);
+
 export const PHOTO_TYPES = ['image/jpeg', 'image/png', 'image/webp'] as const;
 export const PDF_TYPE = 'application/pdf';
 /** Valor del atributo `accept` del selector de archivos. */

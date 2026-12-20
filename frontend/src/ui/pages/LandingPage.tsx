@@ -18,12 +18,14 @@ const STEPS = [
 export function LandingPage() {
   const { posts } = useRepositories();
   const { categories, subjects } = useCatalog();
-  const { data: wall } = useAsync(() => posts.list(), [posts]);
+  // Una solicitud y una oferta de muestra: la primera de cada tipo en la cartelera (una fila de cada una).
+  const { data: firstRequest } = useAsync(() => posts.listPage({ type: 'REQUEST' }, 1, 1), [posts]);
+  const { data: firstOffer } = useAsync(() => posts.listPage({ type: 'OFFER' }, 1, 1), [posts]);
   const [q, setQ] = useState('');
   const navigate = useNavigate();
 
   // Mientras la persona lee la portada, se descarga el código de las dos pantallas que suele abrir
-  // después. Solo es código: los datos de la cartelera ya los pide esta página (posts.list).
+  // después. Solo es código: los datos de la cartelera ya los pide esta página (posts.listPage).
   useEffect(() => whenIdle(() => {
     void import('@/ui/pages/BoardPage');
     void import('@/ui/pages/TutorsPage');
@@ -35,9 +37,7 @@ export function LandingPage() {
   };
 
   // Una solicitud y una oferta: se ven los dos tipos de papel.
-  const featured = wall
-    ? [wall.find((p) => p.type === 'REQUEST'), wall.find((p) => p.type === 'OFFER')].filter(Boolean)
-    : [];
+  const featured = [firstRequest?.results[0], firstOffer?.results[0]].filter(Boolean);
 
   return (
     <>

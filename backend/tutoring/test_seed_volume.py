@@ -58,8 +58,8 @@ class SeedVolumeTests(TestCase):
         self.assertTrue(AREAS <= areas)
         self.assertGreaterEqual(Account.objects.filter(email__startswith='demo.', tutor_profile__active=True).count(), 8)
 
-    def test_eighty_one_demo_posts(self):
-        self.assertEqual(self.demo_posts().count(), 81)
+    def test_eighty_three_demo_posts(self):
+        self.assertEqual(self.demo_posts().count(), 83)
 
     def test_generated_sessions_have_reviews_and_payments(self):
         completed = TutoringSession.objects.filter(status=TutoringSession.Status.COMPLETED,
@@ -172,7 +172,7 @@ class SeedVolumeTests(TestCase):
         synthetic.enable()
         self.assertEqual(snapshot(), first)
         self.assertEqual(first['accounts'], 40)
-        self.assertEqual(first['posts'], 81)
+        self.assertEqual(first['posts'], 83)
 
     def test_disabling_keeps_camilo_account_admin_and_profile_but_removes_his_artifacts(self):
         synthetic.disable()

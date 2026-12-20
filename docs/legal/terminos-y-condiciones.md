@@ -1,6 +1,6 @@
 # Términos y condiciones de uso
 
-Última actualización: 9 de diciembre de 2026
+Última actualización: 13 de diciembre de 2026
 
 ## 1. Qué es Inteligencia Humana
 
@@ -24,20 +24,31 @@ Quien enseña se compromete a presentarse con información verdadera sobre su ex
 - **Solicitud directa:** el estudiante le pide una tutoría a un tutor, dentro de sus horarios disponibles, y el tutor acepta o rechaza.
 - **Oferta:** el tutor publica una clase con cupo y los estudiantes toman un cupo. Si está llena, hay lista de espera.
 - Nadie puede tener dos tutorías programadas que se crucen en el horario.
-- El horario solo cambia si las dos partes están de acuerdo.
-- Una tutoría queda "realizada" al pasar su hora de fin, o antes si tutor y aprendiz confirman que se hizo.
-- La plataforma te avisa dentro de la aplicación, y por correo electrónico con la API de Gmail, cuando hay solicitudes, aceptaciones, cancelaciones, cambios de horario y recordatorios. Revisa tu centro de notificaciones.
+- Las tutorías no cambian de horario. Si una persona no puede asistir, la tutoría se cancela y, si se quiere, se pide otra.
+- Se puede pedir una tutoría, tomar un cupo o postularse hasta 30 minutos antes de su inicio.
+- Una tutoría queda «realizada» al pasar su hora de fin, o antes si tutor y aprendiz confirman que se hizo.
+- La plataforma te avisa dentro de la aplicación, y por correo electrónico con la API de Gmail, cuando hay solicitudes, aceptaciones, cancelaciones y recordatorios. Revisa tu centro de notificaciones. La plataforma no envía notificaciones push.
 
 ## 4.1. Reseñas
 
-Después de que una tutoría quede "realizada", quien la recibió puede calificar al tutor de 1 a 5 y dejar un comentario, una sola vez por tutoría. Las reseñas deben ser verdaderas y respetuosas.
+Después de que una tutoría quede «realizada», quien la recibió puede calificar al tutor de 1 a 5 y dejar un comentario, una sola vez por tutoría. Las reseñas deben ser verdaderas y respetuosas.
 La administración puede ocultar una reseña que incumpla estos términos (por ejemplo, ofensas, datos personales o contenido falso) y la restaura si fue un error. Las reseñas ocultas no cuentan en el promedio del tutor.
 
 ## 5. Pagos y reembolsos
 
-Cuando una tutoría tiene precio, el aprendiz lo paga en la plataforma por medio de Wompi, un proveedor de pagos independiente. Wompi trata los datos de pago bajo sus propios términos;
-nosotros no vemos ni guardamos números de tarjeta. Si la tutoría se cancela, o el aprendiz entrega su cupo antes de que empiece, el pago se reembolsa completo.
-El aprendiz paga el precio publicado, sin comisión ni cargos adicionales de la plataforma. El pago lo recibe el comercio que el proyecto tiene registrado en Wompi y se hace a quien da la tutoría una vez realizada, por el medio que el equipo acuerde con esa persona. Mientras Wompi esté en ambiente de pruebas, lo cual se avisa en la plataforma, no se mueve dinero real. Cada tutor responde por sus propias obligaciones tributarias sobre lo que reciba.
+Hay tutorías gratuitas (con precio de $0). No pasan por ningún pago.
+
+Las tutorías con precio se pagan en la plataforma por medio de Wompi, un proveedor de pagos independiente. Wompi trata los datos de pago bajo sus propios términos; nosotros no vemos ni guardamos números de tarjeta. El aprendiz paga el precio publicado.
+
+No hay apartado de cupo. El cupo se confirma solo cuando Wompi aprueba el pago completo. Si una persona no paga, el cupo no es suyo y puede tomarlo otra persona.
+
+Si el pago se aprueba pero el cupo ya no se puede confirmar (por ejemplo, porque la clase se llenó o hay un cruce de horario), el pago queda por reembolsar.
+
+Las devoluciones son decididas y ejecutadas por la administración desde su panel. No son automáticas, y la plataforma no devuelve dinero por su cuenta. Se devuelve el monto pagado cuando la tutoría se cancela, cuando el aprendiz entrega su cupo antes de que empiece, o cuando hay un cobro repetido.
+
+Después de la tutoría, quien la dio puede pedir el pago de su tutoría. La administración revisa la solicitud, hace la transferencia por fuera de la plataforma y la marca como enviada. Cada tutor responde por sus propias obligaciones tributarias sobre lo que reciba.
+
+Mientras Wompi esté en ambiente de pruebas, lo cual se avisa en la plataforma, no se mueve dinero real.
 
 ## 6. Cómo comportarse
 
@@ -47,7 +58,13 @@ Las acciones de administración quedan registradas.
 
 ## 7. Cancelaciones e inasistencia
 
-Se puede cancelar una tutoría programada desde "Mis tutorías". No hay sanciones automáticas. Si una persona cancela con frecuencia o no asiste a tutorías que aceptó, la administración puede revisar el caso y, después de explicarle el motivo, limitar el uso de la plataforma o retirar la aprobación de tutor.
+Se puede cancelar una tutoría programada desde «Mis tutorías» hasta 15 minutos antes de que empiece. Después de ese plazo no se puede cancelar desde la plataforma.
+
+Después de que empieza la tutoría, tutor y aprendiz confirman si asistió la otra persona. Tienen hasta 48 horas después de la hora de fin, y cada respuesta se da una sola vez. Si nadie responde, la tutoría no cuenta como falta.
+
+Tres inasistencias confirmadas en 30 días bloquean agendar tutorías nuevas (publicar, postularse, tomar cupos, pedir o aceptar) hasta que la más antigua de esas tres cumpla 30 días. Lo ya agendado sigue igual y se puede cancelar. Este bloqueo no desactiva la cuenta.
+
+Si una persona cancela con frecuencia o no asiste a tutorías que aceptó, la administración puede revisar el caso y, después de explicarle el motivo, limitar el uso de la plataforma o retirar la aprobación de tutor.
 
 ## 8. Responsabilidad
 

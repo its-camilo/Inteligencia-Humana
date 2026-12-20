@@ -22,6 +22,7 @@ _TONE_BY_KIND = {
     K.REMINDER_1H: 'reminder',
     K.CANCELLED: 'cancelled',
     K.RESCHEDULED: 'rescheduled',
+    K.SEAT_LEFT: 'rescheduled',
 }
 
 
@@ -55,6 +56,8 @@ def _detail_rows(n: Notification, starts_at: datetime) -> list[tuple[str, str]]:
                   else SessionParticipant.Role.TUTOR)
     others = [p.account for p in participants if p.role == other_role and p.account_id != n.recipient_id]
     rows = [('Tutoría', post.title), ('Materia', post.subject.name), ('Cuándo', when(starts_at, post.ends_at))]
+    if n.kind == K.CONFIRMATION:  # la confirmación de inscripción dice cuánto cuesta el cupo
+        rows.append(('Precio', price_text(post.price)))
     if mine:
         rows.append(('Tu rol', 'tutor' if mine.role == SessionParticipant.Role.TUTOR else 'aprendiz'))
     if others:
@@ -70,13 +73,22 @@ def _details(n: Notification, starts_at: datetime) -> list[str]:
     return [f'{label}: {value}' for label, value in _detail_rows(n, starts_at)]
 
 
+def price_text(pesos: int) -> str:
+    """'gratuita' o el precio en pesos colombianos, p. ej. '$20.000 COP'."""
+    return 'gratuita' if not pesos else f'${pesos:,} COP'.replace(',', '.')
+
+
 def _footer() -> list[str]:
     link = f'{settings.APP_URL}/mis-tutorias' if settings.APP_URL else ''
     return ([f'Ver mis tutorías: {link}', ''] if link else ['']) + [
         'Este mensaje es automático, no respondas a este correo.', 'Inteligencia Humana · Universidad Nacional de Colombia']
 
 
-def _head(kind: str) -> tuple[str, str]:
+def _head(kind: str, payload: dict) -> tuple[str, str]:
+    if kind == K.SEAT_LEFT:  # quien entregó y el tutor reciben el mismo tipo con textos distintos
+        if payload.get('for') == 'learner':
+            return ('Entregaste tu cupo', 'Tu cupo quedó entregado. Ya no estás en esta tutoría.')
+        return ('Un aprendiz entregó su cupo', 'La tutoría sigue para los demás aprendices.')
     return {
         K.CONFIRMATION: ('Tutoría agendada', 'Tu tutoría quedó agendada.'),
         K.REMINDER_24H: ('Tu tutoría es en 24 horas', 'Te recordamos que tu tutoría es mañana.'),
@@ -96,6 +108,8 @@ def _html_extra_lines(n: Notification) -> list[str]:
             extra.append(f'Horario anterior: {when(old_start, old_end)}')
     if n.kind == K.CANCELLED and post.price > 0:
         extra.append('Si ya habías pagado, la administración revisará la devolución.')
+    if n.kind == K.SEAT_LEFT and post.price > 0 and n.payload.get('for') == 'learner':
+        extra.append('Si ya pagaste, la administración revisará la devolución; no es automática.')
     return extra
 
 
@@ -121,15 +135,8 @@ def render(n: Notification) -> tuple[str, str, str]:
     post = n.session.post
     hello = f'Hola {_first_name(n.recipient.full_name, n.to_email)},'
     start = n.starts_at
-    head = _head(n.kind)
-    lines = [hello, '', head[1], '', *_details(n, start)]
-    if n.kind == K.RESCHEDULED and n.payload.get('old_starts_at'):
-        old_start = parse_datetime(n.payload['old_starts_at'])
-        old_end = parse_datetime(n.payload.get('old_ends_at') or '')
-        if old_start:
-            lines.append(f'Horario anterior: {when(old_start, old_end)}')
-    if n.kind == K.CANCELLED and post.price > 0:
-        lines.append('Si ya habías pagado, la administración revisará la devolución.')
+    head = _head(n.kind, n.payload)
+    lines = [hello, '', head[1], '', *_details(n, start), *_html_extra_lines(n)]
     text = '\n'.join(lines + [''] + _footer())
     html = _html_body(n, hello, head, start)
     return f'{head[0]}: {post.title}', text, html

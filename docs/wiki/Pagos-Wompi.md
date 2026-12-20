@@ -27,7 +27,7 @@ Si ambas no coinciden (monto distinto, referencia desconocida, estado no aprobad
 
 ## Pagos a Terceros
 
-- La distribución de fondos al tutor par se apoya en **Pagos a Terceros** de Wompi: de cada pago confirmado, el tutor recibe la parte que le corresponde por la sesión.
+- La distribución de fondos al tutor par se apoya en **Pagos a Terceros** de Wompi: de cada pago confirmado, el tutor recibe el 70 % de lo cobrado por la sesión; la plataforma se queda con el 30 %.
 - La distribución solo procede sobre pagos con doble confirmación aprobada.
 
 ## Distribución manual con evidencias

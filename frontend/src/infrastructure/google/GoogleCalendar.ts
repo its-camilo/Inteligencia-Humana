@@ -15,7 +15,7 @@ import type { CalendarPort, CalendarSyncResult } from '@/domain/ports';
 import { DomainError } from '@/domain/rules';
 import { createOffCalendar } from '../calendar/offCalendar';
 import { UNAL_DOMAIN, loadGis, type TokenResponse } from './gis';
-import { createSyncedMarks, createTokenVault } from './calendarAccess';
+import { createCredentialStore, createSyncedMarks, createTokenVault, recordCalendarOutcome } from './calendarAccess';
 import {
   CalendarApiError, deleteEvent, ensureTutoriasCalendar, findTutoriasCalendar, syncEvent,
   type CalendarIdStore, type Http,
@@ -46,6 +46,11 @@ export function createGoogleCalendar(clientId: string | undefined): CalendarPort
 
   const vault = createTokenVault();
   const marks = createSyncedMarks(localStorage);
+  // Cuentas a las que Google rechazó el permiso (issue #93, punto 7). Se guardan para avisar aunque no haya sync.
+  const credentials = createCredentialStore(localStorage);
+  // Quien muestra el estado (banner, Mis tutorías) se suscribe: avisa cuando cambia la credencial de una cuenta.
+  const listeners = new Set<() => void>();
+  const notify = () => { listeners.forEach((l) => l()); };
   // Precarga para que el clic abra la ventana de permisos sin esperar la red.
   void loadGis().catch(() => {});
 
@@ -67,6 +72,8 @@ export function createGoogleCalendar(clientId: string | undefined): CalendarPort
             return;
           }
           vault.set(account, { value: r.access_token, expiresAt: Date.now() + (r.expires_in ?? 3600) * 1000 });
+          credentials.clear(account); // permiso nuevo: la cuenta vuelve a estar conectada
+          notify();
           resolve(r.access_token);
         },
         error_callback: (e) => reject(new DomainError('CALENDAR_DENIED',
@@ -113,9 +120,24 @@ export function createGoogleCalendar(clientId: string | undefined): CalendarPort
     throw new DomainError('CALENDAR_ERROR', 'Google Calendar no respondió. Intenta de nuevo en un momento.');
   };
 
-  /** Traduce los errores de Google a los del dominio. */
-  const guard = async <T,>(work: () => Promise<T>): Promise<T> => {
-    try { return await work(); } catch (e) { return e instanceof CalendarApiError ? failed(e.status) : Promise.reject(e); }
+  /**
+   * Traduce los errores de Google a los del dominio. Un 401/403 significa que Google rechazó el permiso de la cuenta:
+   * se marca para que la app lo muestre con la opción de reconectar. Un éxito lo quita.
+   */
+  const guard = async <T,>(account: string, work: () => Promise<T>): Promise<T> => {
+    try {
+      const result = await work();
+      if (recordCalendarOutcome(credentials, account, { ok: true }, '') !== 'unchanged') notify();
+      return result;
+    } catch (e) {
+      if (e instanceof CalendarApiError) {
+        if (recordCalendarOutcome(credentials, account, { ok: false, status: e.status }, new Date().toISOString()) !== 'unchanged') {
+          notify();
+        }
+        return failed(e.status);
+      }
+      return Promise.reject(e);
+    }
   };
 
   return {
@@ -129,7 +151,7 @@ export function createGoogleCalendar(clientId: string | undefined): CalendarPort
 
     async addEvent(e, account, opts): Promise<CalendarSyncResult> {
       const http = httpFor(await requestToken(account, opts?.silent));
-      return guard(async () => {
+      return guard(account, async () => {
         const calendarId = await ensureTutoriasCalendar(http, calendarIds, account);
         const { status, event } = await syncEvent(http, calendarId, e.id, toBody(e));
         if (event.htmlLink) marks.save(account, e.sessionId, event.htmlLink, e.startsAt);
@@ -141,7 +163,7 @@ export function createGoogleCalendar(clientId: string | undefined): CalendarPort
       if (!marks.link(account, e.sessionId)) return false;
       if (opts?.silent && vault.get(account, Date.now()) === null) return false;
       const http = httpFor(await requestToken(account, opts?.silent));
-      return guard(async () => {
+      return guard(account, async () => {
         const calendarId = await findTutoriasCalendar(http, calendarIds, account);
         // Sin calendario Tutorias no hay evento que quitar.
         const gone = calendarId === null || await deleteEvent(http, calendarId, e.id);
@@ -153,6 +175,15 @@ export function createGoogleCalendar(clientId: string | undefined): CalendarPort
     syncedLink: (sessionId, account) => marks.link(account, sessionId),
 
     syncedStartsAt: (sessionId, account) => marks.startsAt(account, sessionId),
+
+    syncedSessionIds: (account) => marks.sessionIds(account),
+
+    credentialBroken: (account) => credentials.isBroken(account),
+
+    onChange(listener) {
+      listeners.add(listener);
+      return () => { listeners.delete(listener); };
+    },
 
     forgetAccess() {
       vault.clear();

@@ -35,17 +35,18 @@ class PublishLimitsApiTests(APITestCase):
     def publish(self, **over):
         return self.client.post('/api/posts/', self.body(**over), format='json')
 
-    def test_price_bounds_are_inclusive_2000_and_500000(self):
-        self.assertEqual(self.publish(price=2000).status_code, 201)
+    def test_price_bounds_are_inclusive_15000_and_500000(self):
+        self.assertEqual(self.publish(price=15000).status_code, 201)
         self.assertEqual(self.publish(price=500000).status_code, 201)
 
-    def test_price_between_one_and_1999_is_refused_with_a_clear_message(self):
-        r = self.publish(price=1999)
+    def test_paid_price_of_14999_is_refused_with_a_clear_message(self):
+        r = self.publish(price=14999)
         self.assertEqual(r.status_code, 400)
-        self.assertIn('$2.000', r.data['detail'])
+        self.assertIn('$15.000', r.data['detail'])
+        self.assertEqual(Post.objects.filter(author=self.tutor).count(), 0)
         r2 = self.publish(price=1500)
         self.assertEqual(r2.status_code, 400)
-        self.assertIn('gratuito', r2.data['detail'].lower())
+        self.assertIn('gratuita', r2.data['detail'].lower())
 
     def test_free_class_can_be_published(self):
         self.assertEqual(self.publish(price=0).status_code, 201)
@@ -72,18 +73,18 @@ class PublishLimitsApiTests(APITestCase):
         self.client.force_authenticate(learner)
         r = self.client.post(f'/api/tutors/{tutor.pk}/requests/', body, format='json')
         self.assertEqual(r.status_code, 400)
-        self.assertIn('$2.000', r.data['detail'])
+        self.assertIn('$15.000', r.data['detail'])
 
     def test_service_layer_limits_helper_refuses_out_of_range(self):
         validate_publish_price(0)
         check_publish_limits(0, 1)
-        check_publish_limits(2000, 1)
+        check_publish_limits(15000, 1)
         check_publish_limits(500000, 40)
         with self.assertRaises(DomainError) as ctx:
-            check_publish_limits(1999, 1)
+            check_publish_limits(14999, 1)
         self.assertEqual(ctx.exception.code, 'PRICE_RANGE')
         with self.assertRaises(DomainError) as ctx:
-            check_publish_limits(2000, 41)
+            check_publish_limits(15000, 41)
         self.assertEqual(ctx.exception.code, 'CAPACITY_RANGE')
 
     def test_free_offer_enrollment_needs_no_payment(self):

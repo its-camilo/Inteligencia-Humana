@@ -3,8 +3,10 @@ import { Link, useParams } from 'react-router-dom';
 import { useRepositories } from '@/application/RepositoriesContext';
 import { useSession } from '@/application/SessionContext';
 import { useAsync } from '@/application/useAsync';
+import { isNotFound } from '@/domain/rules';
 import type { PostResponseView } from '@/domain/types';
 import { Flyer } from '@/ui/components/Flyer';
+import { LoadError } from '@/ui/components/LoadError';
 import { tabsFor } from '@/ui/components/TearTabs';
 import { ButtonLink } from '@/ui/components/controls';
 import { AuthorPanel } from './postDetail/AuthorPanel';
@@ -29,12 +31,22 @@ export function PostDetailPage() {
 
   const refresh = () => { post.reload(); responses.reload(); };
 
-  if (post.error) {
+  if (post.error && isNotFound(post.error)) {
     return (
       <div className={`container ${s.missing}`}>
         <h1>Esta publicación ya no está en la cartelera.</h1>
         <p>Puede que la hayan retirado o que la sesión ya haya pasado.</p>
         <ButtonLink to="/cartelera">Volver a la cartelera</ButtonLink>
+      </div>
+    );
+  }
+  if (post.error) {
+    return (
+      <div className="container">
+        <LoadError level={1} title="No pudimos cargar esta publicación." error={post.error}
+          onRetry={refresh} retrying={post.loading}>
+          <ButtonLink to="/cartelera" tone="ghost">Volver a la cartelera</ButtonLink>
+        </LoadError>
       </div>
     );
   }
@@ -58,7 +70,7 @@ export function PostDetailPage() {
       </p>
       <div className={s.grid}>
         <div className={s.flyerCol}>
-          <Flyer post={p} variant="detail" tearing={tearing} />
+          <Flyer post={p} variant="detail" titleAs="h1" tearing={tearing} />
           {p.description ? (
             <section className={s.description} aria-label="Descripción">
               <p>{p.description}</p>

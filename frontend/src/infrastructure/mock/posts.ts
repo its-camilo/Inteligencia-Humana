@@ -1,11 +1,13 @@
 /** Cartelera, postulaciones y solicitudes directas en el adaptador en memoria. */
-import type { PostRepository } from '@/domain/ports';
+import type { PostEditChanges, PostRepository } from '@/domain/ports';
 import type { ID, Post, PostResponse, PostResponseView, ResponseResult } from '@/domain/types';
 import {
-  DomainError, canRespond, isOnBoard, toDate, validateDirectRequest, validatePostDraft,
+  DomainError, canRespond, isOnBoard, toDate, validatePublishPrice, validateDirectRequest, validatePostDraft,
   type PostDraft,
 } from '../../domain/rules.ts';
+import { changedLocked, editBlock, lockExplanation, lockedFields } from '../../domain/postEdit.ts';
 import { matchesSearch } from '../../domain/search.ts';
+import { pageOf } from '../../domain/pagination.ts';
 import type { MockContext } from './mockContext';
 import { confirmSeat, hasFreeSeat, scheduleBusy } from './reservations.ts';
 
@@ -30,7 +32,13 @@ export function createPostsMock(ctx: MockContext): PostRepository {
     id: r.id, postId: r.postId, status: r.status, price: p.price,
   });
 
-  return {
+  /** Inscritos o pagos (igual que has_enrollments en el servidor): tomaron un cupo, tienen tutoría o pagan. */
+  const hasEnrollments = (p: Post): boolean =>
+    db.responses.some((r) => r.postId === p.id && (r.status === 'PENDING' || r.status === 'ACCEPTED'))
+    || db.sessions.some((s) => s.postId === p.id && (s.status === 'SCHEDULED' || s.status === 'COMPLETED'))
+    || (db.pendingPayments ?? []).some((x) => x.postId === p.id);
+
+  const repo: PostRepository = {
     async list(filters = {}) {
       refreshExpired();
       const rows = db.posts
@@ -48,12 +56,21 @@ export function createPostsMock(ctx: MockContext): PostRepository {
         .sort((a, b) => a.startsAt.localeCompare(b.startsAt));
       return delay(rows);
     },
+    async listPage(filters, page, pageSize) {
+      return pageOf(await repo.list(filters), page, pageSize);
+    },
     async get(id) {
       refreshExpired();
-      return delay(viewPost(getPost(id)));
+      const p = getPost(id);
+      const view = viewPost(p);
+      // Solo el autor ve si hay inscritos o pagos (igual que el servidor en PostDetail).
+      return delay(p.authorId === db.currentAccountId ? { ...view, hasEnrollments: hasEnrollments(p) } : view);
     },
     async create(authorId, draft: PostDraft) {
+      ctx.assertCanSchedule(authorId);  // RF-34
       const author = account(authorId);
+      const priceProblem = validatePublishPrice(draft.price);
+      if (priceProblem) throw new DomainError('PRICE_RANGE', priceProblem);
       const errors = validatePostDraft(draft);
       if (Object.keys(errors).length) throw new DomainError('INVALID', Object.values(errors)[0]!);
       if (draft.type === 'OFFER' && !author.tutorProfile?.active) {
@@ -71,6 +88,43 @@ export function createPostsMock(ctx: MockContext): PostRepository {
       db.posts.push(p); save();
       return delay(viewPost(p));
     },
+    async update(actorId, postId, edit: PostEditChanges) {
+      // Mismas reglas que backend/tutoring/services.py (update_post).
+      const p = getPost(postId);
+      if (p.authorId !== actorId) throw new DomainError('FORBIDDEN', 'Solo quien publicó puede editarla.');
+      const block = editBlock(p, new Date());
+      if (block) throw new DomainError(block.startsWith('Con menos') ? 'EDIT_CLOSED' : 'STATE', block);
+      const locked = lockedFields(p, hasEnrollments(p));
+      const changed = changedLocked(
+        { price: p.price, startsAt: p.startsAt, endsAt: p.endsAt, capacity: p.capacity },
+        { price: edit.price, startsAt: edit.startsAt, endsAt: edit.endsAt, capacity: edit.capacity },
+        locked,
+      );
+      if (changed.length) throw new DomainError('LOCKED', lockExplanation(changed));
+      const title = (edit.title ?? p.title).trim();
+      if (title.length < 6 || title.length > 120) throw new DomainError('INVALID', 'El título va de 6 a 120 caracteres.');
+      const modality = p.modality;
+      const place = (edit.place ?? p.place ?? '').trim();
+      if (modality === 'IN_PERSON' && !place) throw new DomainError('INVALID', 'Si es presencial, indica el lugar (edificio, salón o sitio).');
+      const price = edit.price ?? p.price;
+      // Solo se revisa el precio si cambia: una publicación guardada antes del mínimo sigue siendo editable.
+      const priceProblem = price !== p.price ? validatePublishPrice(price) : undefined;
+      if (priceProblem) throw new DomainError('PRICE_RANGE', priceProblem);
+      const capacity = p.type === 'REQUEST' ? 1 : (edit.capacity ?? p.capacity);
+      if (p.type === 'OFFER' && !(Number.isInteger(capacity) && capacity >= 1 && capacity <= 40)) {
+        throw new DomainError('CAPACITY_RANGE', 'El cupo va de 1 a 40 personas.');
+      }
+      const startsAt = edit.startsAt ?? p.startsAt;
+      const endsAt = edit.endsAt ?? p.endsAt;
+      if (Date.parse(startsAt) <= Date.now()) throw new DomainError('INVALID', 'La sesión debe ser en el futuro.');
+      if (Date.parse(endsAt) <= Date.parse(startsAt)) throw new DomainError('INVALID', 'La hora de fin debe ser posterior a la de inicio.');
+      Object.assign(p, {
+        subjectId: edit.subjectId ?? p.subjectId, title, description: (edit.description ?? p.description).trim(),
+        place: modality === 'IN_PERSON' ? place : undefined, price, capacity, startsAt, endsAt,
+      });
+      save();
+      return delay(viewPost(p));
+    },
     async cancel(actorId, postId) {
       const p = getPost(postId);
       if (p.authorId !== actorId) throw new DomainError('FORBIDDEN', 'Solo quien publicó puede retirarla.');
@@ -80,6 +134,7 @@ export function createPostsMock(ctx: MockContext): PostRepository {
       return delay(undefined);
     },
     async requestTutor(authorId, tutorId, draft) {
+      ctx.assertCanSchedule(authorId);  // RF-34
       const tutor = account(tutorId);
       const tp = tutor.tutorProfile;
       if (!tp?.active) throw new DomainError('NOT_TUTOR', 'Esa persona no tiene un perfil de tutor activo.');
@@ -109,6 +164,10 @@ export function createPostsMock(ctx: MockContext): PostRepository {
       const p = getPost(postId);
       if (p.targetTutorId !== tutorId) throw new DomainError('FORBIDDEN', 'Esta solicitud no es para ti.');
       if (p.status !== 'OPEN') throw new DomainError('STATE', 'Esta solicitud ya fue respondida o venció.');
+      if (accept) {
+        ctx.assertCanSchedule(tutorId);  // RF-34: rechazar sí se puede
+        ctx.assertCanSchedule(p.authorId, account(p.authorId).fullName.split(' ')[0]!);  // pudo quedar bloqueado al esperar
+      }
       const base = { id: nextId('r'), postId, responderId: tutorId, message: '', createdAt: now(), respondedAt: now() };
       if (!accept) {
         db.responses.push({ ...base, status: 'REJECTED' });
@@ -131,6 +190,7 @@ export function createPostsMock(ctx: MockContext): PostRepository {
       return delay(rs.map<PostResponseView>((r) => ({ ...r, responder: toReputed(stored(r.responderId)) })));
     },
     async respond(actorId, postId, message) {
+      ctx.assertCanSchedule(actorId);  // RF-34
       const me = account(actorId);
       const p = getPost(postId);
       const check = canRespond(me, p);
@@ -168,6 +228,9 @@ export function createPostsMock(ctx: MockContext): PostRepository {
       const p = getPost(r.postId);
       if (p.authorId !== actorId) throw new DomainError('FORBIDDEN', 'Solo quien publicó puede elegir.');
       if (p.status !== 'OPEN' || r.status !== 'PENDING') throw new DomainError('STATE', 'Esta postulación ya no se puede aceptar.');
+      ctx.assertCanSchedule(actorId);  // RF-34
+      // La otra parte se revisó al postularse, pero pudo quedar bloqueada mientras esperaba.
+      ctx.assertCanSchedule(r.responderId, account(r.responderId).fullName.split(' ')[0]!);
       // BR-10: ninguno de los dos puede tener otra tutoría en la franja.
       assertFree(actorId, p, 'Tú');
       assertFree(r.responderId, p, account(r.responderId).fullName.split(' ')[0]!);
@@ -185,4 +248,5 @@ export function createPostsMock(ctx: MockContext): PostRepository {
       })));
     },
   };
+  return repo;
 }

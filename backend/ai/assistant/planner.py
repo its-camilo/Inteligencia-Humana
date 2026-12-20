@@ -680,8 +680,8 @@ def _publish_time(ctx: Ctx) -> dict | None:
 
 def _publish_price(ctx: Ctx) -> dict | None:
     if 'price' not in ctx.slots:
-        return _ask(ctx, '¿Cuánto cobras por persona? Gratis ($0) o entre $2.000 y $500.000 COP.' if ctx.intent == 'publish_offer'
-                    else '¿Cuánto pagarías por la tutoría en total? Gratis ($0) o entre $2.000 y $500.000 COP.')
+        return _ask(ctx, '¿Cuánto cobras por persona? Gratis ($0) o entre $15.000 y $500.000 COP.' if ctx.intent == 'publish_offer'
+                    else '¿Cuánto pagarías por la tutoría en total? Gratis ($0) o entre $15.000 y $500.000 COP.')
     return None
 
 

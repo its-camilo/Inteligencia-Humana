@@ -39,6 +39,10 @@ class Account(AbstractUser):
     is_local_admin = models.BooleanField(
         default=False,
         help_text='Administrador con usuario y contraseña propios (no entra con Google). Se crea con create_local_admin.')
+    is_local_demo = models.BooleanField(
+        default=False,
+        help_text='Cuenta de prueba con usuario y contraseña, sin privilegios de administración. '
+                  'Se crea con create_demo_account.')
 
     class Meta:
         verbose_name = 'cuenta'
@@ -125,6 +129,7 @@ class AdminAuditLog(models.Model):
 
     class Action(models.TextChoices):
         LOCAL_LOGIN = 'LOCAL_LOGIN', 'Ingreso de administrador'
+        DEMO_LOGIN = 'DEMO_LOGIN', 'Ingreso de cuenta de prueba'
         TUTOR_APPROVED = 'TUTOR_APPROVED', 'Aprobó un tutor'
         TUTOR_REJECTED = 'TUTOR_REJECTED', 'Rechazó un tutor'
         SYNTHETIC_ENABLED = 'SYNTHETIC_ENABLED', 'Activó los datos de prueba'
@@ -135,11 +140,19 @@ class AdminAuditLog(models.Model):
         PAYOUT_APPROVED = 'PAYOUT_APPROVED', 'Aprobó un pago a tutor'
         PAYOUT_REJECTED = 'PAYOUT_REJECTED', 'Rechazó un pago a tutor'
         PAYOUT_SENT = 'PAYOUT_SENT', 'Marcó un pago a tutor como enviado'
+        ACCOUNT_ACTIVATED = 'ACCOUNT_ACTIVATED', 'Activó una cuenta'
+        ACCOUNT_DEACTIVATED = 'ACCOUNT_DEACTIVATED', 'Desactivó una cuenta'
+        SUBJECT_CREATED = 'SUBJECT_CREATED', 'Creó una materia'
+        SUBJECT_UPDATED = 'SUBJECT_UPDATED', 'Editó una materia'
+        SUBJECT_DELETED = 'SUBJECT_DELETED', 'Borró una materia'
+        FUTURE_SESSIONS_CANCELLED = 'FUTURE_SESSIONS_CANCELLED', 'Canceló tutorías futuras de una cuenta que sale'
+        ATTENDANCE_APPEAL_UPHELD = 'ATTENDANCE_APPEAL_UPHELD', 'Mantuvo una marca de inasistencia apelada'
+        ATTENDANCE_APPEAL_REVOKED = 'ATTENDANCE_APPEAL_REVOKED', 'Retiró una marca de inasistencia apelada'
 
     actor = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL,
                               related_name='+')
     actor_label = models.CharField(max_length=160)
-    action = models.CharField(max_length=24, choices=Action.choices)
+    action = models.CharField(max_length=32, choices=Action.choices)
     target_type = models.CharField(max_length=40, blank=True)
     target_id = models.CharField(max_length=40, blank=True)
     target_label = models.CharField(max_length=160, blank=True)

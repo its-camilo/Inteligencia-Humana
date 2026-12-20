@@ -11,8 +11,8 @@ from accounts.permissions import IsPlatformAdmin
 from config.errors import DomainError
 from config.search import match_words
 
-from . import metrics, synthetic, timeline
-from .models import Post, TutoringSession
+from . import attendance, metrics, synthetic, timeline
+from .models import AttendanceAppeal, Post, TutoringSession
 from .serializers import SyntheticDataSerializer
 
 
@@ -104,3 +104,44 @@ class Timeline(APIView):
         else:
             raise DomainError('INVALID', 'Indica post_id o session_id.')
         return Response(timeline.post_timeline(post))
+
+
+def _appeal_row(appeal: AttendanceAppeal) -> dict:
+    report = appeal.report
+    session = report.session
+    return {
+        'id': str(appeal.pk), 'status': appeal.status, 'text': appeal.text,
+        'created_at': appeal.created_at.isoformat(),
+        'session_id': str(session.pk), 'post_title': session.post.title,
+        'subject': session.post.subject.name, 'starts_at': session.post.starts_at.isoformat(),
+        'reporter_name': report.reporter.full_name, 'attendee_name': report.attendee.full_name,
+        'marked_at': report.created_at.isoformat(),
+        'resolved_at': appeal.resolved_at.isoformat() if appeal.resolved_at else None,
+        'resolved_by': appeal.resolved_by.full_name if appeal.resolved_by else None,
+        'resolution_note': appeal.resolution_note,
+    }
+
+
+class AttendanceAppealList(APIView):
+    """GET /admin/attendance-appeals/?status=PENDING|UPHELD|REVOKED (por defecto PENDING), las más viejas primero."""
+    permission_classes = [IsPlatformAdmin]
+
+    def get(self, request):
+        status_filter = request.query_params.get('status', AttendanceAppeal.Status.PENDING)
+        if status_filter not in AttendanceAppeal.Status.values:
+            raise DomainError('INVALID', 'El estado debe ser PENDING, UPHELD o REVOKED.')
+        qs = (AttendanceAppeal.objects.filter(status=status_filter)
+              .select_related('report__session__post__subject', 'report__reporter', 'report__attendee', 'resolved_by')
+              .order_by('created_at', 'id'))
+        return Response([_appeal_row(a) for a in qs])
+
+
+class AttendanceAppealResolve(APIView):
+    """POST /admin/attendance-appeals/<id>/resolve/ {decision: UPHOLD|REVOKE, note} (motivo de al menos 5 caracteres)."""
+    permission_classes = [IsPlatformAdmin]
+
+    def post(self, request, pk):
+        appeal = attendance.resolve_appeal(request.user, pk, request.data.get('decision'), request.data.get('note'))
+        appeal = AttendanceAppeal.objects.select_related('report__session__post__subject', 'report__reporter',
+                                                         'report__attendee', 'resolved_by').get(pk=appeal.pk)
+        return Response(_appeal_row(appeal))

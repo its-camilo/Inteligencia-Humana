@@ -149,6 +149,7 @@ export function createPaymentsMock(ctx: MockContext): PaymentsRepository {
   const checkoutOffer: PaymentsRepository['checkoutOffer'] = async (postId) => {
     const p = ctx.getPost(postId);
     if (p.type !== 'OFFER') throw new DomainError('INVALID', 'Esta publicación no es una oferta.');
+    ctx.assertCanSchedule(me()!);  // RF-34
     return startPayment(postId, null);
   };
 
@@ -156,6 +157,8 @@ export function createPaymentsMock(ctx: MockContext): PaymentsRepository {
     const r = findResponse(ctx, responseId);
     const p = ctx.getPost(r.postId);
     if (learnerOf(p, r) !== me()) throw new DomainError('FORBIDDEN', 'Solo quien pidió la tutoría la paga.');
+    ctx.assertCanSchedule(me()!);  // RF-34
+    if (r.responderId !== me()) ctx.assertCanSchedule(r.responderId, ctx.account(r.responderId).fullName.split(' ')[0]!);
     return startPayment(p.id, responseId);
   };
 

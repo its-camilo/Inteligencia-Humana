@@ -97,3 +97,8 @@ textarea.input { min-height: 110px; resize: vertical; line-height: 1.45; }
   font-stretch: var(--stretch-label);
   font-size: var(--t-14);
 }
+
+/* Móvil: los botones del control segmentado (filtros de la cartelera) alcanzan 44 px de alto. */
+@media (max-width: 640px) {
+  .segmented button { min-height: 44px; }
+}

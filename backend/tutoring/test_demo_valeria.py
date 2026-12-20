@@ -102,12 +102,14 @@ class ValeriaDemoProfileTests(APITestCase):
         self.assertTrue(covers_any(profile.availability.all(), post.starts_at, post.ends_at))
 
     def test_open_future_offer_is_on_the_board_with_a_partial_seat_taken(self):
+        # Valeria tiene además las ofertas gratuitas de prueba de Calendar: se filtra por título.
+        title = 'Programación para principiantes: primer programa en Python'
         offers = self.client.get('/api/posts/', {'type': 'OFFER'}).data
-        mine = [p for p in offers if p['author_id'] == str(self.valeria.pk)]
+        mine = [p for p in offers if p['author_id'] == str(self.valeria.pk) and p['title'] == title]
         self.assertEqual(len(mine), 1)
         self.assertEqual(mine[0]['status'], Post.Status.OPEN)
         self.assertEqual(mine[0]['response_count'], 1)
-        post = Post.objects.get(author=self.valeria, type=Post.Type.OFFER, status=Post.Status.OPEN)
+        post = Post.objects.get(author=self.valeria, title=title)
         self.assertLess(post.responses.filter(status=PostResponse.Status.ACCEPTED).count(), post.capacity)
 
     def test_valeria_appears_in_tutor_search(self):

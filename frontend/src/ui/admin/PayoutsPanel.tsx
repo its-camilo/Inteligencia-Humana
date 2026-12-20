@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useRepositories } from '@/application/RepositoriesContext';
 import { useAction, useAsync } from '@/application/useAsync';
 import type { AdminPayout, PayoutStatus } from '@/domain/types';
-import { checkReference, checkRejectReason, checkSentOn, localIsoDay } from '@/domain/payouts';
+import { TUTOR_SHARE_PERCENT, checkReference, checkRejectReason, checkSentOn, localIsoDay } from '@/domain/payouts';
 import { Button, Notice, Segmented, TextArea, TextField } from '@/ui/components/controls';
 import { formatCOP, formatDayShort } from '@/ui/lib/format';
 import { formatIsoDay, saveBlob } from '@/ui/lib/payouts';
@@ -89,6 +89,7 @@ function PayoutCard({ payout: p, onDone }: { payout: AdminPayout; onDone(): void
         </p>
       </div>
       <p><strong>Monto cobrado:</strong> {formatCOP(p.amount)}</p>
+      <p><strong>Para el tutor ({TUTOR_SHARE_PERCENT} %):</strong> {formatCOP(p.tutorAmount)}</p>
       <p>{p.summary}</p>
       <p className={s.muted}>
         Opiniones de aprendices: {p.receivedCount} de {p.expectedCount}.

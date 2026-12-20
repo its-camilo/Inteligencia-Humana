@@ -6,10 +6,11 @@ capacidad y horario en ese momento (`tutoring.services.confirm_paid_seat`). Si y
 el pago queda \"por reembolsar\" y lo devuelve el administrador. Si la persona abandona Wompi, no queda nada
 que limpiar: el pago pendiente no ocupa cupo.
 
-La devolución la decide y la ejecuta el administrador desde el panel de reembolsos: el sistema nunca llama
-a Wompi para devolver dinero por su cuenta. Wompi es quien confirma cada pago (webhook).
+La devolución la decide y la hace la administración por fuera de la plataforma (panel de Wompi o transferencia), y
+la marca en el panel de reembolsos. El sistema nunca llama a Wompi para devolver dinero. Wompi confirma cada pago (webhook).
 """
 import logging
+import re
 import uuid
 from datetime import timedelta
 
@@ -24,6 +25,7 @@ from accounts import audit
 from accounts.models import Account, AdminAuditLog
 from config.errors import DomainError
 from tutoring import services as tutoring_services
+from tutoring import signals
 from tutoring.models import Post, PostResponse, SessionParticipant, TutoringSession
 
 from . import wompi
@@ -246,6 +248,11 @@ def apply_transaction_event(transaction_data: dict) -> Payment | None:
     if new == P.VOIDED and payment.refund_status != R.REFUNDED:
         payment.refund_status, payment.refunded_at = R.REFUNDED, timezone.now()  # Wompi anuló el cobro
     payment.save()
+    if new == P.APPROVED and payment.session_id is None and payment.refund_status == R.PENDING and payment.post_id:
+        # Issue #93, punto 4: el pago llegó cuando ya no se podía confirmar el cupo (cerró la inscripción, la clase
+        # empezó o se canceló). Quien pagó lo sabe y el administrador lo devuelve a mano.
+        signals.paid_seat_refund_pending.send(sender=Payment, payment_id=payment.pk, account_id=payment.payer_id,
+                                              post_id=payment.post_id)
     return payment
 
 
@@ -323,8 +330,10 @@ def confirm_post_return(payer: Account, post_id: int, transaction_id: str = '') 
 
 # ---------- Reembolsos ----------
 # Ningún evento del sistema llama a Wompi para devolver dinero. Cancelar, entregar un cupo, un pago duplicado,
-# uno tardío o una confirmación que ya no cabe solo dejan el pago como "por reembolsar". El administrador
-# decide cuándo devolver: `attempt_refund` (botón "ejecutar con Wompi") o `mark_refunded_manually`.
+# uno tardío o una confirmación que ya no cabe solo dejan el pago como "por reembolsar". La administración
+# devuelve el dinero por fuera de la plataforma (panel de Wompi o transferencia) y lo marca con
+# `mark_refunded_manually`. Desde el 14 dic 2026 el sistema no llama a la API de Reembolsos ni a Pagos a Terceros
+# para devolver. Pagos a Terceros sigue para los desembolsos a tutores (`payments/payouts.py`).
 
 def mark_for_refund(payments) -> list[int]:
     """Deja en "por reembolsar" los pagos aprobados que aún no se devuelven. No llama a Wompi."""
@@ -346,37 +355,75 @@ def refund_for_seat(account_id: int, response_ids: list[int], session_id: int | 
     return mark_for_refund(Payment.objects.filter(payer_id=account_id).filter(scope))
 
 
-def attempt_refund(payment_id: int) -> Payment:
-    """Pide el reembolso a Wompi. Solo lo llama el administrador desde el panel (no hay llamadas automáticas).
+REFUND_VERDICT_CONFIRMED, REFUND_VERDICT_FAILED = 'CONFIRMED', 'FAILED'
+# Devoluciones enviadas por Pagos a Terceros antes del 14 dic 2026: `ih-refund-<id del pago>-nequi` o `-breb`.
+REFUND_REFERENCE = re.compile(r'^ih-refund-(\d+)-(?:nequi|breb)$')
+ALREADY_REFUNDED = 'Este pago ya está devuelto. No se vuelve a devolver.'
 
-    Si Wompi no responde o rechaza, el pago queda \"por reembolsar\" con el motivo, para reintentar o marcarlo a mano.
-    """
-    with transaction.atomic():
-        payment = Payment.objects.select_for_update().get(pk=payment_id)
-        if payment.refund_status != R.PENDING:
-            return payment  # ya en curso, hecho o sin reembolso: no se repite (evitaría devolver dos veces)
-        try:
-            data = wompi.create_refund(
-                transaction_id=payment.wompi_transaction_id, amount_in_cents=payment.amount_in_cents,
-                reason='Tutoría cancelada', reference=payment.reference)
-        except wompi.WompiError as e:
-            payment.refund_error = str(e)[:200]
-            payment.save(update_fields=['refund_error'])
-            return payment
-        payment.refund_id = str(data.get('id', ''))[:60]
-        payment.refund_error = ''
-        if data.get('status') == 'APPROVED':
-            payment.refund_status, payment.refunded_at = R.REFUNDED, timezone.now()
-        else:
-            payment.refund_status = R.PROCESSING
-        payment.save(update_fields=['refund_id', 'refund_error', 'refund_status', 'refunded_at'])
-        return payment
+
+def _lock_payment(payment_id: int) -> Payment:
+    return Payment.objects.select_for_update().select_related('payer').get(pk=payment_id)
+
+
+# ---------- Veredicto de Wompi sobre una devolución enviada antes del 14 dic (webhook) ----------
+
+def find_refund_dispersion(wompi_id: str, reference: str) -> Payment | None:
+    """Pago cuya devolución por Pagos a Terceros corresponde al evento: por id del lote o por la referencia."""
+    sent = Payment.objects.filter(refund_dispersion_attempted_at__isnull=False)
+    if wompi_id:
+        found = sent.filter(refund_id=wompi_id).first()
+        if found is not None:
+            return found
+    match = REFUND_REFERENCE.match(reference or '')
+    return sent.filter(pk=int(match.group(1))).first() if match else None
 
 
 @transaction.atomic
+def apply_refund_verdict(payment_id: int, outcome: str, failure: str = '') -> str:
+    """Guarda el veredicto final de Wompi. Gana el primer veredicto y un repetido no cambia nada.
+
+    REFUNDED es terminal: si el administrador ya marcó el pago como devuelto, un fallo tardío de Wompi no lo
+    reabre (eso llevaría a devolverlo dos veces). Solo queda registrado y en el log para revisión.
+    """
+    payment = _lock_payment(payment_id)
+    if payment.refund_verdict == outcome:
+        return 'duplicate'
+    if payment.refund_verdict:
+        log.error('Devolución del pago %s: Wompi cambió de %s a %s. Se conserva el primero.',
+                  payment_id, payment.refund_verdict, outcome)
+        return 'conflict'
+    payment.refund_verdict = outcome
+    if outcome == REFUND_VERDICT_CONFIRMED:
+        if payment.refund_status in (R.PENDING, R.PROCESSING):
+            payment.refund_status, payment.refunded_at = R.REFUNDED, timezone.now()
+        payment.refund_error = ''
+        result = 'confirmed'
+    elif payment.refund_status == R.REFUNDED:
+        log.error('Devolución del pago %s: Wompi reportó fallo después de marcarla devuelta. No se reabre: '
+                  'revisar en Wompi. Motivo: %s', payment_id, wompi.redact(failure))
+        result = 'kept_refunded'
+    else:
+        payment.refund_status, payment.refunded_at = R.PENDING, None
+        payment.refund_error = wompi.redact(failure)[:Payment._meta.get_field('refund_error').max_length]
+        log.warning('Devolución del pago %s: Wompi reportó fallo. Vuelve a pendiente.', payment_id)
+        result = 'reopened'
+    payment.save(update_fields=['refund_verdict', 'refund_status', 'refunded_at', 'refund_error'])
+    return result
+
+
+# ---------- Devolución manual (la hace la administración fuera de la plataforma) ----------
+
+@transaction.atomic
 def mark_refunded_manually(admin: Account, payment_id: int) -> Payment:
-    """El administrador devolvió el dinero por fuera (p. ej. desde el panel de Wompi)."""
-    payment = Payment.objects.select_for_update().select_related('payer').get(pk=payment_id)
+    """El administrador devolvió el dinero por fuera (panel de Wompi o transferencia). No llama a Wompi.
+
+    Pasa de pendiente o en curso a devuelto, una sola vez. Devuelto es terminal: una segunda marca responde
+    conflicto. El candado de una devolución anterior por Pagos a Terceros no lo bloquea: la administración
+    marca después de revisar el panel de Wompi.
+    """
+    payment = _lock_payment(payment_id)
+    if payment.refund_status == R.REFUNDED:
+        raise DomainError('ALREADY_REFUNDED', ALREADY_REFUNDED, status.HTTP_409_CONFLICT)
     if payment.refund_status not in (R.PENDING, R.PROCESSING):
         raise DomainError('STATE', 'Este pago no tiene un reembolso pendiente.')
     payment.refund_status, payment.refunded_at, payment.refund_error = R.REFUNDED, timezone.now(), ''

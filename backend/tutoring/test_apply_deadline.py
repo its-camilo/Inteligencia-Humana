@@ -22,7 +22,7 @@ class ApplyDeadlineTests(APITestCase):
     def _offer(self):
         body = {
             'type': 'OFFER', 'subject_id': self.subject.pk, 'title': 'Clase corta',
-            'modality': 'VIRTUAL', 'price': 2000, 'capacity': 2,
+            'modality': 'VIRTUAL', 'price': 15000, 'capacity': 2,
             'starts_at': self.start.isoformat(),
             'ends_at': (self.start + timedelta(hours=1)).isoformat(),
         }

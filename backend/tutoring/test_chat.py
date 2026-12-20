@@ -2,7 +2,12 @@
 
 Corre con: python manage.py test tutoring
 """
+import random
+import re
+import time
+
 from django.core.cache import cache
+from django.test import SimpleTestCase
 from rest_framework.test import APITestCase
 
 from config import testing
@@ -61,6 +66,72 @@ class MaskSensitiveTests(APITestCase):
     def test_masking_is_idempotent(self):
         once, _ = self.mask('Escríbeme al 3001234567')
         self.assertEqual(self.mask(once), (once, False))
+
+
+# Regex original del correo, solo como referencia: el código de producción ya no la usa.
+_EMAIL_REFERENCE = re.compile(r'[\w.+-]+@[\w-]+(?:\.[\w-]+)+')
+
+
+class EmailMaskingEquivalenceTests(SimpleTestCase):
+    """El barrido lineal de correos debe dar exactamente lo mismo que la regex original."""
+
+    def test_same_result_as_the_original_regex_on_random_text(self):
+        rng = random.Random(87)
+        alphabet = 'ab1.+-_@ ñ\t'
+        for _ in range(20000):
+            text = ''.join(rng.choice(alphabet) for _ in range(rng.randint(0, 16)))
+            self.assertEqual(chat._mask_emails(text), _EMAIL_REFERENCE.sub(chat.HIDDEN_EMAIL, text), repr(text))
+
+    def test_adjacent_emails_are_both_hidden(self):
+        # Un correo que termina en '.' o '+' deja una parte local justo detrás: ese segundo correo también se oculta.
+        for text in ('a@b.cd+x@y.z', 'a@b.cd.+x@y.z', 'a@b.cd x@y.zw'):
+            self.assertEqual(chat._mask_emails(text), _EMAIL_REFERENCE.sub(chat.HIDDEN_EMAIL, text), text)
+        self.assertEqual(chat._mask_emails('a@b.cd+x@y.z'), '[correo oculto][correo oculto]')
+
+    def test_incomplete_addresses_are_left_alone(self):
+        for text in ('@', 'juan@', '@unal.edu.co', 'juan@unal', 'juan@.co', 'a b@c.d', 'ñ@a.b'):
+            self.assertEqual(chat._mask_emails(text), _EMAIL_REFERENCE.sub(chat.HIDDEN_EMAIL, text), text)
+
+
+class AdversarialMaskingTests(SimpleTestCase):
+    """Entradas largas que, con la regex de correo original, tardaban segundos o minutos (retroceso cuadrático).
+
+    Ahora cada caso debe terminar en milisegundos. El límite de 2 s deja margen para máquinas lentas.
+    """
+
+    LIMIT_SECONDS = 2.0
+
+    def assert_fast(self, text):
+        started = time.perf_counter()
+        chat.mask_sensitive(text)
+        elapsed = time.perf_counter() - started
+        self.assertLess(elapsed, self.LIMIT_SECONDS, f'{len(text)} caracteres tardaron {elapsed:.2f} s')
+
+    def test_long_local_part_without_at_sign(self):
+        self.assert_fast('a' * 200_000)
+        self.assert_fast('a.' * 100_000)
+        self.assert_fast('a+-.' * 50_000 + '!')
+
+    def test_many_at_signs_without_domain(self):
+        self.assert_fast('a@' * 100_000)
+        self.assert_fast('a' * 100_000 + '@' + 'b' * 100_000)
+        self.assert_fast(('x' * 1000 + '@') * 200)
+
+    def test_long_domain_without_dot(self):
+        self.assert_fast('a@' + 'b' * 200_000)
+        self.assert_fast('a@' + 'b.' * 100_000 + '!')
+
+    def test_long_numbers_and_separators(self):
+        self.assert_fast('1 ' * 100_000 + 'a')
+        self.assert_fast('1.' * 100_000 + '/')
+
+    def test_long_keyword_followed_by_spaces(self):
+        self.assert_fast('clave' + ' ' * 200_000 + 'x')
+        self.assert_fast('clave es ' * 20_000)
+
+    def test_long_contact_links(self):
+        self.assert_fast('wa.me/' + 'a' * 200_000)
+        self.assert_fast('https://' * 30_000)
 
 
 class ChatApiTests(APITestCase):

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { canGiveUpSeat, giveUpSeatCopy } from './seats.ts';
+import { canGiveUpSeat, giveUpCalendarNote, giveUpSeatCopy } from './seats.ts';
 import type { PostView } from './types.ts';
 
 const now = new Date('2026-12-10T13:00:00-05:00');
@@ -31,4 +31,14 @@ test('entregar un cupo dice que la administración revisa la devolución, no que
   assert.equal(copy.confirm, 'Sí, entregar mi cupo');
   assert.match(copy.explain, /la administración revisará la devolución/);
   assert.doesNotMatch(copy.explain, /te devolvemos|te devolveremos|se devuelve automáticamente|reembolso completo/i);
+});
+
+test('la confirmación dice que el evento se quita de Google Calendar, o que se quitará al reconectar', () => {
+  assert.equal(giveUpCalendarNote({ inCalendar: true, hasAccess: true }), 'También se quitará de tu Google Calendar.');
+  assert.equal(giveUpCalendarNote({ inCalendar: true, hasAccess: false }), 'Se quitará de tu Google Calendar al reconectarlo.');
+});
+
+test('si la tutoría no está en Google Calendar la confirmación no dice nada de calendario', () => {
+  assert.equal(giveUpCalendarNote({ inCalendar: false, hasAccess: true }), null);
+  assert.equal(giveUpCalendarNote({ inCalendar: false, hasAccess: false }), null);
 });

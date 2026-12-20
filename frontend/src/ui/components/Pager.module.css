@@ -1,0 +1,2 @@
+.nav { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: var(--s-3); margin-top: var(--s-6); }
+.status { color: var(--ink-soft); font-size: var(--t-14); }

@@ -3,11 +3,33 @@
  * demo nunca muestre publicaciones vencidas. Personas y datos son ficticios.
  */
 import type {
-  Account, Category, Post, PostResponse, PayoutStatus, Subject, TutoringSession,
+  Account, AppealStatus, Category, Post, PostResponse, PayoutStatus, Subject, TutoringSession,
 } from '@/domain/types';
 
 /** Cuenta tal como se guarda: el conteo de tutorías realizadas se calcula al leerla (ver MockRepositories). */
-export type StoredAccount = Omit<Account, 'completedTutorings' | 'ratingAvg' | 'ratingCount'>;
+/** `deactivated`: la administración la desactivó (HU-18). Opcional: las bases viejas no lo traen. */
+export type StoredAccount = Omit<Account, 'completedTutorings' | 'ratingAvg' | 'ratingCount'> & { deactivated?: boolean };
+
+/** HU-21: "asistió / no asistió" guardado en la demo (lo que el servidor guarda en AttendanceReport). */
+export interface StoredAttendance {
+  sessionId: string;
+  reporterId: string;
+  attendeeId: string;
+  attended: boolean;
+  createdAt: string;
+  /** Apelación de esta marca (issue #93, punto 2). Solo las marcas «no asistió» se apelan. */
+  appeal?: StoredAppeal;
+}
+
+/** Apelación guardada en el adaptador en memoria (lo que el servidor guarda en AttendanceAppeal). */
+export interface StoredAppeal {
+  status: AppealStatus;
+  text: string;
+  createdAt: string;
+  resolvedAt: string | null;
+  resolvedById: string | null;
+  resolutionNote: string;
+}
 
 /** Reseña guardada en el adaptador en memoria (lo que el servidor guarda en la tabla de reseñas). */
 export interface StoredReview {
@@ -55,6 +77,8 @@ export interface MockDb {
   payouts?: StoredPayout[];
   /** Opcional: pagos en curso de la demo (checkout sin aprobar todavía). Clave: postId. */
   pendingPayments?: PendingPayment[];
+  /** Opcional: las bases guardadas antes de la asistencia (HU-21) no lo traen. */
+  attendance?: StoredAttendance[];
   currentAccountId: string | null;
   seq: number;
 }
@@ -178,7 +202,7 @@ export function buildSeed(): MockDb {
     post({ id: 'p-4', authorId: 'a-mariana', type: 'OFFER', subjectId: 's-guitarra',
       title: 'Guitarra desde cero: acordes abiertos y primer ritmo',
       description: 'Trae tu guitarra. Si no tienes, avísame en el mensaje y vemos cómo prestarte una.',
-      modality: 'IN_PERSON', place: 'Facultad de Artes, plazoleta del Conservatorio', price: 10000, capacity: 5,
+      modality: 'IN_PERSON', place: 'Facultad de Artes, plazoleta del Conservatorio', price: 16000, capacity: 5,
       startsAt: at(4, 16), endsAt: at(4, 17, 30) }),
     post({ id: 'p-5', authorId: 'a-camila', type: 'REQUEST', subjectId: 's-estad',
       title: 'Pruebas de hipótesis y valor p en R',
@@ -187,7 +211,7 @@ export function buildSeed(): MockDb {
     post({ id: 'p-6', authorId: 'a-sebastian', type: 'OFFER', subjectId: 's-fis-mec',
       title: 'Dinámica: diagramas de cuerpo libre sin miedo',
       description: 'Taller práctico con problemas tipo parcial. Cupo pequeño para que todos pasen al tablero.',
-      modality: 'IN_PERSON', place: 'Edificio 405 (Física), salón 112', price: 12000, capacity: 6,
+      modality: 'IN_PERSON', place: 'Edificio 405 (Física), salón 112', price: 18000, capacity: 6,
       startsAt: at(5, 14), endsAt: at(5, 16) }),
     post({ id: 'p-7', authorId: 'a-andres', type: 'REQUEST', subjectId: 's-prog',
       title: 'Recursión en Python: no me sale el ejercicio de las torres de Hanói',

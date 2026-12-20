@@ -4,10 +4,19 @@ Personas ficticias. Correos con el prefijo "demo." para no confundirlos con real
 Se puede correr varias veces: borra y vuelve a crear lo que creó.
 
 Hay 40 cuentas demo de 6 facultades, con tutores de materias académicas, artísticas y deportivas.
-Hay 81 publicaciones de cuentas demo (sin contar las de Camilo): abiertas a futuro con postulaciones
+Hay 83 publicaciones de cuentas demo (sin contar las de Camilo): abiertas a futuro con postulaciones
 pendientes y cupos parciales, tutorías realizadas con sus reseñas, pagos aprobados, pendientes y
 rechazados, y algunas solicitudes directas aceptadas, rechazadas o pendientes. Una tutoría retirada
 muestra un pago devuelto.
+
+Valeria Rojas Peña (demo.vrojas) publica además dos ofertas gratuitas abiertas, sin inscritos, para
+probar la sincronización con Google Calendar: mañana a las 19:00 y pasado mañana a las 18:00 (hora de
+Bogotá), de una hora cada una.
+
+La cuenta de prueba prueba@unal.edu.co (sin privilegios de administración) es tutora validada y publica
+tres ofertas gratuitas con cupo: hoy a las 21:00, mañana a las 19:00 y pasado mañana a las 18:00. Si la de
+hoy ya cierra la inscripción (menos de 30 minutos para las 21:00), pasa a mañana a las 21:00. Su contraseña
+no la pone el seed: ver `create_demo_account` en docs/ADMINISTRACION.md.
 
 Valeria Rojas Peña (demo.vrojas) es el perfil de referencia: cuatro tutorías realizadas como tutora,
 una como aprendiza, dos programadas como tutora y dos como aprendiza, además de solicitudes
@@ -30,7 +39,7 @@ from accounts.models import Account, AvailabilitySlot, TutorProfile
 from catalog.models import Category, Subject
 from tutoring import services, synthetic
 from tutoring.demo_data import PEOPLE, at
-from tutoring.management.commands import _demo_bulk, _demo_scenarios
+from tutoring.management.commands import _demo_bulk, _demo_prueba, _demo_scenarios
 from tutoring.models import Post, PostResponse, SessionParticipant, TutoringSession
 
 
@@ -66,8 +75,10 @@ class Command(BaseCommand):
         self.create_people()
         _demo_scenarios.seed_community(self)
         _demo_scenarios.seed_valeria(self)
+        _demo_scenarios.seed_calendar_test(self)
         _demo_scenarios.seed_camilo(self)
         _demo_bulk.seed_bulk(self)
+        _demo_prueba.seed_prueba()  # prueba@unal.edu.co: tutora validada y tres ofertas gratuitas (sin contraseña)
 
         self.stdout.write(self.style.SUCCESS(
             f'Listo: {len(self.people)} cuentas demo.*@unal.edu.co y '

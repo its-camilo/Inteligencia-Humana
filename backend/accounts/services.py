@@ -8,6 +8,8 @@ Flujo (igual para Google y para el ingreso por correo de desarrollo):
 Ninguna cuenta de Google es administradora. Solo el administrador local (`is_local_admin`,
 creado con `create_local_admin`) tiene `is_admin=True`.
 """
+from datetime import time
+
 from django.conf import settings
 from django.contrib.auth import authenticate
 from django.core.cache import cache
@@ -102,17 +104,36 @@ def verify_google_credential(credential: str) -> tuple[str, str]:
 LOCAL_ADMIN_EMAIL_DOMAIN = 'admin.local'
 LOCAL_ADMIN_USERNAME_MAX = 150  # largo máximo del campo `username` de Account
 LOCAL_ADMIN_MIN_PASSWORD = 12
+# Teléfono de ejemplo (no es de nadie). Lo ponen los comandos create_local_admin y create_demo_account, no el seed.
+EXAMPLE_PHONE = '300 123 4567'
 # Tope de fallos por usuario, sin importar la IP: el límite por IP de la vista se puede esquivar
 # cambiando encabezados, y aquí hay una sola cuenta que proteger.
 LOGIN_MAX_FAILURES = 10
 LOGIN_LOCK_SECONDS = 15 * 60
+DEMO_EMAIL = 'prueba@unal.edu.co'  # cuenta de prueba de Camilo: la crea y la actualiza create_demo_account
+DEMO_MIN_PASSWORD = 6  # solo para la cuenta demo, que no tiene privilegios; el administrador sigue en 12
 
 
-def local_admin_sign_in(username: str, password: str) -> dict:
-    """Ingreso del administrador local con usuario y contraseña (sin Google).
+def local_role(account: Account) -> str | None:
+    """Qué puede hacer una cuenta con el ingreso local: 'admin', 'demo' o None (no entra).
 
-    Solo entran cuentas marcadas `is_local_admin`. El error es el mismo si el usuario no existe,
-    si la contraseña es incorrecta o si la cuenta no es de administración, para no dar pistas.
+    Admin y demo son excluyentes: la cuenta demo nunca tiene `is_admin` ni `is_local_admin`.
+    """
+    if not account.is_active:
+        return None
+    if account.is_local_admin and account.is_admin:
+        return 'admin'
+    if account.is_local_demo and not account.is_admin and not account.is_local_admin:
+        return 'demo'
+    return None
+
+
+def local_sign_in(username: str, password: str) -> dict:
+    """Ingreso con usuario y contraseña (sin Google): administrador local o cuenta demo.
+
+    Ambos pasan por la misma protección: el tope de fallos por usuario, el mismo error si el usuario no
+    existe, la contraseña es incorrecta o la cuenta no puede usar este ingreso. Ambos quedan auditados.
+    La cuenta demo entra con permisos normales: /api/admin/* le responde 403.
     """
     username = (username or '').strip().lower()[:150]
     key = f'admin-login-failures:{username}'
@@ -120,7 +141,8 @@ def local_admin_sign_in(username: str, password: str) -> dict:
         raise DomainError('TOO_MANY_ATTEMPTS', 'Demasiados intentos. Espera unos minutos y vuelve a intentar.',
                           status.HTTP_429_TOO_MANY_REQUESTS)
     account = authenticate(username=username, password=password or '')
-    if account is None or not (account.is_local_admin and account.is_admin and account.is_active):
+    role = local_role(account) if account is not None else None
+    if role is None:
         cache.add(key, 0, LOGIN_LOCK_SECONDS)
         try:
             cache.incr(key)
@@ -128,8 +150,9 @@ def local_admin_sign_in(username: str, password: str) -> dict:
             cache.set(key, 1, LOGIN_LOCK_SECONDS)
         raise DomainError('BAD_CREDENTIALS', 'Usuario o contraseña incorrectos.', status.HTTP_401_UNAUTHORIZED)
     cache.delete(key)
-    audit.record(account, AdminAuditLog.Action.LOCAL_LOGIN)
+    audit.record(account, AdminAuditLog.Action.LOCAL_LOGIN if role == 'admin' else AdminAuditLog.Action.DEMO_LOGIN)
     return tokens_for(account)
+
 
 
 def _local_admin_identity(username: str) -> tuple[str, str]:
@@ -154,8 +177,11 @@ def _local_admin_identity(username: str) -> tuple[str, str]:
 
 
 @transaction.atomic
-def create_local_admin(username: str, password: str) -> tuple[Account, bool]:
-    """Crea (o actualiza la contraseña de) un administrador local. Devuelve (cuenta, creada)."""
+def create_local_admin(username: str, password: str, phone: str | None = None) -> tuple[Account, bool]:
+    """Crea (o actualiza la contraseña de) un administrador local. Devuelve (cuenta, creada).
+
+    Si `phone` no es None, lo guarda; si es None, no toca el teléfono.
+    """
     username, email = _local_admin_identity(username)
     if len(password) < LOCAL_ADMIN_MIN_PASSWORD:
         raise DomainError('WEAK_PASSWORD', f'La contraseña debe tener al menos {LOCAL_ADMIN_MIN_PASSWORD} caracteres.')
@@ -168,9 +194,68 @@ def create_local_admin(username: str, password: str) -> tuple[Account, bool]:
     account = existing or Account(username=username, email=email, full_name='Administración')
     account.is_local_admin = account.is_admin = account.is_staff = account.is_superuser = True
     account.is_active = True
+    if phone is not None:
+        account.phone = phone
     account.set_password(password)
     account.save()
     return account, existing is None
+
+
+DEMO_NAME = 'Prueba Demo'
+DEMO_PROFILE = {
+    'faculty': 'Ingeniería', 'program': 'Ingeniería de Sistemas', 'semester': 5,
+    'bio': 'Cuenta de prueba para revisar la plataforma. Sus tutorías son gratuitas y no tienen privilegios.',
+    'subjects': ['Programación', 'Cálculo diferencial'],
+}
+
+
+@transaction.atomic
+def ensure_demo_account(password: str | None = None, phone: str | None = None) -> tuple[Account, bool]:
+    """Crea o actualiza la cuenta demo `DEMO_EMAIL` como tutora validada, con perfil completo.
+
+    Siempre sin privilegios de administración. Si `password` es None, no cambia la contraseña
+    (el seed no la conoce). Si `phone` no es None, lo guarda; si no, el teléfono queda como está.
+    Devuelve (cuenta, creada). Una cuenta normal con ese correo no se convierte.
+    """
+    from catalog.models import Subject
+    from .models import AvailabilitySlot, TutorProfile
+
+    if password is not None and len(password) < DEMO_MIN_PASSWORD:
+        raise DomainError('WEAK_PASSWORD', f'La contraseña de la cuenta de prueba debe tener al menos {DEMO_MIN_PASSWORD} caracteres.')
+    account = Account.objects.filter(email=DEMO_EMAIL).first()
+    if account is not None and not account.is_local_demo:
+        raise DomainError('EMAIL_TAKEN', f'{DEMO_EMAIL} ya pertenece a una cuenta que no es de prueba.', status.HTTP_409_CONFLICT)
+    subjects = list(Subject.objects.filter(name__in=DEMO_PROFILE['subjects']))
+    if len(subjects) != len(DEMO_PROFILE['subjects']):
+        raise DomainError('CATALOG', 'Falta cargar el catálogo de materias (loaddata catalog).')
+
+    created = account is None
+    if created:
+        account = Account(username=DEMO_EMAIL, email=DEMO_EMAIL, is_local_demo=True,
+                          data_consent_at=timezone.now())
+        account.set_unusable_password()
+    account.full_name = DEMO_NAME
+    account.faculty = DEMO_PROFILE['faculty']
+    account.program = DEMO_PROFILE['program']
+    account.semester = DEMO_PROFILE['semester']
+    if phone is not None:
+        account.phone = phone
+    account.is_admin = account.is_local_admin = account.is_staff = account.is_superuser = False
+    account.is_active = True
+    if password is not None:
+        account.set_password(password)
+    account.save()
+
+    profile, _ = TutorProfile.objects.update_or_create(
+        account=account, defaults={'bio': DEMO_PROFILE['bio'], 'active': True,
+                                   'approval_status': TutorProfile.Approval.APPROVED})
+    profile.subjects.set(subjects)
+    # Disponible todos los días de 8:00 a 22:00: cubre las ofertas de prueba (ver seed_demo).
+    profile.availability.all().delete()
+    AvailabilitySlot.objects.bulk_create(
+        AvailabilitySlot(tutor_profile=profile, weekday=day, start_time=time(8, 0), end_time=time(22, 0))
+        for day in range(7))
+    return account, created
 
 
 def get_tutor(account_id) -> Account:

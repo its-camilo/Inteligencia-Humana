@@ -100,7 +100,8 @@ class TutorSearchTests(APITestCase):
         account = Account.objects.create(username=email, email=email, full_name=name)
         profile = TutorProfile.objects.create(approval_status='APPROVED', account=account, bio=bio, active=True)
         profile.subjects.set(subjects)
-        slot_for(profile, timezone.now() + timedelta(days=1), timezone.now() + timedelta(days=1, hours=2)).save()
+        start = (timezone.now() + timedelta(days=1)).replace(hour=10, minute=0, second=0, microsecond=0)
+        slot_for(profile, start, start + timedelta(hours=2)).save()
         return account
 
     def ids(self, **params):

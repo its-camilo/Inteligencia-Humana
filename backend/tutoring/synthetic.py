@@ -16,9 +16,10 @@ from django.db import transaction
 from django.db.models import Q
 
 from accounts.models import Account
+from accounts.services import DEMO_EMAIL as PRUEBA_EMAIL
 from config.cache import invalidate_public
-from tutoring.demo_data import CAMILO_SEED_TITLES
-from tutoring.models import Post, TutoringSession
+from tutoring.demo_data import CAMILO_SEED_TITLES, PRUEBA_TITLES
+from tutoring.models import Post, PostResponse, TutoringSession
 
 DEMO_EMAIL_PREFIX = 'demo.'
 CAMILO_EMAIL = 'clagosm@unal.edu.co'
@@ -45,9 +46,11 @@ def enable() -> None:
 def disable() -> None:
     """Borra las cuentas demo, sus publicaciones/respuestas y las publicaciones sembradas de Camilo.
 
+    Las ofertas de la cuenta prueba@unal.edu.co también se quitan (la cuenta y su contraseña se quedan).
     Sin datos demo no borra nada más. Las cuentas reales y sus perfiles quedan intactos.
     """
     Post.objects.filter(author__email=CAMILO_EMAIL, title__in=CAMILO_SEED_TITLES).delete()
+    _disable_prueba_offers()
     demo_ids = list(demo_accounts().values_list('pk', flat=True))
     if not demo_ids:
         invalidate_public()
@@ -62,3 +65,16 @@ def disable() -> None:
         Post.objects.filter(pk__in=linked_ids).update(status=Post.Status.CANCELLED, target_tutor=None)
     demo_accounts().delete()
     invalidate_public()
+
+
+def _disable_prueba_offers() -> None:
+    """Quita las ofertas de prueba sin inscritos. Si alguien ya tomó una, se cancela (no se borra con ella)."""
+    offers = Post.objects.filter(author__email=PRUEBA_EMAIL, title__in=PRUEBA_TITLES)
+    taken = list(offers.filter(
+        Q(responses__status__in=[PostResponse.Status.PENDING, PostResponse.Status.ACCEPTED])
+        | Q(sessions__status__in=[TutoringSession.Status.SCHEDULED, TutoringSession.Status.COMPLETED])
+        | Q(payments__isnull=False)).values_list('pk', flat=True).distinct())
+    if taken:
+        TutoringSession.objects.filter(post_id__in=taken).update(status=TutoringSession.Status.CANCELLED)
+        Post.objects.filter(pk__in=taken).update(status=Post.Status.CANCELLED)
+    offers.exclude(pk__in=taken).delete()

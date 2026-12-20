@@ -1,6 +1,15 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { checkEvidenceFiles, checkRejectReason, checkSentOn, checkSummary, checkTransfer, localIsoDay, PAYOUT_RULES } from './payouts.ts';
+import { checkEvidenceFiles, checkRejectReason, checkSentOn, checkSummary, checkTransfer, isPhoto, localIsoDay, PAYOUT_RULES, TUTOR_SHARE_PERCENT, tutorShare } from './payouts.ts';
+
+test('el tutor recibe el 70 % de lo cobrado, redondeado hacia abajo a pesos', () => {
+  assert.equal(TUTOR_SHARE_PERCENT, 70);
+  assert.equal(tutorShare(20000), 14000);
+  assert.equal(tutorShare(50000), 35000);
+  assert.equal(tutorShare(15000), 10500);
+  assert.equal(tutorShare(14999), 10499); // 10.499,3
+  assert.equal(tutorShare(15001), 10500); // 10.500,7
+});
 
 const photo = (size = 1000, name = 'practica.jpg') => ({ name, size, type: 'image/jpeg' });
 const pdf = (size = 1000) => ({ name: 'guia.pdf', size, type: 'application/pdf' });
@@ -46,4 +55,15 @@ test('fecha de envío: AAAA-MM-DD válida y no futura', () => {
 
 test('fecha local: formato AAAA-MM-DD con ceros a la izquierda', () => {
   assert.equal(localIsoDay(new Date(2026, 0, 5, 23, 30)), '2026-01-05');
+});
+
+test('fotos: solo JPG, PNG y WEBP pasan la lista blanca (SVG, GIF, HTML y PDF no)', () => {
+  for (const type of ['image/jpeg', 'image/png', 'image/webp']) {
+    assert.equal(isPhoto({ name: 'practica.bin', size: 10, type }), true, type);
+  }
+  for (const type of ['image/svg+xml', 'image/gif', 'text/html', 'application/pdf', 'application/octet-stream', '']) {
+    assert.equal(isPhoto({ name: 'practica.png', size: 10, type }), false, type);
+  }
+  // Un SVG renombrado a .png conserva su tipo real: se rechaza como documento no permitido.
+  assert.match(checkEvidenceFiles([{ name: 'practica.png', size: 10, type: 'image/svg+xml' }]) ?? '', /no es una foto/);
 });

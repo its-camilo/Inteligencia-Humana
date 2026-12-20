@@ -2,6 +2,7 @@
  * Cómo se ve una tutoría agendada en un calendario. Regla pura: no sabe de Google.
  */
 import type { Account, ISODateTime, SessionView } from './types';
+import { calendarSyncable } from './sessionAccess.ts';
 
 /** Las cuentas de demostración tienen correos `demo.*`: nunca reciben invitaciones. */
 export const DEMO_EMAIL_PREFIX = 'demo.';
@@ -86,6 +87,66 @@ export function planCalendarSync(
     }),
     remove: sessions.filter((x) => x.status === 'CANCELLED' && isSynced(x.id)),
   };
+}
+
+/**
+ * Sesiones sincronizadas que ya no están en la agenda de la cuenta: quien las tenía entregó su cupo o pidió la
+ * devolución, y el evento quedó huérfano en Google Calendar. `agenda` debe ser la lista completa (también las
+ * tutorías con pago pendiente): una tutoría que solo está oculta por pagos no es huérfana.
+ */
+export function calendarOrphans(agenda: Pick<SessionView, 'id'>[], syncedIds: string[]): string[] {
+  const inAgenda = new Set(agenda.map((x) => x.id));
+  return syncedIds.filter((id) => !inAgenda.has(id));
+}
+
+/** Plan completo de una corrida: lo de planCalendarSync más los huérfanos que hay que quitar. */
+export interface CalendarPlan extends CalendarSyncPlan {
+  /** Ids de sesión sincronizados que ya no están en la agenda. Se borran sin mirar su estado. */
+  orphans: string[];
+}
+
+/**
+ * Plan de una corrida a partir de la agenda completa. Las altas y cambios solo consideran las tutorías que
+ * pueden ir al calendario (ver calendarSyncable); los huérfanos se calculan sobre toda la agenda.
+ */
+export function planAgendaSync(
+  agenda: SessionView[],
+  isSynced: (sessionId: string) => boolean,
+  syncedStartsAt: (sessionId: string) => string | null,
+  syncedIds: string[],
+  nowMs: number,
+): CalendarPlan {
+  return { ...planCalendarSync(calendarSyncable(agenda), isSynced, syncedStartsAt, nowMs), orphans: calendarOrphans(agenda, syncedIds) };
+}
+
+/** El calendario se usa solo si está configurado y la cuenta no es de demostración. */
+export function canUseCalendar(enabled: boolean, account: Pick<Account, 'institutionalEmail'>): boolean {
+  return enabled && !isDemoAccount(account);
+}
+
+export interface CalendarRunCounts {
+  created: number;
+  updated: number;
+  removed: number;
+  orphaned: number;
+  errors: number;
+}
+
+/**
+ * Resumen de una corrida en pocas palabras. Sin cambios devuelve null, salvo que la corrida la pidió la persona
+ * (`report`): entonces dice que ya estaba al día.
+ */
+export function syncSummary(c: CalendarRunCounts, report: boolean): string | null {
+  const parts = [
+    c.created ? `${c.created} ${c.created === 1 ? 'tutoría agregada' : 'tutorías agregadas'} a Google Calendar` : '',
+    c.updated ? `${c.updated} ${c.updated === 1 ? 'tutoría actualizada' : 'tutorías actualizadas'} en Google Calendar` : '',
+    c.removed ? `${c.removed} ${c.removed === 1 ? 'cancelada quitada' : 'canceladas quitadas'} de Google Calendar` : '',
+    c.orphaned
+      ? `${c.orphaned} ${c.orphaned === 1 ? 'tutoría quitada' : 'tutorías quitadas'} de Google Calendar porque ya no están en tu agenda`
+      : '',
+  ].filter(Boolean);
+  if (parts.length) return `${parts.join('; ')}.`;
+  return report && c.errors === 0 ? 'Tus tutorías ya están al día en Google Calendar.' : null;
 }
 
 /**

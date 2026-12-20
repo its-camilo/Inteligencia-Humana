@@ -4,11 +4,10 @@ La app `backend/notifications` manda correos al tutor y a los estudiantes de cad
 
 | Correo | Cuándo sale |
 |---|---|
-| Confirmación | Al agendar (aceptar una postulación o solicitud directa, o tomar un cupo) |
+| Confirmación | Al agendar (aceptar una postulación o solicitud directa, o tomar un cupo; con pago, cuando Wompi lo aprueba). Un solo correo por inscripción. Incluye el precio (gratuita o en COP). No sale si la inscripción no está confirmada (pago pendiente, lista de espera, postulación sin aceptar) |
 | Recordatorio 24 h | 24 horas antes del inicio |
 | Recordatorio 1 h | 1 hora antes del inicio |
 | Cancelación | Al cancelar la tutoría o retirar la publicación. Quien entrega su cupo recibe el aviso solo él |
-| Nuevo horario | Cuando las dos partes aceptan un cambio de horario |
 
 No se escribe a cuentas demo (correo que empieza por `demo.`). Los correos nunca incluyen teléfono ni correo de la otra persona.
 
@@ -16,7 +15,7 @@ No se escribe a cuentas demo (correo que empieza por `demo.`). Los correos nunca
 
 1. Al agendar o cancelar, la app deja filas en la tabla `notifications_notification` (la "bandeja de salida"), dentro de la misma transacción del hecho.
 2. El comando `send_due_notifications` envía lo que ya venció. No lo hace la petición web.
-3. **Idempotencia**: hay una sola fila por (tutoría, tipo, destinatario, horario). Repetir una señal o correr el comando dos veces no repite correos. Un cambio de horario genera filas nuevas y descarta los recordatorios pendientes del horario viejo.
+3. **Idempotencia**: hay una sola fila por (tutoría, tipo, destinatario, horario). Repetir una señal o correr el comando dos veces no repite correos.
 4. **Reintentos**: si Gmail falla por algo temporal (red, 5xx, límite de uso), el correo se reintenta a los 5 min, 15 min, 1 h, 3 h y 6 h; después queda `FAILED`. Un error permanente (dirección inválida) falla de una vez.
 5. Un recordatorio que ya no sirve (tutoría cancelada, horario cambiado, la persona salió, o llegaría muy tarde) se marca `SKIPPED` y no se envía.
 6. **Sin credenciales** los correos se quedan en cola (`PENDING`) y el comando termina bien diciendo qué variables faltan. Al configurarlas, salen los que sigan vigentes.
@@ -98,7 +97,7 @@ Aparte de los correos, cada persona ve sus avisos en la campana del menú, con u
 | Solicitud aceptada o rechazada | el estudiante |
 | Postulación aceptada o no elegida | el tutor que se postuló |
 | Cupo obtenido desde la lista de espera | quien estaba en la fila |
-| Tutoría cancelada, aprendiz que entrega su cupo, nuevo horario | la otra parte (quien actúa no recibe aviso de lo suyo) |
+| Tutoría cancelada, aprendiz que entrega su cupo | la otra parte (quien actúa no recibe aviso de lo suyo) |
 | Recordatorio 24 horas y 1 hora antes | tutor y aprendices |
 
 Los avisos se crean en la misma transacción que el hecho y no llevan correo ni teléfono de nadie. Los recordatorios los crea

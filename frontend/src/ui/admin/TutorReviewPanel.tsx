@@ -17,23 +17,27 @@ export function TutorReviewPanel() {
   const [status, setStatus] = useState<TutorApproval>('PENDING');
   const list = useAsync(() => admin.tutors(status), [admin, status]);
   const tab = TABS.find((x) => x.value === status)!;
+  const [message, setMessage] = useState('');
 
   return (
     <section aria-labelledby="tutores-title" className={s.stack}>
       <h2 id="tutores-title" className={s.h2}>Tutores</h2>
       <Segmented<TutorApproval> label="Estado del perfil" value={status} onChange={setStatus}
         options={TABS.map(({ value, label }) => ({ value, label }))} />
+      {message ? <Notice tone="success">{message}</Notice> : null}
       {list.error ? <Notice tone="error">{list.error.message}</Notice> : null}
       {list.loading && !list.data ? <p className={s.muted}>Cargando…</p> : null}
       {list.data?.length === 0 ? <p className={s.muted}>{tab.empty}</p> : null}
       <ul className={s.cards}>
-        {list.data?.map((t) => <TutorCard key={t.id} tutor={t} onDone={list.reload} />)}
+        {list.data?.map((t) => (
+          <TutorCard key={t.id} tutor={t} onDone={(text) => { setMessage(text); list.reload(); }} />
+        ))}
       </ul>
     </section>
   );
 }
 
-function TutorCard({ tutor, onDone }: { tutor: TutorReview; onDone(): void }) {
+function TutorCard({ tutor, onDone }: { tutor: TutorReview; onDone(message: string): void }) {
   const { admin } = useRepositories();
   const review = useAction(admin.reviewTutor);
   const [rejecting, setRejecting] = useState(false);
@@ -41,7 +45,14 @@ function TutorCard({ tutor, onDone }: { tutor: TutorReview; onDone(): void }) {
   const tooShort = reason.trim().length < 5;
 
   const decide = async (approve: boolean) => {
-    if ((await review.run(tutor.id, { approve, reason })).ok) onDone();
+    const r = await review.run(tutor.id, { approve, reason });
+    if (!r.ok) return;
+    // Issue #93, punto 3: al rechazar, sus tutorías futuras como tutor se cancelan y sus pagos quedan en Reembolsos.
+    const cancelled = r.value.cancelledSessions ?? 0;
+    const extra = approve || !cancelled
+      ? ''
+      : ` Se cancelaron ${cancelled} ${cancelled === 1 ? 'tutoría futura' : 'tutorías futuras'}: sus pagos quedaron en Reembolsos.`;
+    onDone(`${tutor.fullName} ${approve ? 'quedó aprobado' : 'quedó rechazado'}.${extra}`);
   };
 
   return (
@@ -59,7 +70,7 @@ function TutorCard({ tutor, onDone }: { tutor: TutorReview; onDone(): void }) {
       {rejecting ? (
         <div className={s.stack}>
           <TextArea label="Motivo del rechazo" value={reason} maxLength={300} autoFocus
-            hint="El tutor lo verá en su perfil. Dile qué debe corregir. Mínimo 5 caracteres."
+            hint="El tutor lo verá en su perfil. Dile qué debe corregir. Mínimo 5 caracteres. Si tiene tutorías futuras, se cancelan y sus alumnos reciben aviso."
             onChange={(e) => setReason(e.target.value)} />
           {review.error ? <Notice tone="error">{review.error}</Notice> : null}
           <div className={s.row}>

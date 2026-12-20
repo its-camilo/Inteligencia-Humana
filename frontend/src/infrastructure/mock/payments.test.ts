@@ -44,6 +44,10 @@ function makeCtx(): { ctx: MockContext; db: MockContext['db'] } {
     nextId: (p: string) => `${p}-${++seq}`,
     now,
     reviews: () => (db.reviews ??= []),
+    attendance: () => (db.attendance ??= []),
+    // Sin inasistencias en estas pruebas: nadie está bloqueado (RF-34).
+    standing: () => ({ absences: 0, limit: 3, periodDays: 30, blockedUntil: null }),
+    assertCanSchedule: () => {},
     stored: (id: string) => account(id) as never,
     account,
     withReputation: (a: unknown) => a as never,

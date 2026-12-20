@@ -567,7 +567,7 @@ class FreeClassPublishTests(AssistantBase):
         r = self.ask('publica una clase de cálculo mañana a las 3 de la tarde por 1 hora virtual')
         self.assertEqual(r.data['type'], 'clarify')
         self.assertIn('Gratis', r.data['message'])
-        self.assertIn('$2.000', r.data['message'])
+        self.assertIn('$15.000', r.data['message'])
 
     def test_executor_accepts_zero_and_refuses_1500(self):
         from ai.assistant import executors

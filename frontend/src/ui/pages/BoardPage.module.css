@@ -53,3 +53,7 @@
 .empty h2 { font-size: var(--t-36); margin-bottom: var(--s-3); }
 .empty p { color: var(--ink-soft); margin-bottom: var(--s-5); }
 .emptyActions { display: flex; flex-wrap: wrap; gap: var(--s-3); }
+
+/* Mientras se recargan los volantes, la lista se atenúa; no se mueve ni cambia de tamaño. */
+.wall { transition: opacity 150ms ease; }
+.wall[aria-busy='true'] { opacity: 0.6; }

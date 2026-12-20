@@ -6,7 +6,7 @@ se lee de la variable LOCAL_ADMIN_PASSWORD o se pide por teclado.
   LOCAL_ADMIN_PASSWORD='...' python manage.py create_local_admin --username admin
   python manage.py create_local_admin --from-env     # en el deploy: no hace nada si no hay variable
 
-Si el usuario ya existe, cambia su contraseña.
+Si el usuario ya existe, cambia su contraseña. Deja el teléfono de ejemplo 300 123 4567.
 """
 import os
 from getpass import getpass
@@ -38,7 +38,7 @@ class Command(BaseCommand):
             if password != getpass('Repite la contraseña: '):
                 raise CommandError('Las contraseñas no coinciden.')
         try:
-            account, created = services.create_local_admin(username, password)
+            account, created = services.create_local_admin(username, password, phone=services.EXAMPLE_PHONE)
         except DomainError as e:
             raise CommandError(e.detail)
         self.stdout.write(self.style.SUCCESS(

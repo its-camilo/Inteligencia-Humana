@@ -32,7 +32,7 @@ log = logging.getLogger(__name__)
 PROPOSAL_TTL = timedelta(minutes=15)
 MAX_TEXT = 300
 HELP = ('Puedo buscar tutores y clases, publicar una clase o una solicitud, tomar un cupo, pagar, cancelar '
-        'una tutoría, entregar un cupo, escribir en el chat de una tutoría, proponer otro horario, calificar una '
+        'una tutoría, entregar un cupo, escribir en el chat de una tutoría, calificar una '
         'tutoría o manejar favoritos y listas de espera. Por ejemplo: "tutor de cálculo mañana en la tarde", '
         '"cancela mi tutoría de física" o "agrega a Ana a favoritos".')
 _MODEL_SYSTEM = (

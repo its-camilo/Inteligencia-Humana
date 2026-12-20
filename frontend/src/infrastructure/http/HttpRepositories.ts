@@ -3,14 +3,14 @@
  */
 import { slotsToPayload } from '@/domain/weekdaySlots';
 import type {
-  Account, AdminMetrics, AdminReview, PostTimeline, TimelinePostRow, MyReview, NotificationList, TutorReviews, AssistantResult, AuditPage, Category, ChatMessage, CheckoutLink, PostFilters,
+  Account, AdminMetrics, AdminReview, AttendanceStanding, PostTimeline, TimelinePostRow, MyReview, NotificationList, TutorReviews, AssistantResult, AuditPage, Category, ChatMessage, CheckoutLink, PostFilters,
   PostResponseView, PostView, SessionPayments, SessionView, Subject, SyntheticDataStatus,
   TutorCard, TutorReview, PublicAccountDetail, WaitlistEntry, AdminPayout, LearnerPayoutView, TutorPayoutView,
-  PostPayment, ResponseResult, AdminRefund,
+  PostPayment, ResponseResult, AdminRefund, Page, AdminAccount, AdminSubject, AdminAttendanceAppeal, AppealStatus,
 } from '@/domain/types';
 import type { AssistantReply, ConfirmOutcome } from '@/domain/assistant';
-import type { DataRepositories, PayoutRequestInput, SignInResult } from '@/domain/ports';
-import { toDate, type AccountDetailsDraft, type DirectRequestDraft } from '@/domain/rules';
+import type { DataRepositories, PayoutRequestInput, PostEditChanges, SignInResult } from '@/domain/ports';
+import { isUnavailable, toDate, type AccountDetailsDraft, type DirectRequestDraft } from '@/domain/rules';
 import { createHttpClient, snake, tokens } from './httpClient';
 
 type SignInResponse =
@@ -78,7 +78,16 @@ export function createHttpRepositories(baseUrl: string, options: { emailLogin?: 
 
   return {
     auth: {
-      currentAccount: async () => (tokens.access ? http.get<Account>('/accounts/me/').catch(() => null) : null),
+      currentAccount: async () => {
+        if (!tokens.access) return null;
+        try {
+          return await http.get<Account>('/accounts/me/');
+        } catch (e) {
+          // Sin red o con el servidor caído la sesión sigue guardada: se avisa y se reintenta, no se trata como visitante.
+          if (isUnavailable(e)) throw e;
+          return null;
+        }
+      },
       signInWithGoogle: async (credential) => toSignInResult(await http.post<SignInResponse>('/auth/google/', { credential })),
       ...(options.emailLogin
         ? { emailSignIn: async (email: string) => toSignInResult(await http.post<SignInResponse>('/auth/email/', { email })) }
@@ -99,6 +108,7 @@ export function createHttpRepositories(baseUrl: string, options: { emailLogin?: 
     },
     posts: {
       list: (f = {}) => boardList(f),
+      listPage: (f, page, pageSize) => http.get<Page<PostView>>(`/posts/${qs({ ...f, page, pageSize })}`),
       get: (id) => http.get<PostView>(`/posts/${id}/`),
       create: (_authorId, d) => changes(http.post<PostView>('/posts/', {
         type: d.type, subjectId: d.subjectId, title: d.title, description: d.description,
@@ -115,15 +125,21 @@ export function createHttpRepositories(baseUrl: string, options: { emailLogin?: 
         modality: d.modality, place: d.place, price: d.price, ...schedule(d),
       })),
       incoming: () => http.get<PostView[]>('/requests/incoming/'),
+      update: (_a, id, edit: PostEditChanges) => changes(http.patch<PostView>(`/posts/${id}/`, edit)),
       answer: (_t, postId, accept) => changes(http.post(`/posts/${postId}/answer/`, { accept })),
     },
     sessions: {
       mine: () => http.get<SessionView[]>('/sessions/mine/'),
       cancel: (_a, id) => http.post(`/sessions/${id}/cancel/`),
+      reportAttendance: (_a, id, attendeeId, attended) =>
+        http.post(`/sessions/${id}/attendance/`, { accountId: attendeeId, attended }),
+      attendanceStanding: () => http.get<AttendanceStanding>('/attendance/mine/'),
+      appealAbsence: (_a, reportId, text) => http.post(`/attendance/reports/${reportId}/appeal/`, { text: text.trim() }),
     },
     profiles: {
       publicAccount: (id) => http.get<PublicAccountDetail>(`/accounts/${id}/`),
       searchTutors: (f = {}) => http.get<TutorCard[]>(`/tutors/${qs(f)}`),
+      searchTutorsPage: (f, page, pageSize) => http.get<Page<TutorCard>>(`/tutors/${qs({ ...f, page, pageSize })}`),
       saveTutorProfile: (_a, profile) => changes(http.put<Account>('/accounts/me/tutor-profile/', {
         ...profile, availability: slotsToPayload(profile.availability),
       })),
@@ -131,6 +147,7 @@ export function createHttpRepositories(baseUrl: string, options: { emailLogin?: 
         program: d.program.trim(), semester: d.semester, phone: d.phone.trim(),
       }),
       setActiveRole: (_a, role) => http.patch<Account>('/accounts/me/', { activeRole: role }),
+      exportMyData: (format) => http.blob(`/accounts/me/export/?formato=${format}`),
     },
     admin: {
       syntheticData: () => http.get<SyntheticDataStatus>('/admin/synthetic-data/'),
@@ -139,11 +156,21 @@ export function createHttpRepositories(baseUrl: string, options: { emailLogin?: 
       reviewTutor: (id, d) => changes(http.post<TutorReview>(
         `/admin/tutors/${id}/${d.approve ? 'approve' : 'reject'}/`, { reason: d.reason.trim() })),
       audit: (f = {}) => http.get<AuditPage>(`/admin/audit/${qs(f)}`),
+      accounts: (f = {}) => http.get<Page<AdminAccount>>(`/admin/accounts/${qs(f)}`),
+      setAccountActive: (id, active, reason) => http.post<AdminAccount>(`/admin/accounts/${id}/active/`, { active, reason: (reason ?? '').trim() }),
+      subjects: () => http.get<AdminSubject[]>('/admin/subjects/'),
+      createSubject: (d) => changes(http.post<AdminSubject>('/admin/subjects/', { name: d.name.trim(), categoryId: d.categoryId })),
+      updateSubject: (id, d) => changes(http.put<AdminSubject>(`/admin/subjects/${id}/`, { name: d.name.trim(), categoryId: d.categoryId })),
+      deleteSubject: (id) => changes(http.delete<void>(`/admin/subjects/${id}/`)),
       metrics: (f = {}) => http.get<AdminMetrics>(`/admin/metrics/${qs(f)}`),
       timelinePosts: (text) => http.get<TimelinePostRow[]>(`/admin/timeline/posts/${qs({ text })}`),
       timeline: (postId) => http.get<PostTimeline>(`/admin/timeline/${qs({ postId })}`),
       reviews: (status) => http.get<AdminReview[]>(`/admin/reviews/${qs({ status })}`),
       moderateReview: (id, d) => http.post<AdminReview>(`/admin/reviews/${id}/${d.hide ? 'hide' : 'restore'}/`, { reason: (d.reason ?? '').trim() }),
+      attendanceAppeals: (status?: AppealStatus) => http.get<AdminAttendanceAppeal[]>(`/admin/attendance-appeals/${qs({ status })}`),
+      resolveAttendanceAppeal: (id, d) => http.post<AdminAttendanceAppeal>(`/admin/attendance-appeals/${id}/resolve/`, {
+        decision: d.uphold ? 'UPHOLD' : 'REVOKE', note: d.note.trim(),
+      }),
       payouts: (status) => http.get<AdminPayout[]>(`/admin/payments/payouts/${qs({ status })}`),
       approvePayout: (id) => http.post<AdminPayout>(`/admin/payments/payouts/${id}/approve/`),
       rejectPayout: (id, reason) => http.post<AdminPayout>(`/admin/payments/payouts/${id}/reject/`, { reason: reason.trim() }),
@@ -151,7 +178,6 @@ export function createHttpRepositories(baseUrl: string, options: { emailLogin?: 
         `/admin/payments/payouts/${id}/mark-sent/`, { sentOn, reference: reference.trim() }),
       payoutEvidence: (payoutId, evidenceId) => http.blob(`/admin/payments/payouts/${payoutId}/evidence/${evidenceId}/`),
       refunds: () => http.get<AdminRefund[]>('/admin/payments/refunds/'),
-      retryRefund: (id) => http.post<AdminRefund>(`/admin/payments/${id}/refund/`),
       markRefunded: (id) => http.post<AdminRefund>(`/admin/payments/${id}/mark-refunded/`),
     },
     payouts: {

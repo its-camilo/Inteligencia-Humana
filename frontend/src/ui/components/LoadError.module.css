@@ -1,0 +1,11 @@
+/* Misma escala que los estados vacíos de la cartelera y la página de "no encontrado". */
+.box { max-width: 60ch; padding-block: var(--s-5); }
+.box[data-level='1'] { padding-block: var(--s-8); }
+
+.title { margin-bottom: var(--s-3); }
+.box[data-level='1'] .title { font-size: var(--t-48); }
+.box[data-level='2'] .title { font-size: var(--t-28); }
+.box[data-level='3'] .title { font-size: var(--t-19); }
+
+.text { color: var(--ink-soft); margin-bottom: var(--s-4); }
+.actions { display: flex; flex-wrap: wrap; gap: var(--s-3); }

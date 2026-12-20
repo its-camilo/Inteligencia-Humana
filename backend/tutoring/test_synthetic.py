@@ -14,7 +14,7 @@ from . import synthetic
 URL = '/api/admin/synthetic-data/'
 # Publicaciones demo de seed_demo (sin Camilo; el bulk completa hasta TOTAL_POSTS en _demo_bulk).
 DEMO_ACCOUNTS = 40
-DEMO_POSTS = 81
+DEMO_POSTS = 83
 
 
 class SyntheticDataTests(APITestCase):

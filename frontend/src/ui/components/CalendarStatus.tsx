@@ -1,5 +1,6 @@
 import { useRepositories } from '@/application/RepositoriesContext';
 import { useSession } from '@/application/SessionContext';
+import { useCalendarCredential } from '@/application/useCalendarCredential';
 import type { SessionView } from '@/domain/types';
 import s from './CalendarActions.module.css';
 
@@ -10,7 +11,10 @@ export function CalendarStatus({ session, autoPending = false }: { session: Sess
   const { calendar } = useRepositories();
   const { account } = useSession();
   const email = account?.institutionalEmail ?? '';
-  const link = calendar.syncedLink(session.id, email);
+  const rawLink = calendar.syncedLink(session.id, email);
+  // El evento vive en la cuenta UNAL: sin authuser, Google abre la cuenta predeterminada y no lo encuentra.
+  const link = rawLink && email ? `${rawLink}${rawLink.includes('?') ? '&' : '?'}authuser=${encodeURIComponent(email)}` : rawLink;
+  const { broken } = useCalendarCredential(email);
 
   if (!calendar.enabled) {
     return (
@@ -25,6 +29,7 @@ export function CalendarStatus({ session, autoPending = false }: { session: Sess
       <p className={s.hint}>
         <span className={s.done}>En tu Google Calendar (calendario Tutorias).</span>{' '}
         <a className={s.link} href={link} target="_blank" rel="noreferrer">Ver evento</a>
+        {broken ? ' Puede que esté desactualizado: Google Calendar dejó de aceptar el permiso. Reconéctalo arriba.' : null}
       </p>
     );
   }

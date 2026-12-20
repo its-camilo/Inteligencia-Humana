@@ -4,7 +4,10 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { accountKey, createSyncedMarks, createTokenVault, SYNCED_MARKS_KEY, type KeyValueStorage } from './calendarAccess.ts';
+import {
+  accountKey, createCredentialStore, createSyncedMarks, createTokenVault, CREDENTIAL_ERROR_KEY, recordCalendarOutcome,
+  SYNCED_MARKS_KEY, type KeyValueStorage,
+} from './calendarAccess.ts';
 
 /** localStorage en memoria para las pruebas. */
 function memoryStorage(initial: Record<string, string> = {}): KeyValueStorage & { data: Map<string, string> } {
@@ -106,4 +109,83 @@ test('quitar la última marca de una cuenta deja la cuenta sin entradas', () => 
   marks.save(ANA, 'sesion-1', 'L1');
   marks.drop(ANA, 'sesion-1');
   assert.deepEqual(JSON.parse(storage.data.get(SYNCED_MARKS_KEY) ?? '{}'), {});
+});
+
+// --- Issue #93, punto 7: credencial de Calendar rechazada ---
+
+test('una cuenta rechazada por Google queda marcada y no afecta a otra', () => {
+  const store = createCredentialStore(memoryStorage(), CREDENTIAL_ERROR_KEY);
+  assert.equal(store.isBroken(ANA), false);
+  store.markBroken('  Ana@UNAL.edu.co ', '2026-12-14T10:00:00.000Z');
+  assert.equal(store.isBroken(ANA), true);
+  assert.equal(store.isBroken(BETO), false);
+});
+
+test('reconectar (clear) quita la marca solo de esa cuenta', () => {
+  const storage = memoryStorage();
+  const store = createCredentialStore(storage);
+  store.markBroken(ANA, 'x');
+  store.markBroken(BETO, 'y');
+  store.clear(ANA);
+  assert.equal(store.isBroken(ANA), false);
+  assert.equal(store.isBroken(BETO), true);
+  store.clear(ANA); // quitar dos veces no falla
+  assert.equal(store.isBroken(ANA), false);
+});
+
+test('la marca sobrevive a recargar la página (se guarda en el almacenamiento)', () => {
+  const storage = memoryStorage();
+  createCredentialStore(storage).markBroken(ANA, 'z');
+  assert.equal(createCredentialStore(storage).isBroken(ANA), true);
+});
+
+test('un almacenamiento con basura no revienta: la cuenta cuenta como sin marca', () => {
+  const store = createCredentialStore(memoryStorage({ [CREDENTIAL_ERROR_KEY]: '{no es json' }));
+  assert.equal(store.isBroken(ANA), false);
+  store.markBroken(ANA, 'w');
+  assert.equal(store.isBroken(ANA), true);
+});
+
+test('un 401 o un 403 de Google marca la cuenta como rechazada, una sola vez', () => {
+  const store = createCredentialStore(memoryStorage());
+  assert.equal(recordCalendarOutcome(store, ANA, { ok: false, status: 401 }, 'a'), 'marked');
+  assert.equal(recordCalendarOutcome(store, ANA, { ok: false, status: 403 }, 'b'), 'unchanged');
+  assert.equal(store.isBroken(ANA), true);
+  const beto = createCredentialStore(memoryStorage());
+  assert.equal(recordCalendarOutcome(beto, BETO, { ok: false, status: 403 }, 'c'), 'marked');
+});
+
+test('un error de red, del servidor o un 404 no dicen nada del permiso', () => {
+  const store = createCredentialStore(memoryStorage());
+  for (const status of [404, 410, 429, 500, 503]) {
+    assert.equal(recordCalendarOutcome(store, ANA, { ok: false, status }, 'x'), 'unchanged', String(status));
+  }
+  assert.equal(store.isBroken(ANA), false);
+});
+
+test('una llamada que sale bien quita la marca de una cuenta rechazada, y solo de esa cuenta', () => {
+  const store = createCredentialStore(memoryStorage());
+  recordCalendarOutcome(store, ANA, { ok: false, status: 401 }, 'x');
+  recordCalendarOutcome(store, BETO, { ok: false, status: 401 }, 'x');
+  assert.equal(recordCalendarOutcome(store, ANA, { ok: true }, 'y'), 'cleared');
+  assert.equal(store.isBroken(ANA), false);
+  assert.equal(store.isBroken(BETO), true);
+  assert.equal(recordCalendarOutcome(store, ANA, { ok: true }, 'z'), 'unchanged');
+});
+
+test('las tutorías sincronizadas de una cuenta se listan sin mezclarlas con las de otra', () => {
+  const marks = createSyncedMarks(memoryStorage());
+  marks.save(ANA, 'sesion-1', 'L1');
+  marks.save(ANA, 'sesion-2', 'L2');
+  marks.save(BETO, 'sesion-9', 'L9');
+  assert.deepEqual(marks.sessionIds(ANA).sort(), ['sesion-1', 'sesion-2']);
+  assert.deepEqual(marks.sessionIds(BETO), ['sesion-9']);
+  assert.deepEqual(marks.sessionIds('nadie@unal.edu.co'), []);
+});
+
+test('quitar una marca la saca de la lista de tutorías sincronizadas', () => {
+  const marks = createSyncedMarks(memoryStorage());
+  marks.save(ANA, 'sesion-1', 'L1');
+  marks.drop(ANA, 'sesion-1');
+  assert.deepEqual(marks.sessionIds(ANA), []);
 });

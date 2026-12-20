@@ -3,9 +3,10 @@
  * comparten los puertos (cuentas con reputación, publicaciones con sus conteos).
  */
 import { summarizeRatings } from '../../domain/reputation.ts';
-import type { Account, ID, Post, PostView, PublicAccount, TutorReputation } from '@/domain/types';
-import { DomainError } from '@/domain/rules';
-import { buildSeed, type MockDb, type StoredAccount, type StoredReview } from './seed';
+import { standingFrom, standingNotice, type AttendanceRecord } from '../../domain/attendance.ts';
+import type { Account, AttendanceStanding, ID, Post, PostView, PublicAccount, TutorReputation } from '../../domain/types.ts';
+import { DomainError } from '../../domain/rules.ts';
+import { buildSeed, type MockDb, type StoredAccount, type StoredAttendance, type StoredReview } from './seed.ts';
 
 const STORAGE_KEY = 'ih-mock-db-v1';
 const LATENCY_MS = 220;
@@ -28,6 +29,13 @@ export interface MockContext {
   now(): string;
   /** Reseñas guardadas (se crea la lista si la base venía de una versión anterior). */
   reviews(): StoredReview[];
+  /** Registros de asistencia guardados (HU-21), igual que `reviews`. */
+  attendance(): StoredAttendance[];
+  /** RF-34: inasistencias recientes de la cuenta y si puede agendar tutorías nuevas. */
+  standing(accountId: ID): AttendanceStanding;
+  /** RF-34: lanza el mismo error que el servidor si la cuenta no puede agendar tutorías nuevas. */
+  /** RF-34. `who` es el nombre de la otra parte: a ella no se le cuentan las inasistencias (igual que el backend). */
+  assertCanSchedule(accountId: ID, who?: string): void;
   /** Cuenta guardada (para escribir). */
   stored(id: ID): StoredAccount;
   account(id: ID): Account;
@@ -59,6 +67,24 @@ export function createMockContext(): MockContext {
   const completedAsTutor = (id: ID): number => db.sessions.filter((s) =>
     s.status === 'COMPLETED' && s.participants.some((p) => p.accountId === id && p.role === 'TUTOR')).length;
   const reviews = (): StoredReview[] => (db.reviews ??= []);
+  const attendance = (): StoredAttendance[] => (db.attendance ??= []);
+  const standing = (accountId: ID): AttendanceStanding => {
+    const startsOf = new Map(db.sessions.map((s) => [s.id, db.posts.find((p) => p.id === s.postId)?.startsAt]));
+    const records: AttendanceRecord[] = attendance().flatMap((r) => {
+      const sessionStartsAt = startsOf.get(r.sessionId);
+      return sessionStartsAt ? [{
+        sessionId: r.sessionId, attendeeId: r.attendeeId, attended: r.attended, sessionStartsAt,
+        markedAt: r.createdAt, appealStatus: r.appeal?.status ?? null,
+      }] : [];
+    });
+    return standingFrom(records, accountId, new Date());
+  };
+  const assertCanSchedule = (accountId: ID, who?: string) => {
+    const s = standing(accountId);
+    if (s.blockedUntil && who) throw new DomainError('ABSENCE_BLOCK', `${who} no puede agendar tutorías nuevas por ahora. Elige a otra persona.`);
+    const when = (iso: string) => new Date(iso).toLocaleString('es-CO', { day: 'numeric', month: 'long', hour: 'numeric', minute: '2-digit' });
+    if (s.blockedUntil) throw new DomainError('ABSENCE_BLOCK', standingNotice(s, when)!.text);
+  };
   /** Promedio y cantidad de reseñas visibles; sin reseñas el promedio es null, nunca 0 (igual que el backend). */
   const ratingOf = (id: ID): { ratingAvg: number | null; ratingCount: number } =>
     summarizeRatings(reviews().filter((r) => r.tutorId === id));
@@ -92,7 +118,7 @@ export function createMockContext(): MockContext {
   };
 
   return {
-    db, seedAccountIds, save, delay, nextId, now, reviews, stored, account, withReputation, toPublic, toReputed,
-    viewPost, getPost,
+    db, seedAccountIds, save, delay, nextId, now, reviews, attendance, standing, assertCanSchedule, stored, account,
+    withReputation, toPublic, toReputed, viewPost, getPost,
   };
 }

@@ -85,3 +85,7 @@
   .card { transition: none; }
   .card:hover { transform: none; }
 }
+
+/* Mientras se recargan los tutores, la lista se atenúa; no se mueve ni cambia de tamaño. */
+.grid { transition: opacity 150ms ease; }
+.grid[aria-busy='true'] { opacity: 0.6; }

@@ -1,0 +1,14 @@
+User-agent: *
+Allow: /
+Disallow: /admin
+Disallow: /perfil
+Disallow: /publicar
+Disallow: /mis-tutorias
+Disallow: /avisos
+Disallow: /favoritos
+Disallow: /asistente
+Disallow: /pago/
+Disallow: /ingresar
+Disallow: /registro
+
+Sitemap: https://inteligencia-humana-phi.vercel.app/sitemap.xml

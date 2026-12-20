@@ -133,7 +133,8 @@
 .area a:hover { color: var(--pen); text-decoration-color: currentColor; }
 
 @media (max-width: 960px) {
-  .heroGrid { grid-template-columns: 1fr; }
+  /* minmax(0, 1fr): con 1fr el ancho mínimo del contenido empuja la columna y el buscador se corta. */
+  .heroGrid { grid-template-columns: minmax(0, 1fr); }
   .board { max-width: 640px; }
   .steps { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .steps li:nth-child(2) { border-right: 0; }
@@ -142,9 +143,12 @@
 
 @media (max-width: 600px) {
   .hero { padding-block: var(--s-6); }
+  .search input { width: 100%; }
+  .search button { min-height: 52px; }
   .board { height: auto; display: grid; gap: var(--s-6); }
   .slot0, .slot1 { position: static; width: auto; }
   .steps { grid-template-columns: 1fr; }
   .steps li, .steps li + li { padding-left: 0; border-right: 0; border-bottom: 1.5px solid var(--line); }
   .areas { grid-template-columns: 1fr; }
+  .area a { display: inline-flex; align-items: center; min-height: 44px; padding-inline: var(--s-2); }
 }

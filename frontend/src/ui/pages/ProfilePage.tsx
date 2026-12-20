@@ -8,6 +8,7 @@ import { approvalOf, validateAccountDetails } from '@/domain/rules';
 import { mergeSlots, slotsForDays, validateSlotDraft } from '@/domain/weekdaySlots';
 import type { AvailabilitySlot } from '@/domain/types';
 import { Avatar, Button, Notice, TextArea, TextField } from '@/ui/components/controls';
+import { DataExport } from '@/ui/components/DataExport';
 import { formatSlot, reputationLine, WEEKDAYS } from '@/ui/lib/format';
 import s from './ProfilePage.module.css';
 
@@ -93,7 +94,9 @@ export function ProfilePage() {
           placeholder="Ingeniería de Sistemas y Computación" onChange={(e) => setProgram(e.target.value)} />
         <TextField label="Semestre (opcional)" type="number" inputMode="numeric" min={1} max={20} step={1}
           value={semesterText} error={detailError('semester')} onChange={(e) => setSemesterText(e.target.value)} />
-        <TextField label="Teléfono (opcional)" type="tel" value={phone} maxLength={30} error={detailError('phone')}
+        {!a.phone ? <Notice>Tu cuenta aún no tiene teléfono. Escríbelo para poder guardar los datos del perfil.</Notice> : null}
+        <TextField label="Teléfono" type="tel" autoComplete="tel" required value={phone} maxLength={30}
+          error={detailError('phone')}
           hint="Es privado. Solo lo ven tus contrapartes en tutorías programadas, nunca en los listados."
           onChange={(e) => setPhone(e.target.value)} />
         {saveDetails.error ? <Notice tone="error">{saveDetails.error}</Notice> : null}
@@ -102,6 +105,8 @@ export function ProfilePage() {
           {saveDetails.pending ? 'Guardando…' : 'Guardar datos'}
         </Button>
       </form>
+
+      <DataExport />
 
       <TutorStatus />
 

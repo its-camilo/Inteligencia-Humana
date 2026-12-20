@@ -21,10 +21,13 @@ interface FlyerProps {
   /** Índice de la tira que se está arrancando (animación al postularse). */
   tearing?: number | null;
   tilt?: boolean;
+  /** Nivel del título: la ficha de detalle usa h1 (es el título de la página). */
+  titleAs?: 'h1' | 'h2';
   className?: string;
 }
 
-export function Flyer({ post, variant = 'board', tearing = null, tilt = true, className }: FlyerProps) {
+export function Flyer({ post, variant = 'board', tearing = null, tilt = true, titleAs = 'h2', className }: FlyerProps) {
+  const Title = titleAs;
   const tabs = tabsFor(post);
   const style = { '--tilt': tilt ? `${tiltFor(post.id)}deg` : '0deg' } as CSSProperties;
   const titleId = `flyer-${post.id}-title`;
@@ -36,7 +39,7 @@ export function Flyer({ post, variant = 'board', tearing = null, tilt = true, cl
         <span>{post.targetTutorId ? 'Solicitud directa' : postTypeLabel[post.type]}</span>
         <span className={styles.subject}>{post.subject.name}</span>
       </p>
-      <h2 id={titleId} className={styles.title}>{post.title || 'Título de tu publicación'}</h2>
+      <Title id={titleId} className={styles.title}>{post.title || 'Título de tu publicación'}</Title>
       <dl className={styles.facts}>
         <div>
           <dt>Cuándo</dt>
