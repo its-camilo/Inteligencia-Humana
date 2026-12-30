@@ -594,6 +594,8 @@ class RagTests(EngineBase):
         today = timezone.localdate()
         day = today + timedelta(days=((weekly.weekday or 0) - today.weekday()) % 7)  # próximo día de esa franja
         start = weekly.start_time
+        if day == today and start <= timezone.localtime().time():
+            day += timedelta(days=7)  # la franja de hoy ya pasó: la próxima semana sigue siendo real
         for hour in (f'{start:%H:%M}', f'{start.hour % 12 or 12}'):
             with self.subTest(hour=hour):
                 text = f'Ana Calculo está libre el {day:%d/%m} a las {hour}.'
