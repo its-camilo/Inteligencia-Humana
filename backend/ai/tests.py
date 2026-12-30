@@ -591,12 +591,14 @@ class RagTests(EngineBase):
 
     def test_real_schedule_is_accepted_in_24h_and_12h(self):
         weekly = self.ana.tutor_profile.availability.first()
-        today = timezone.localdate()
-        day = today + timedelta(days=((weekly.weekday or 0) - today.weekday()) % 7)  # próximo día de esa franja
+        # Nombre del día, no fecha dd/mm: la validación solo permite cifras que
+        # están en el contexto y el día/mes solo coincidían algunos días del año.
+        day_name = ['lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado',
+                    'domingo'][weekly.weekday]
         start = weekly.start_time
         for hour in (f'{start:%H:%M}', f'{start.hour % 12 or 12}'):
             with self.subTest(hour=hour):
-                text = f'Ana Calculo está libre el {day:%d/%m} a las {hour}.'
+                text = f'Ana Calculo está libre el {day_name} a las {hour}.'
                 r, _ = self.ask_with(rag_reply(text, [self.pick_ana()]))
                 self.assertEqual(r.data['source'], 'rag')
 
